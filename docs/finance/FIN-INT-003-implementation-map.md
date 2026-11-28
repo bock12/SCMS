@@ -1,9 +1,9 @@
 # FIN-INT-003 — Finance Module End-to-End Verification
 
-**Reviewed:** 2026-11-21  
+**Reviewed:** 2026-11-28  
 **Repository:** `bock12/SCMS`  
 **Branch:** `main`  
-**Code checkpoint:** `7c3ba289e70063cdd5329f0e3a175ef7d948af16`  
+**Code checkpoint:** `1298915e0aa1a0530c50b60c17c6797882c2e251`  
 **Documentation checkpoint:** `3cce1b5ae6ab9d1d38f2832ca7e94705e85b0e95`
 
 ## Objective
@@ -77,10 +77,34 @@ All three checks passed for the same code commit `d29499f890a72110644a484b55cf06
 
 These checks use local mock state and disposable PostgreSQL. They do not establish live Supabase behavior and no live migration replay, production write or deployment was performed.
 
+## Slice 4 — department requisition submission UI integration
+
+The Department Leader Console already contained an older proposal modal and a call to the typed requisition submission service, but the UI did not consistently represent the canonical submission boundary. This slice hardened and browser-verified that existing interface rather than creating a duplicate form.
+
+Changes:
+- The requisition entry points and submit handler now require the explicit `submit_requisitions` permission. `submit_requisitions` is also included in the Leader Console access permission group, so a submitter does not need finance ledger access merely to open the submission workspace.
+- The target ministry is read-only and derived from the active ministry context. Before submission, the UI re-fetches branch/ministry submission options and verifies the returned branch, ministry ID and ministry name match the active context.
+- The applicant name is displayed from the authenticated profile and is no longer editable. The canonical submission RPC remains responsible for the submitting profile identity, approval snapshot and requisition number.
+- Item lines are validated before submission. The form remains open with entered data intact if submission fails, and the submit action displays a pending state to prevent duplicate clicks.
+- Local drafts remain explicitly local drafts; they are not represented as submitted database requisitions. Finance still selects payment channel and beneficiary only after requisition approval.
+- The existing Finance requisition workspace and shared approval engine handle approval decisions. The submitter is prevented from approving their own requisition, and an independently authorized branch approver completes the workflow.
+
+The source-payment browser scenario no longer seeds an already-approved requisition. It now submits a new request through the Leader Console, verifies the persisted pending requisition, approval request and item lines, verifies the submitter has no approve action, switches to a different authorized approver and approves the request, then continues through the existing partial payment, idempotent retry, rejection/reservation release, replacement payment, journal posting and paid-total assertions.
+
+Added a service-level regression test for the exact `submit_department_requisition` RPC name and payload, plus a permission regression test for submitter access to the Leader Console.
+
+### Validation evidence
+
+All three workflows passed for commit `1298915e0aa1a0530c50b60c17c6797882c2e251`:
+
+- [SCMS Finance Browser Validation — run 46203470807](https://github.com/bock12/SCMS/actions/runs/46203470807) — **passed**, including requisition submission, approval and linked payment lifecycle.
+- [SCMS Build Validation — run 46203470827](https://github.com/bock12/SCMS/actions/runs/46203470827) — **passed**, including the full Bun test suite and Vite production build.
+- [SCMS Finance PostgreSQL Validation — run 46203470774](https://github.com/bock12/SCMS/actions/runs/46203470774) — **passed**, including disposable PostgreSQL fresh-install/security and finance lifecycle validation.
+
+The browser flow uses the local mock adapter and isolated browser state. PostgreSQL validation uses disposable CI databases. No live Supabase migration replay, production data write or deployment was performed.
+
 ## Remaining verification gaps
 
-- Add browser acceptance for the user-facing department requisition submission/approval flow. The current source-payment browser test starts with a persisted approved requisition; submission/approval are currently verified at service/mock and PostgreSQL layers.
-- Confirm browser role/scope boundaries: event submitter cannot access finance-only configuration or approve payments; requisition approver-only access does not expose the finance ledger; wrong-branch and unauthorized actors cannot create or decide payments.
 - Confirm browser role/scope boundaries: event submitter cannot access finance-only configuration or approve payments; requisition approver-only access does not expose the finance ledger; wrong-branch and unauthorized actors cannot create or decide payments.
 - Finance configuration database parity remains a separate implementation gap where the UI still relies on mock configuration.
 - The Finance Officer's broad event-budget listing path remains a known DB-parity gap; do not imply all event-budget UI reads are database-backed.
@@ -89,8 +113,4 @@ These checks use local mock state and disposable PostgreSQL. They do not establi
 
 ## Next implementation slice
 
-Add or connect the department requisition submission interface to the existing typed `submitDepartmentRequisition` and approval-decision services. Then replace the approved requisition fixture in the browser test with a real submission-and-approval path, preserving the existing partial-payment, idempotency, rejection, posting and paid-total assertions. After that, add the remaining role/scope browser cases and review finance configuration database parity.
-
-Run the finance browser workflow, full Bun suite, Vite build and PostgreSQL 17 fresh-install/security workflow after the browser tests are added. Keep all tests isolated from real Supabase credentials and production data.
-
-After the full browser suite is repeatable, perform a separate user-authorized review of the live Supabase migration path. Do not apply migrations or write live data as part of this task without explicit authorization.
+Complete the remaining browser role/scope cases, then review finance configuration database parity and the Finance Officer event-budget listing path. Keep the role/scope tests isolated from live Supabase and production data. After the browser suite is repeatable, perform a separate user-authorized review of the live Supabase migration path; do not apply migrations or write live data without explicit authorization.
