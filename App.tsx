@@ -7820,7 +7820,7 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                   {editingReqNum ? 'Modify Procurement Proposal' : 'Draft Equipment Funding Proposal'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Build your itemized proposal invoice. You can save as a draft to edit later or submit directly to pastoral board.
+                  Build your itemized department request. You can save a local draft or submit it into the branch's configured requisition approval workflow.
                 </p>
               </div>
               <button onClick={() => { setShowProposalModal(false); setResubmittingRejectionContext(null); }} className="text-slate-400 hover:text-slate-600 cursor-pointer p-1">
