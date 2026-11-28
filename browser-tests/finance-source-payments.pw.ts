@@ -360,7 +360,7 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     await switchUser(page, identities.submitter.authUserId, 'requisitions');
     await expect(paymentWorkspace.getByText('Paid: 60')).toBeVisible();
     await expect(paymentWorkspace.getByText('Reserved: 0')).toBeVisible();
-    await expect(paymentWorkspace.getByText('SLL 90')).toBeVisible();
+    await expect(paymentWorkspace.locator('div.text-lg.font-black')).toHaveText('SLL 90');
 
     await paymentWorkspace.getByPlaceholder('Supplier or payee name').fill('Browser Requisition Replacement Supplier');
     await paymentWorkspace.locator('input[type="number"]').fill('90');
