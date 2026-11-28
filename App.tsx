@@ -5006,6 +5006,8 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
   const [reqVendorQuote, setReqVendorQuote] = useState('');
   const [reqBaseCurrency, setReqBaseCurrency] = useState('SLE');
   const [reqOptionsLoading, setReqOptionsLoading] = useState(false);
+  const [reqSubmitting, setReqSubmitting] = useState(false);
+  const [reqSubmissionError, setReqSubmissionError] = useState<string | null>(null);
   const [reqDisbMethod, setReqDisbMethod] = useState<'bank_transfer' | 'mobile_money' | 'cash'>('bank_transfer');
   const [reqDisbInfo, setReqDisbInfo] = useState('');
   const [reqItems, setReqItems] = useState<{ item_name: string; quantity: number; unit_price: number }[]>([
@@ -5503,6 +5505,15 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
   // Proposal Form Helpers & Submission Actions
 
   const openNewProposalModal = () => {
+    if (!canLeader('submit_requisitions')) {
+      setProposalSuccessToast('Your account does not have permission to submit department requisitions.');
+      return;
+    }
+    if (!profile?.branch_id || !activeMinistryObj?.id) {
+      setProposalSuccessToast('Your account must be linked to an active branch ministry before submitting a requisition.');
+      return;
+    }
+    setReqSubmissionError(null);
     setEditingReqId(null);
     setEditingReqNum(null);
     setResubmittingRejectionContext(null);
@@ -5588,12 +5599,22 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
   };
 
   const submitRequisitionToDatabase = async (requisition: DepartmentRequisition) => {
+    if (!canLeader('submit_requisitions')) {
+      throw new Error('Your account does not have permission to submit department requisitions.');
+    }
     if (!profile?.branch_id || !activeMinistryObj?.id) {
       throw new Error('Your account must be linked to an active branch ministry before submitting a requisition.');
     }
     const options = await getDepartmentRequisitionSubmissionOptions(profile.branch_id, activeMinistryObj.id);
     if (options.error || !options.data) {
       throw new Error(options.error?.message || 'Unable to load requisition submission options.');
+    }
+    if (options.data.branch_id !== profile.branch_id || options.data.ministry_id !== activeMinistryObj.id ||
+        options.data.ministry_name !== activeMinistryObj.name) {
+      throw new Error('The selected ministry does not match the authorized branch submission options. Reopen the form and try again.');
+    }
+    if (requisition.department_name && requisition.department_name !== options.data.ministry_name) {
+      throw new Error('The proposal department changed. Reopen the requisition under the correct ministry before submitting it.');
     }
     const currencyCode = options.data.base_currency_code;
     if (requisition.currency && requisition.currency !== currencyCode) {
@@ -5643,21 +5664,45 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
   };
 
   const handleSaveFundingProposal = async (isDraft: boolean) => {
-    if (!reqTitle.trim() || (!isDraft && reqOptionsLoading)) return;
+    if (!reqTitle.trim() || reqSubmitting || (!isDraft && reqOptionsLoading)) return;
+    if (!isDraft && !canLeader('submit_requisitions')) {
+      setReqSubmissionError('Your account does not have permission to submit department requisitions.');
+      return;
+    }
+    if (!isDraft && (!profile?.branch_id || !activeMinistryObj?.id)) {
+      setReqSubmissionError('Your account must be linked to an active branch ministry before submitting a requisition.');
+      return;
+    }
 
     const formattedItems: RequisitionItem[] = reqItems.map((item, idx) => ({
       id: `item-${Date.now()}-${idx}`,
-      item_name: item.item_name || 'Equipment Item',
-      quantity: Number(item.quantity) || 1,
-      unit_price: Number(item.unit_price) || 0,
-      total_price: (Number(item.quantity) || 1) * (Number(item.unit_price) || 0)
+      item_name: String(item.item_name || '').trim(),
+      quantity: Number(item.quantity),
+      unit_price: Number(item.unit_price),
+      total_price: Number(item.quantity) * Number(item.unit_price)
     }));
+    if (formattedItems.length === 0 || formattedItems.some(item =>
+      !item.item_name || !Number.isFinite(item.quantity) || item.quantity <= 0 ||
+      !Number.isFinite(item.unit_price) || item.unit_price < 0
+    )) {
+      setReqSubmissionError('Add at least one valid item with a description, positive quantity and non-negative unit price.');
+      return;
+    }
     const totalReqAmount = formattedItems.reduce((sum, item) => sum + item.total_price, 0);
+    if (!Number.isFinite(totalReqAmount) || totalReqAmount <= 0) {
+      setReqSubmissionError('The total requisition amount must be greater than zero.');
+      return;
+    }
+    if (!reqBaseCurrency || reqOptionsLoading) {
+      setReqSubmissionError('Wait for the branch currency configuration to finish loading before submitting.');
+      return;
+    }
+
     const targetReq: DepartmentRequisition = {
       id: editingReqId || `req-${Date.now()}`,
       requisition_number: editingReqNum || 'New requisition',
       department_name: activeMinistryObj?.name || reqDept,
-      applicant_name: reqApplicantName.trim() || `${profile?.first_name} ${profile?.last_name}`,
+      applicant_name: `${profile?.first_name || ''} ${profile?.last_name || ''}`.trim(),
       applicant_role: reqApplicantRole.trim() || 'Ministry Leader',
       title: reqTitle.trim(),
       description: reqDesc.trim(),
@@ -5671,29 +5716,41 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
       items: formattedItems
     };
 
-    setShowProposalModal(false);
-    setEditingReqId(null);
-    setEditingReqNum(null);
-    setReqTitle('');
-    setReqDesc('');
-    setReqVendorQuote('');
-    setReqDisbInfo('');
-
+    setReqSubmissionError(null);
     if (isDraft) {
       const updatedDrafts = [targetReq, ...localRequisitionDrafts.filter(item => item.id !== targetReq.id)];
       setLocalRequisitionDrafts(updatedDrafts);
       saveRequisitions(updatedDrafts);
       setRequisitions(current => [targetReq, ...current.filter(item => item.id !== targetReq.id)]);
+      setShowProposalModal(false);
+      setEditingReqId(null);
+      setEditingReqNum(null);
+      setReqTitle('');
+      setReqDesc('');
+      setReqVendorQuote('');
+      setReqDisbInfo('');
       setProposalSuccessToast(`Proposal saved locally as draft (${targetReq.requisition_number}). It has not been submitted for approval.`);
-    } else {
-      try {
-        const submitted = await submitRequisitionToDatabase(targetReq);
-        setProposalSuccessToast(`Requisition ${submitted.requisition_number} submitted for the configured approval workflow.`);
-      } catch (error: any) {
-        setProposalSuccessToast(error?.message || 'Unable to submit the requisition.');
-      }
+      setTimeout(() => setProposalSuccessToast(null), 6000);
+      return;
     }
-    setTimeout(() => setProposalSuccessToast(null), 6000);
+
+    setReqSubmitting(true);
+    try {
+      const submitted = await submitRequisitionToDatabase(targetReq);
+      setShowProposalModal(false);
+      setEditingReqId(null);
+      setEditingReqNum(null);
+      setReqTitle('');
+      setReqDesc('');
+      setReqVendorQuote('');
+      setReqDisbInfo('');
+      setProposalSuccessToast(`Requisition ${submitted.requisition_number} submitted for the configured approval workflow.`);
+      setTimeout(() => setProposalSuccessToast(null), 6000);
+    } catch (error: any) {
+      setReqSubmissionError(error?.message || 'Unable to submit the requisition. Your entered details have been kept so you can retry.');
+    } finally {
+      setReqSubmitting(false);
+    }
   };
 
   const handlePromoteDraftToSubmit = async (reqId: string) => {
@@ -6219,7 +6276,7 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
               </div>
 
               {/* View-Specific Actions */}
-              {financeSectionFilter !== 'ledger' && (
+              {financeSectionFilter !== 'ledger' && canLeader('submit_requisitions') && (
                 <button
                   type="button"
                   onClick={openNewProposalModal}
@@ -6238,13 +6295,15 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                     <ShoppingCart size={16} className="text-indigo-600" />
                     Department Funding Requisitions ({requisitions.length})
                   </h4>
-                  <button
-                    type="button"
-                    onClick={openNewProposalModal}
-                    className="text-xs font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
-                  >
-                    + Draft New Proposal
-                  </button>
+                  {canLeader('submit_requisitions') && (
+                    <button
+                      type="button"
+                      onClick={openNewProposalModal}
+                      className="text-xs font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                    >
+                      + Draft New Proposal
+                    </button>
+                  )}
                 </div>
 
             {/* List of Funding Proposals */}
@@ -7769,6 +7828,12 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
               </button>
             </div>
 
+            {reqSubmissionError && (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
+                {reqSubmissionError}
+              </div>
+            )}
+
             {resubmittingRejectionContext && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex items-start justify-between gap-3">
                 <div>
@@ -7798,18 +7863,13 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="font-extrabold text-slate-700 block mb-1">Target Department *</label>
-                    <select
-                      value={reqDept}
-                      onChange={e => setReqDept(e.target.value)}
-                      className="w-full p-2.5 bg-white border border-slate-200 rounded-xl font-bold cursor-pointer"
-                    >
-                      <option value="Media & IT Ministry">Media & IT Ministry</option>
-                      <option value="Voices of Grace Choir">Voices of Grace Choir</option>
-                      <option value="Kingdom Youth Ministry">Kingdom Youth Ministry</option>
-                      <option value="Children Ministry">Children Ministry</option>
-                      <option value="Outreach & Evangelism">Outreach & Evangelism</option>
-                      <option value="Ushers & Hospitality">Ushers & Hospitality</option>
-                    </select>
+                    <input
+                      type="text"
+                      aria-label="Target Department"
+                      value={activeMinistryObj?.name || reqDept}
+                      readOnly
+                      className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-xl font-bold text-slate-700"
+                    />
                   </div>
 
                   <div>
@@ -7817,9 +7877,9 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                     <input
                       type="text"
                       required
-                      value={reqApplicantName}
-                      onChange={e => setReqApplicantName(e.target.value)}
-                      className="w-full p-2.5 bg-white border border-slate-200 rounded-xl font-bold"
+                      value={`${profile?.first_name || ''} ${profile?.last_name || ''}`.trim()}
+                      readOnly
+                      className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-xl font-bold text-slate-700"
                     />
                   </div>
 
@@ -8098,26 +8158,28 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
                   <button
                     type="button"
+                    disabled={reqSubmitting}
                     onClick={() => setShowProposalModal(false)}
-                    className="px-4 py-2.5 text-slate-500 font-bold hover:bg-slate-100 rounded-xl cursor-pointer"
+                    className="px-4 py-2.5 text-slate-500 font-bold hover:bg-slate-100 rounded-xl cursor-pointer disabled:opacity-50"
                   >
                     Cancel
                   </button>
 
                   <button
                     type="button"
+                    disabled={reqSubmitting}
                     onClick={() => handleSaveFundingProposal(true)}
-                    className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
                   >
                     <Clock size={15} /> Save as Draft
                   </button>
 
                   <button
                     type="submit"
-                    disabled={reqOptionsLoading}
-                    className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl text-xs shadow-md shadow-indigo-100 flex items-center gap-1.5 cursor-pointer"
+                    disabled={reqOptionsLoading || reqSubmitting || !canLeader('submit_requisitions')}
+                    className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl text-xs shadow-md shadow-indigo-100 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    <Send size={15} /> Submit Proposal
+                    <Send size={15} /> {reqSubmitting ? 'Submitting…' : 'Submit Proposal'}
                   </button>
                 </div>
               </div>
