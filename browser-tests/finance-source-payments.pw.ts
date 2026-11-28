@@ -121,8 +121,8 @@ async function signInAndSeed(page: any) {
       baseCurrencyCode: 'SLL',
       financialAccounts: [{
         id: 'pw-source-cash-account',
-        branch_id: null,
-        district_id: null,
+        branch_id: actor.branch_id,
+        district_id: (database.church_branches || []).find((branch: any) => branch.id === actor.branch_id)?.district_id ?? null,
         name: 'Browser Source Cash',
         account_type: 'cash',
         currency_code: 'SLL',
