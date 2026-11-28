@@ -2187,6 +2187,8 @@ export const supabase = {
         functionName === 'get_finance_scope_configuration' ||
         functionName === 'get_finance_scope_transaction_options' ||
         functionName === 'save_finance_scope_resources' ||
+        functionName === 'update_finance_financial_account' ||
+        functionName === 'delete_finance_financial_account' ||
         functionName === 'save_finance_scope_approval_policies' ||
         functionName === 'get_payment_channel_configuration' ||
         functionName === 'save_payment_channel' ||

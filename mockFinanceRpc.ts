@@ -1536,6 +1536,114 @@ export function createMockFinanceRpc(
       scope_type: scopeType, scope_id: scopeId });
   }
 
+  function updateFinanceFinancialAccount(args: Record<string, any> = {}) {
+    const state = clone(storage.load());
+    const auth = getAuth();
+    if (!auth.userId) return fail('Authentication required', '42501');
+    const actor = state.profiles.find(p => p.auth_user_id === auth.userId && p.status !== 'suspended' && p.status !== 'archived');
+    if (!actor) return fail('No active member profile is linked to this account', '42501');
+
+    const accountId = String(args.p_account_id || '').trim();
+    const patch = args.p_account;
+    if (!accountId || !patch || typeof patch !== 'object') {
+      return fail('Financial account ID and update payload are required');
+    }
+
+    const index = state.financialAccounts.findIndex(account => account.id === accountId);
+    if (index === -1) return fail('Financial account does not exist');
+    const existing = state.financialAccounts[index];
+
+    const authorized = existing.branch_id
+      ? hasPermission(state, actor.id, 'manage_finances', existing.branch_id)
+      : existing.district_id
+        ? hasDistrictPermission(state, actor.id, 'manage_finances', existing.district_id)
+        : hasPermission(state, actor.id, 'manage_finances', null);
+    if (!authorized) {
+      return fail('Insufficient permission to update financial accounts in this scope', '42501');
+    }
+
+    const name = String(patch.name ?? existing.name ?? '').trim();
+    const accountType = String(patch.account_type ?? existing.account_type ?? '').trim();
+    const currencyCode = String(patch.currency_code ?? existing.currency_code ?? '').trim().toUpperCase();
+    const chartAccountId = String(patch.chart_account_id ?? existing.chart_account_id ?? '').trim();
+    const providerName = 'provider_name' in patch
+      ? (patch.provider_name ? String(patch.provider_name).trim() || null : null)
+      : (existing.provider_name ?? null);
+    const accountReference = 'account_reference' in patch
+      ? (patch.account_reference ? String(patch.account_reference).trim() || null : null)
+      : (existing.account_reference ?? null);
+    const isActive = patch.is_active === undefined ? Boolean(existing.is_active) : Boolean(patch.is_active);
+
+    if (!name || !['cash', 'bank', 'mobile_money', 'clearing'].includes(accountType) ||
+        !/^[A-Z]{3}$/.test(currencyCode) || !state.currencies.includes(currencyCode) ||
+        !state.chartAccounts.some(chart =>
+          chart.id === chartAccountId && chart.is_active && chart.account_type === 'asset' && !chart.is_control_account
+        )) {
+      return fail('Financial account requires a name, valid account type, active currency and active non-control asset chart account');
+    }
+
+    const hasReferences =
+      state.documents.some(doc => doc.financial_account_id === accountId) ||
+      state.transfers.some(t => t.source_financial_account_id === accountId || t.destination_financial_account_id === accountId) ||
+      state.paymentChannels.some(ch => ch.financial_account_id === accountId);
+
+    if (hasReferences && (
+      existing.chart_account_id !== chartAccountId ||
+      existing.account_type !== accountType ||
+      String(existing.currency_code || '').toUpperCase() !== currencyCode
+    )) {
+      return fail('Cannot change chart account, account type, or currency after transactions or payment channels reference this account; you may rename it, update provider details, or deactivate it instead');
+    }
+
+    const updated = {
+      ...existing,
+      name,
+      account_type: accountType as 'cash' | 'bank' | 'mobile_money' | 'clearing',
+      currency_code: currencyCode,
+      chart_account_id: chartAccountId,
+      provider_name: providerName,
+      account_reference: accountReference,
+      is_active: isActive
+    };
+    state.financialAccounts[index] = updated;
+    storage.save(state);
+    return success({ updated: true, account: clone(updated) });
+  }
+
+  function deleteFinanceFinancialAccount(args: Record<string, any> = {}) {
+    const state = clone(storage.load());
+    const auth = getAuth();
+    if (!auth.userId) return fail('Authentication required', '42501');
+    const actor = state.profiles.find(p => p.auth_user_id === auth.userId && p.status !== 'suspended' && p.status !== 'archived');
+    if (!actor) return fail('No active member profile is linked to this account', '42501');
+
+    const accountId = String(args.p_account_id || '').trim();
+    if (!accountId) return fail('Financial account ID is required');
+    const existing = state.financialAccounts.find(account => account.id === accountId);
+    if (!existing) return fail('Financial account does not exist');
+
+    const authorized = existing.branch_id
+      ? hasPermission(state, actor.id, 'manage_finances', existing.branch_id)
+      : existing.district_id
+        ? hasDistrictPermission(state, actor.id, 'manage_finances', existing.district_id)
+        : hasPermission(state, actor.id, 'manage_finances', null);
+    if (!authorized) {
+      return fail('Insufficient permission to delete financial accounts in this scope', '42501');
+    }
+
+    const hasReferences =
+      state.documents.some(doc => doc.financial_account_id === accountId) ||
+      state.transfers.some(t => t.source_financial_account_id === accountId || t.destination_financial_account_id === accountId) ||
+      state.paymentChannels.some(ch => ch.financial_account_id === accountId);
+    if (hasReferences) {
+      return fail('Cannot delete this financial account because it is referenced by existing financial documents, transfers, or payment channels. Deactivate it instead.');
+    }
+
+    state.financialAccounts = state.financialAccounts.filter(account => account.id !== accountId);
+    storage.save(state);
+    return success({ deleted: true, id: accountId });
+  }
+
   function getFinanceConfiguration(args: Record<string, any> = {}) {
     const state = storage.load();
     const auth = getAuth();
@@ -3150,6 +3258,8 @@ export function createMockFinanceRpc(
         if (name === 'get_finance_scope_configuration') return getFinanceScopeConfiguration(args);
         if (name === 'get_finance_scope_transaction_options') return getFinanceScopeTransactionOptions(args);
         if (name === 'save_finance_scope_resources') return saveFinanceScopeResources(args);
+        if (name === 'update_finance_financial_account') return updateFinanceFinancialAccount(args);
+        if (name === 'delete_finance_financial_account') return deleteFinanceFinancialAccount(args);
         if (name === 'save_finance_scope_approval_policies') return saveFinanceScopeApprovalPolicies(args);
         if (name === 'get_payment_channel_configuration') return getPaymentChannelConfiguration(args);
         if (name === 'save_payment_channel') return savePaymentChannel(args);

@@ -3,8 +3,12 @@ import {
   AlertCircle,
   ArrowLeftRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  HelpCircle,
   Lock,
+  Pencil,
   Plus,
   RefreshCw,
   Save,
@@ -12,9 +16,11 @@ import {
   Sparkles,
   Trash2,
   Unlock,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 import {
+  deleteFinancialAccount,
   evaluateTransactionEntryReadiness,
   getFinanceConfiguration,
   getFinanceScopeConfiguration,
@@ -23,6 +29,7 @@ import {
   saveFinanceScopeApprovalPolicies,
   saveFinanceScopeResources,
   saveRequisitionApprovalPolicy,
+  updateFinancialAccount,
   type FinanceConfiguration,
   type FinanceOwnershipScope,
   type RequisitionApprovalConfiguration
@@ -49,6 +56,103 @@ interface FinanceConfigurationWorkspaceProps {
 }
 
 type SetupSectionFilter = 'all' | 'currencies_funds' | 'accounts' | 'periods' | 'approvals';
+type SectionHelpKey =
+  | 'readiness'
+  | 'currencies'
+  | 'funds'
+  | 'chart_of_accounts'
+  | 'financial_accounts'
+  | 'periods'
+  | 'clearing'
+  | 'approval_policies'
+  | 'requisition_approval';
+
+const SECTION_HELP_CONTENT: Record<
+  SectionHelpKey,
+  { title: string; whatItDoes: string; howToSetup: string; whatIsRequired: string }
+> = {
+  readiness: {
+    title: 'Scope setup readiness',
+    whatItDoes:
+      'Checks whether the currently selected Church, District, or Branch scope has every accounting prerequisite needed to record, approve, and post transactions today.',
+    howToSetup:
+      'Review any tile marked Action and click it to jump straight to that configuration section. Complete the missing setup, then click Save configuration (or save immediate sections like Clearing/Requisitions).',
+    whatIsRequired:
+      'An active church base currency, active non-control income & expense chart accounts, at least one active operational account in this scope, an open financial period covering today, and a matching approval policy.'
+  },
+  currencies: {
+    title: 'Currencies & base currency',
+    whatItDoes:
+      'Defines which 3-letter ISO currencies (such as SLE or USD) can be used across the church and sets the single Church base currency used for consolidated reports and approval thresholds.',
+    howToSetup:
+      'Switch to Church-wide scope, enter a 3-letter currency code (e.g. SLE), click Add, select your Church base currency from the dropdown, and click Save configuration.',
+    whatIsRequired:
+      'Church-wide scope with manage_finances permission, valid 3-letter ISO codes (e.g. SLE, USD, EUR), and one selected base currency (which cannot be removed while active).'
+  },
+  funds: {
+    title: 'Funds',
+    whatItDoes:
+      'Tracks money by ministry or purpose (such as General, Building, Missions, or Welfare) independently of physical cash, bank, or mobile-money accounts.',
+    howToSetup:
+      'Enter a Fund name and short uppercase Fund code, choose General, Designated, or Restricted, click Add fund, then click Save configuration. In Church-wide scope you can click Set default on an active fund.',
+    whatIsRequired:
+      'A unique fund code within this scope, a fund name, and a fund type. Having at least one active fund is recommended before recording receipts or payments.'
+  },
+  chart_of_accounts: {
+    title: 'Chart of accounts',
+    whatItDoes:
+      'Maintains the Church-wide general ledger categories (Asset, Liability, Equity, Income, Expense) used to classify receipts, payments, operational accounts, clearing transfers, and financial statements.',
+    howToSetup:
+      'In Church-wide scope, click Seed starter accounts to queue standard ledger codes (1010–5000) or add custom accounts by entering Code, Name, and Type, then click Save configuration.',
+    whatIsRequired:
+      'Church-wide scope with manage_finances (or manage_chart_of_accounts) permission and unique account codes. Active non-control Asset (1010, 1020, 1030), Income, and Expense accounts are needed for daily operations.'
+  },
+  financial_accounts: {
+    title: 'Financial accounts',
+    whatItDoes:
+      'Creates the real-world Cash, Bank, Mobile-Money, or Clearing accounts belonging to the selected Church, District, or Branch scope where transactions and payment channels settle.',
+    howToSetup:
+      'Use Add standard accounts for quick 1010/1020/1030 setup or enter Name, Type, Currency, Asset chart account, and optional provider/reference, click Add account, then Save configuration. Saved accounts can be edited, activated/deactivated, or deleted.',
+    whatIsRequired:
+      'An active supported currency, an active non-control Asset chart account (such as 1010, 1020, or 1030), and manage_finances permission in the target scope. Referenced accounts cannot be deleted or have currency/ledger changed.'
+  },
+  periods: {
+    title: 'Financial years & periods',
+    whatItDoes:
+      'Defines church-wide fiscal years and open/closed accounting date ranges so transactions can only post into open periods and closed months stay locked for audit integrity.',
+    howToSetup:
+      'In Church-wide scope, add a Financial year (e.g. 2026), then add one or more Financial periods linked to that year with Start and End dates and click Save configuration. Use Close/Reopen buttons to control posting.',
+    whatIsRequired:
+      'Church-wide scope with manage_finances permission, non-overlapping period dates inside an open financial year, and an open period covering today for new transaction entry.'
+  },
+  clearing: {
+    title: 'Inter-branch clearing accounts',
+    whatItDoes:
+      'Maps the two reciprocal ledger accounts used automatically for cross-branch transfers so the sending branch records Due-from (asset) and the receiving branch records Due-to (liability), cancelling out in consolidated church reports.',
+    howToSetup:
+      'In Church-wide scope, ensure your Chart of Accounts has an active Asset account (e.g. 1200 Due from Branches) and an active Liability account (e.g. 2200 Due to Branches)—Seed starter accounts adds both. Return to Branch scope, pick each account, and click Save clearing accounts.',
+    whatIsRequired:
+      'Branch scope with manage_finances permission, plus two distinct active Chart of Accounts entries: one asset account (Due-from) and one liability account (Due-to). Same-branch transfers do not need clearing accounts.'
+  },
+  approval_policies: {
+    title: 'Approval policies',
+    whatItDoes:
+      'Defines multi-step approval rules by base-currency amount band for Receipts & payments, Event budget approvals, and (in Branch scope) Internal transfers, preventing submitters from approving their own requests.',
+    howToSetup:
+      'Pick a Workflow type, enter a Policy name, configure non-overlapping Minimum/Maximum amount bands with ordered Steps (approvals needed per step), click Queue policy, then click Save configuration. Use New version to update saved rules.',
+    whatIsRequired:
+      'Non-overlapping base-currency amount bands, at least one step per band (>= 1 approval), and enough active users holding approve_finances in this scope (excluding the submitter) to complete every step.'
+  },
+  requisition_approval: {
+    title: 'Department requisition approval',
+    whatItDoes:
+      'Controls sequential approval steps for ministry and department funding proposals before disbursement, prohibiting submitters from approving their own requisitions.',
+    howToSetup:
+      'Select the Church-wide or Branch scope, enter a Policy name and optional base-currency Minimum/Maximum amount band, set the ordered Approval steps, and click Save requisition policy (saves immediately).',
+    whatIsRequired:
+      'Church-wide or Branch scope with manage_finances permission, valid amount limits (Maximum > Minimum if entered), at least one step (>= 1 approval), and active users assigned approve_requisitions in Roles & Governance.'
+  }
+};
 
 const emptyConfiguration = (): FinanceConfiguration => ({
   currencies: [],
@@ -112,6 +216,18 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
   const [accountChartId, setAccountChartId] = useState('');
   const [accountProvider, setAccountProvider] = useState('');
   const [accountReference, setAccountReference] = useState('');
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
+  const [editAccountName, setEditAccountName] = useState('');
+  const [editAccountType, setEditAccountType] = useState<'cash' | 'bank' | 'mobile_money' | 'clearing'>('cash');
+  const [editAccountCurrency, setEditAccountCurrency] = useState('');
+  const [editAccountChartId, setEditAccountChartId] = useState('');
+  const [editAccountProvider, setEditAccountProvider] = useState('');
+  const [editAccountReference, setEditAccountReference] = useState('');
+  const [editAccountIsActive, setEditAccountIsActive] = useState(true);
+  const [savingAccountEdit, setSavingAccountEdit] = useState(false);
+  const [togglingAccountId, setTogglingAccountId] = useState<string | null>(null);
+  const [confirmDeleteAccountId, setConfirmDeleteAccountId] = useState<string | null>(null);
+  const [deletingAccountId, setDeletingAccountId] = useState<string | null>(null);
   const [fundName, setFundName] = useState('');
   const [fundCode, setFundCode] = useState('');
   const [fundType, setFundType] = useState<'general' | 'designated' | 'restricted'>('general');
@@ -134,6 +250,7 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
   const [requisitionPolicyMax, setRequisitionPolicyMax] = useState('');
   const [requisitionSteps, setRequisitionSteps] = useState(['1', '1']);
   const [savingRequisitionPolicy, setSavingRequisitionPolicy] = useState(false);
+  const [readinessExpanded, setReadinessExpanded] = useState(true);
 
   const [dueFromChartAccountId, setDueFromChartAccountId] = useState('');
   const [dueToChartAccountId, setDueToChartAccountId] = useState('');
@@ -143,12 +260,97 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
     approve_finances: [],
     approve_requisitions: []
   });
+  const [openHelpSection, setOpenHelpSection] = useState<SectionHelpKey | null>(null);
+
+  const renderSectionHelpButton = (key: SectionHelpKey) => {
+    const isOpen = openHelpSection === key;
+    const meta = SECTION_HELP_CONTENT[key];
+    return (
+      <button
+        type="button"
+        onClick={() => setOpenHelpSection(current => (current === key ? null : key))}
+        aria-expanded={isOpen}
+        aria-label={`Help for ${meta.title}`}
+        title={`What ${meta.title} does, how to set up & requirements`}
+        className={`inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors cursor-pointer ${
+          isOpen
+            ? 'border-indigo-600 bg-indigo-600 text-white'
+            : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-800'
+        }`}
+      >
+        <HelpCircle size={14} />
+      </button>
+    );
+  };
+
+  const renderSectionHelpPanel = (key: SectionHelpKey) => {
+    if (openHelpSection !== key) return null;
+    const meta = SECTION_HELP_CONTENT[key];
+    return (
+      <div
+        role="region"
+        aria-label={`${meta.title} setup guide`}
+        className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs text-slate-700 space-y-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-black text-indigo-950">{meta.title} — Setup guide</span>
+          <button
+            type="button"
+            onClick={() => setOpenHelpSection(null)}
+            aria-label={`Close ${meta.title} help`}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+          >
+            <X size={13} />
+          </button>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="rounded-lg bg-white/80 p-2.5 border border-indigo-100">
+            <div className="text-[10px] font-black uppercase tracking-wide text-indigo-900">
+              What it does
+            </div>
+            <p className="mt-1 leading-relaxed text-slate-600">{meta.whatItDoes}</p>
+          </div>
+          <div className="rounded-lg bg-white/80 p-2.5 border border-indigo-100">
+            <div className="text-[10px] font-black uppercase tracking-wide text-indigo-900">
+              How to set up
+            </div>
+            <p className="mt-1 leading-relaxed text-slate-600">{meta.howToSetup}</p>
+          </div>
+          <div className="rounded-lg bg-white/80 p-2.5 border border-indigo-100">
+            <div className="text-[10px] font-black uppercase tracking-wide text-indigo-900">
+              What is required
+            </div>
+            <p className="mt-1 leading-relaxed text-slate-600">{meta.whatIsRequired}</p>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const isChurchManaged = !scope || scope.type === 'church';
   const effectiveBranchId = scope ? (scope.type === 'branch' ? scope.id : null) : branchId;
 
   const assetAccounts = useMemo(
-    () => configuration.chartAccounts.filter(account => account.account_type === 'asset' && account.is_active),
+    () =>
+      configuration.chartAccounts.filter(
+        account => account.account_type === 'asset' && account.is_active && !account.is_control_account
+      ),
+    [configuration.chartAccounts]
+  );
+
+  const clearingAssetAccounts = useMemo(
+    () =>
+      configuration.chartAccounts.filter(
+        account => account.account_type === 'asset' && account.is_active
+      ),
+    [configuration.chartAccounts]
+  );
+
+  const clearingLiabilityAccounts = useMemo(
+    () =>
+      configuration.chartAccounts.filter(
+        account => account.account_type === 'liability' && account.is_active
+      ),
     [configuration.chartAccounts]
   );
 
@@ -595,19 +797,180 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
     setAccountReference('');
   };
 
-  const toggleFinancialAccountActive = (accountId: string) => {
-    update({
-      financialAccounts: configuration.financialAccounts.map(account =>
-        account.id === accountId ? { ...account, is_active: !account.is_active } : account
-      )
+  const patchSavedFinancialAccounts = (
+    updater: (
+      accounts: FinanceConfiguration['financialAccounts']
+    ) => FinanceConfiguration['financialAccounts']
+  ) => {
+    setSavedSnapshot(currentSnapshot => {
+      try {
+        const parsed = JSON.parse(currentSnapshot) as FinanceConfiguration;
+        return JSON.stringify({
+          ...parsed,
+          financialAccounts: updater(parsed.financialAccounts || [])
+        });
+      } catch {
+        return currentSnapshot;
+      }
     });
   };
 
-  const removeDraftFinancialAccount = (accountId: string) => {
-    if (persistedAccountIds.has(accountId)) return;
+  const startEditingFinancialAccount = (account: FinanceConfiguration['financialAccounts'][number]) => {
+    setError(null);
+    setNotice(null);
+    setConfirmDeleteAccountId(null);
+    setEditingAccountId(account.id);
+    setEditAccountName(account.name);
+    setEditAccountType(account.account_type);
+    setEditAccountCurrency(account.currency_code);
+    setEditAccountChartId(account.chart_account_id);
+    setEditAccountProvider(account.provider_name || '');
+    setEditAccountReference(account.account_reference || '');
+    setEditAccountIsActive(account.is_active);
+  };
+
+  const cancelEditingFinancialAccount = () => {
+    setEditingAccountId(null);
+  };
+
+  const saveEditedFinancialAccount = async (accountId: string) => {
+    const trimmedName = editAccountName.trim();
+    if (!trimmedName || !editAccountCurrency || !editAccountChartId) {
+      setError('Enter an account name, currency, and linked asset chart account.');
+      return;
+    }
+
+    const existing = configuration.financialAccounts.find(account => account.id === accountId);
+    if (!existing) return;
+
+    const updatedPayload = {
+      name: trimmedName,
+      account_type: editAccountType,
+      currency_code: editAccountCurrency,
+      chart_account_id: editAccountChartId,
+      provider_name: editAccountProvider.trim() || null,
+      account_reference: editAccountReference.trim() || null,
+      is_active: editAccountIsActive
+    };
+
+    setError(null);
+    setNotice(null);
+
+    if (!persistedAccountIds.has(accountId)) {
+      update({
+        financialAccounts: configuration.financialAccounts.map(account =>
+          account.id === accountId ? { ...account, ...updatedPayload } : account
+        )
+      });
+      setEditingAccountId(null);
+      setNotice(`Updated draft account "${trimmedName}". Click Save configuration to persist it.`);
+      return;
+    }
+
+    setSavingAccountEdit(true);
+    const result = await updateFinancialAccount(accountId, updatedPayload);
+    setSavingAccountEdit(false);
+
+    if (result.error) {
+      setError(result.error.message);
+      return;
+    }
+
+    const nextAccount = result.data?.account || { ...existing, ...updatedPayload };
+    update({
+      financialAccounts: configuration.financialAccounts.map(account =>
+        account.id === accountId ? nextAccount : account
+      )
+    });
+    patchSavedFinancialAccounts(accounts =>
+      accounts.map(account => (account.id === accountId ? nextAccount : account))
+    );
+    setEditingAccountId(null);
+    setNotice(`Financial account "${nextAccount.name}" updated.`);
+    window.dispatchEvent(new Event('finance_configuration_updated'));
+  };
+
+  const toggleFinancialAccountActive = async (accountId: string) => {
+    const existing = configuration.financialAccounts.find(account => account.id === accountId);
+    if (!existing) return;
+
+    setError(null);
+    setNotice(null);
+
+    if (!persistedAccountIds.has(accountId)) {
+      update({
+        financialAccounts: configuration.financialAccounts.map(account =>
+          account.id === accountId ? { ...account, is_active: !account.is_active } : account
+        )
+      });
+      return;
+    }
+
+    setTogglingAccountId(accountId);
+    const result = await updateFinancialAccount(accountId, { is_active: !existing.is_active });
+    setTogglingAccountId(null);
+
+    if (result.error) {
+      setError(result.error.message);
+      return;
+    }
+
+    const nextAccount = result.data?.account || { ...existing, is_active: !existing.is_active };
+    update({
+      financialAccounts: configuration.financialAccounts.map(account =>
+        account.id === accountId ? nextAccount : account
+      )
+    });
+    patchSavedFinancialAccounts(accounts =>
+      accounts.map(account => (account.id === accountId ? nextAccount : account))
+    );
+    if (editingAccountId === accountId) {
+      setEditAccountIsActive(nextAccount.is_active);
+    }
+    setNotice(
+      `Financial account "${nextAccount.name}" ${nextAccount.is_active ? 'activated' : 'deactivated'}.`
+    );
+    window.dispatchEvent(new Event('finance_configuration_updated'));
+  };
+
+  const confirmDeleteFinancialAccount = async (accountId: string) => {
+    const existing = configuration.financialAccounts.find(account => account.id === accountId);
+    if (!existing) return;
+
+    setError(null);
+    setNotice(null);
+
+    if (!persistedAccountIds.has(accountId)) {
+      update({
+        financialAccounts: configuration.financialAccounts.filter(account => account.id !== accountId)
+      });
+      if (editingAccountId === accountId) setEditingAccountId(null);
+      setConfirmDeleteAccountId(null);
+      return;
+    }
+
+    setDeletingAccountId(accountId);
+    const result = await deleteFinancialAccount(accountId);
+    setDeletingAccountId(null);
+
+    if (result.error) {
+      setError(result.error.message);
+      return;
+    }
+
     update({
       financialAccounts: configuration.financialAccounts.filter(account => account.id !== accountId)
     });
+    patchSavedFinancialAccounts(accounts => accounts.filter(account => account.id !== accountId));
+    setPersistedAccountIds(current => {
+      const next = new Set(current);
+      next.delete(accountId);
+      return next;
+    });
+    if (editingAccountId === accountId) setEditingAccountId(null);
+    setConfirmDeleteAccountId(null);
+    setNotice(`Deleted financial account "${existing.name}".`);
+    window.dispatchEvent(new Event('finance_configuration_updated'));
   };
 
   const addFund = () => {
@@ -1008,8 +1371,25 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
 
   const saveClearingAccounts = async () => {
     if (scope?.type !== 'branch') return;
-    if (!dueFromChartAccountId || !dueToChartAccountId || dueFromChartAccountId === dueToChartAccountId) {
-      setError('Select distinct due-from asset and due-to liability chart accounts.');
+    if (clearingAssetAccounts.length === 0 || clearingLiabilityAccounts.length === 0) {
+      const missing: string[] = [];
+      if (clearingAssetAccounts.length === 0) missing.push('an active Asset chart account (e.g. 1200 Due from Branches)');
+      if (clearingLiabilityAccounts.length === 0) missing.push('an active Liability chart account (e.g. 2200 Due to Branches)');
+      setError(
+        `Missing required Chart of Accounts entries in Church-wide scope: add ${missing.join(' and ')} first.`
+      );
+      return;
+    }
+    if (!dueFromChartAccountId || !clearingAssetAccounts.some(account => account.id === dueFromChartAccountId)) {
+      setError('Select a Due-from branch (asset) chart account.');
+      return;
+    }
+    if (!dueToChartAccountId || !clearingLiabilityAccounts.some(account => account.id === dueToChartAccountId)) {
+      setError('Select a Due-to branch (liability) chart account.');
+      return;
+    }
+    if (dueFromChartAccountId === dueToChartAccountId) {
+      setError('Select two different chart accounts: one asset for Due-from and one liability for Due-to.');
       return;
     }
     setSavingClearingAccounts(true);
@@ -1158,44 +1538,70 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
               className={allReady ? 'text-emerald-600' : 'text-amber-600'}
             />
             <h3 className="text-sm font-black text-slate-900">Scope setup readiness</h3>
+            {renderSectionHelpButton('readiness')}
           </div>
-          <span
-            className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-bold ${
-              allReady
-                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                : 'bg-amber-50 text-amber-900 border border-amber-200'
-            }`}
-          >
-            {readyCount}/{readinessChecks.length} checks ready
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {readinessChecks.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setSectionFilter(item.targetSection)}
-              className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
-                item.ok
-                  ? 'border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50'
-                  : 'border-amber-200 bg-amber-50/60 hover:bg-amber-50'
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-bold ${
+                allReady
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-amber-50 text-amber-900 border border-amber-200'
               }`}
             >
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-900">{item.label}</div>
-                <div className="mt-0.5 text-[11px] text-slate-600 truncate">{item.detail}</div>
-              </div>
-              <span
-                className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                  item.ok ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-200 text-amber-950'
+              {readyCount}/{readinessChecks.length} checks ready
+            </span>
+            <button
+              type="button"
+              onClick={() => setReadinessExpanded(current => !current)}
+              aria-expanded={readinessExpanded}
+              aria-controls="scope-readiness-items"
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              {readinessExpanded ? (
+                <>
+                  <ChevronUp size={13} /> Hide items
+                </>
+              ) : (
+                <>
+                  <ChevronDown size={13} /> Show items
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+        {renderSectionHelpPanel('readiness')}
+
+        {readinessExpanded && (
+          <div
+            id="scope-readiness-items"
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"
+          >
+            {readinessChecks.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSectionFilter(item.targetSection)}
+                className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                  item.ok
+                    ? 'border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50'
+                    : 'border-amber-200 bg-amber-50/60 hover:bg-amber-50'
                 }`}
               >
-                {item.ok ? 'Ready' : 'Action'}
-              </span>
-            </button>
-          ))}
-        </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900">{item.label}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-600 truncate">{item.detail}</div>
+                </div>
+                <span
+                  className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    item.ok ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-200 text-amber-950'
+                  }`}
+                >
+                  {item.ok ? 'Ready' : 'Action'}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Responsive Section Filter Pills */}
@@ -1247,7 +1653,11 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
             {scope && scope.type !== 'church' ? (
               <div className="space-y-3">
-                <h3 className="font-black text-slate-900">Currencies &amp; base currency</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-black text-slate-900">Currencies &amp; base currency</h3>
+                  {renderSectionHelpButton('currencies')}
+                </div>
+                {renderSectionHelpPanel('currencies')}
                 <div className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600 space-y-3">
                   <p>
                     Currencies and the chart of accounts are church-wide settings so every branch
@@ -1267,11 +1677,15 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
             ) : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-black text-slate-900">Currencies &amp; base currency</h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-black text-slate-900">Currencies &amp; base currency</h3>
+                    {renderSectionHelpButton('currencies')}
+                  </div>
                   <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
                     Saves with Save configuration
                   </span>
                 </div>
+                {renderSectionHelpPanel('currencies')}
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                   <input
                     className={fieldClass}
@@ -1334,11 +1748,15 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-black text-slate-900">Funds</h3>
+              <div className="flex items-center gap-2">
+                <h3 className="font-black text-slate-900">Funds</h3>
+                {renderSectionHelpButton('funds')}
+              </div>
               <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
                 Saves with Save configuration
               </span>
             </div>
+            {renderSectionHelpPanel('funds')}
             <p className="mt-1 text-xs text-slate-500">
               Categorize money by purpose (e.g., General, Building, Missions) separately from your
               cash or bank accounts so giving and expenses can be tracked by fund.
@@ -1444,7 +1862,10 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
             <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-black text-slate-900">Chart of accounts</h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-black text-slate-900">Chart of accounts</h3>
+                    {renderSectionHelpButton('chart_of_accounts')}
+                  </div>
                   <p className="mt-1 text-xs text-slate-500">
                     Church-wide general ledger categories used by receipts, payments, clearing
                     transfers, and financial reports.
@@ -1463,6 +1884,7 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
                   </span>
                 </div>
               </div>
+              {renderSectionHelpPanel('chart_of_accounts')}
               <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <input
                   className={fieldClass}
@@ -1587,7 +2009,10 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
           <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="font-black text-slate-900">Financial accounts</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-black text-slate-900">Financial accounts</h3>
+                  {renderSectionHelpButton('financial_accounts')}
+                </div>
                 <p className="mt-1 text-xs text-slate-500">
                   Adds Cash on Hand, Bank Account, and Mobile-Money Account records for this exact
                   scope, mapped to chart accounts 1010, 1020 and 1030. Provider details are optional.
@@ -1601,6 +2026,7 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
                 <Plus size={14} /> Add standard {standardPresetCurrency} accounts
               </button>
             </div>
+            {renderSectionHelpPanel('financial_accounts')}
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
               <input
                 className={fieldClass}
@@ -1669,49 +2095,255 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
             <ul className="mt-3 space-y-2 text-sm">
               {configuration.financialAccounts.map(account => {
                 const isPersisted = persistedAccountIds.has(account.id);
-                const canToggle = isChurchManaged || !isPersisted;
+                const isEditing = editingAccountId === account.id;
+                const isConfirmingDelete = confirmDeleteAccountId === account.id;
+                const isDeleting = deletingAccountId === account.id;
+                const isToggling = togglingAccountId === account.id;
+                const linkedChart = configuration.chartAccounts.find(
+                  chart => chart.id === account.chart_account_id
+                );
+                const editChartInList = assetAccounts.some(chart => chart.id === editAccountChartId);
+                const editFallbackChart = !editChartInList
+                  ? configuration.chartAccounts.find(chart => chart.id === editAccountChartId)
+                  : null;
                 return (
                   <li
                     key={account.id}
-                    className="flex flex-col gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                    className="rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5"
                   >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-900">
-                        {account.name}{' '}
-                        <span className="ml-1 rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
-                          {account.currency_code}
-                        </span>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                          <span>{account.name}</span>
+                          <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                            {account.currency_code}
+                          </span>
+                          {!isPersisted && (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                              Draft
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-xs text-slate-500">
+                          {account.account_type.replace('_', ' ')}
+                          {linkedChart ? ` · ${linkedChart.code} ${linkedChart.name}` : ''}
+                          {account.provider_name ? ` · ${account.provider_name}` : ''}
+                          {account.account_reference ? ` · ${account.account_reference}` : ''} ·{' '}
+                          <span className={account.is_active ? 'text-emerald-700 font-semibold' : 'text-slate-500'}>
+                            {account.is_active ? 'Active' : 'Inactive'}
+                          </span>
+                        </div>
                       </div>
-                      <div className="mt-0.5 text-xs text-slate-500">
-                        {account.account_type.replace('_', ' ')}
-                        {account.provider_name ? ` · ${account.provider_name}` : ''}
-                        {account.account_reference ? ` · ${account.account_reference}` : ''} ·{' '}
-                        {account.is_active ? 'Active' : 'Inactive'}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      {canToggle && (
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           className={smallActionClass}
-                          onClick={() => toggleFinancialAccountActive(account.id)}
+                          disabled={isToggling || isDeleting}
+                          onClick={() => void toggleFinancialAccountActive(account.id)}
                         >
-                          {account.is_active ? 'Deactivate' : 'Activate'}
+                          {isToggling
+                            ? 'Updating…'
+                            : account.is_active
+                              ? 'Deactivate'
+                              : 'Activate'}
                         </button>
-                      )}
-                      {!isPersisted && (
                         <button
                           type="button"
-                          className={`${smallActionClass} text-rose-700 border-rose-200 hover:bg-rose-50`}
-                          onClick={() => removeDraftFinancialAccount(account.id)}
+                          className={smallActionClass}
+                          disabled={isDeleting}
+                          onClick={() =>
+                            isEditing
+                              ? cancelEditingFinancialAccount()
+                              : startEditingFinancialAccount(account)
+                          }
                         >
-                          <Trash2 size={12} /> Remove draft
+                          <Pencil size={12} /> {isEditing ? 'Close editor' : 'Edit'}
                         </button>
-                      )}
-                      {!isChurchManaged && isPersisted && (
-                        <span className="text-[11px] font-semibold text-slate-400">Saved</span>
-                      )}
+                        {!isPersisted ? (
+                          <button
+                            type="button"
+                            className={`${smallActionClass} text-rose-700 border-rose-200 hover:bg-rose-50`}
+                            onClick={() => void confirmDeleteFinancialAccount(account.id)}
+                          >
+                            <Trash2 size={12} /> Remove draft
+                          </button>
+                        ) : isConfirmingDelete ? (
+                          <>
+                            <button
+                              type="button"
+                              className="inline-flex min-h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                              disabled={isDeleting}
+                              onClick={() => void confirmDeleteFinancialAccount(account.id)}
+                            >
+                              <Trash2 size={12} /> {isDeleting ? 'Deleting…' : 'Confirm delete'}
+                            </button>
+                            <button
+                              type="button"
+                              className={smallActionClass}
+                              disabled={isDeleting}
+                              onClick={() => setConfirmDeleteAccountId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`${smallActionClass} text-rose-700 border-rose-200 hover:bg-rose-50`}
+                            disabled={isDeleting}
+                            onClick={() => {
+                              setEditingAccountId(null);
+                              setConfirmDeleteAccountId(account.id);
+                            }}
+                          >
+                            <Trash2 size={12} /> Delete
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {isEditing && (
+                      <div className="mt-3 border-t border-slate-200 pt-3 space-y-3">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                          <div>
+                            <label className={labelClass} htmlFor={`edit-account-name-${account.id}`}>
+                              Account name
+                            </label>
+                            <input
+                              id={`edit-account-name-${account.id}`}
+                              className={fieldClass}
+                              value={editAccountName}
+                              onChange={e => setEditAccountName(e.target.value)}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelClass} htmlFor={`edit-account-type-${account.id}`}>
+                              Account type
+                            </label>
+                            <select
+                              id={`edit-account-type-${account.id}`}
+                              className={fieldClass}
+                              value={editAccountType}
+                              onChange={e => setEditAccountType(e.target.value as typeof editAccountType)}
+                            >
+                              {['cash', 'bank', 'mobile_money', 'clearing'].map(type => (
+                                <option key={type} value={type}>
+                                  {type === 'mobile_money'
+                                    ? 'Mobile money'
+                                    : type === 'cash'
+                                      ? 'Cash on hand'
+                                      : type === 'bank'
+                                        ? 'Bank account'
+                                        : 'Clearing'}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className={labelClass} htmlFor={`edit-account-currency-${account.id}`}>
+                              Currency
+                            </label>
+                            <select
+                              id={`edit-account-currency-${account.id}`}
+                              className={fieldClass}
+                              value={editAccountCurrency}
+                              onChange={e => setEditAccountCurrency(e.target.value)}
+                            >
+                              <option value="">Currency</option>
+                              {!configuration.currencies.includes(editAccountCurrency) && editAccountCurrency && (
+                                <option value={editAccountCurrency}>{editAccountCurrency}</option>
+                              )}
+                              {configuration.currencies.map(code => (
+                                <option key={code} value={code}>
+                                  {code}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className={labelClass} htmlFor={`edit-account-chart-${account.id}`}>
+                              Asset chart account
+                            </label>
+                            <select
+                              id={`edit-account-chart-${account.id}`}
+                              className={fieldClass}
+                              value={editAccountChartId}
+                              onChange={e => setEditAccountChartId(e.target.value)}
+                            >
+                              <option value="">Asset chart account</option>
+                              {editFallbackChart && (
+                                <option value={editFallbackChart.id}>
+                                  {editFallbackChart.code} — {editFallbackChart.name}
+                                </option>
+                              )}
+                              {assetAccounts.map(chart => (
+                                <option key={chart.id} value={chart.id}>
+                                  {chart.code} — {chart.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className={labelClass} htmlFor={`edit-account-provider-${account.id}`}>
+                              Provider (optional)
+                            </label>
+                            <input
+                              id={`edit-account-provider-${account.id}`}
+                              className={fieldClass}
+                              placeholder="Bank / mobile-money provider"
+                              value={editAccountProvider}
+                              onChange={e => setEditAccountProvider(e.target.value)}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelClass} htmlFor={`edit-account-ref-${account.id}`}>
+                              Account reference (optional)
+                            </label>
+                            <input
+                              id={`edit-account-ref-${account.id}`}
+                              className={fieldClass}
+                              placeholder="Masked account reference"
+                              value={editAccountReference}
+                              onChange={e => setEditAccountReference(e.target.value)}
+                            />
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="inline-flex min-h-[38px] items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={editAccountIsActive}
+                              onChange={e => setEditAccountIsActive(e.target.checked)}
+                            />
+                            Account is active for new transactions
+                          </label>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              className={secondaryButtonClass}
+                              disabled={savingAccountEdit}
+                              onClick={cancelEditingFinancialAccount}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className={buttonClass}
+                              disabled={savingAccountEdit}
+                              onClick={() => void saveEditedFinancialAccount(account.id)}
+                            >
+                              <Save size={14} />{' '}
+                              {savingAccountEdit ? 'Saving changes…' : 'Save changes'}
+                            </button>
+                          </div>
+                        </div>
+                        {isPersisted && (
+                          <p className="text-[11px] text-slate-500">
+                            Note: Account type, currency, and linked asset chart account cannot be changed once transactions, transfers, or payment channels reference this account.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -1731,11 +2363,15 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
           {!scope || scope.type === 'church' ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-black text-slate-900">Financial years &amp; periods</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-black text-slate-900">Financial years &amp; periods</h3>
+                  {renderSectionHelpButton('periods')}
+                </div>
                 <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
                   Saves with Save configuration
                 </span>
               </div>
+              {renderSectionHelpPanel('periods')}
 
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
@@ -1898,6 +2534,11 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
             </div>
           ) : (
             <div className="space-y-3 text-sm text-slate-600">
+              <div className="flex items-center gap-2">
+                <h3 className="font-black text-slate-900">Financial years &amp; periods</h3>
+                {renderSectionHelpButton('periods')}
+              </div>
+              {renderSectionHelpPanel('periods')}
               <p>
                 Financial years and open periods are managed at church level. Switch the scope
                 selector to <strong>Church-wide</strong> to open or close accounting periods.
@@ -1923,16 +2564,48 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
             <section className="rounded-2xl border border-amber-200 bg-white p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-black text-slate-900">Inter-branch clearing accounts</h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-black text-slate-900">Inter-branch clearing accounts</h3>
+                    {renderSectionHelpButton('clearing')}
+                  </div>
                   <p className="mt-1 text-xs text-slate-500">
                     Required before this branch can send or receive cross-branch transfers. Due-from
-                    must be an asset; due-to must be a liability.
+                    must be an active asset chart account (e.g. 1200 Due from Branches); due-to must
+                    be an active liability chart account (e.g. 2200 Due to Branches).
                   </p>
                 </div>
                 <span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                   Saves immediately
                 </span>
               </div>
+              {renderSectionHelpPanel('clearing')}
+              {(clearingAssetAccounts.length === 0 || clearingLiabilityAccounts.length === 0) && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <div className="font-bold">Chart of Accounts is missing clearing account options</div>
+                    <p className="mt-0.5 text-amber-900">
+                      {clearingAssetAccounts.length === 0 && clearingLiabilityAccounts.length === 0
+                        ? 'No active asset or liability chart accounts are available.'
+                        : clearingAssetAccounts.length === 0
+                          ? 'No active asset chart account is available for Due-from (e.g. 1200 Due from Branches).'
+                          : 'No active liability chart account is available for Due-to (e.g. 2200 Due to Branches).'}
+                      {' '}Switch to Church-wide scope and use <strong>Seed starter COA</strong> under Chart of Accounts to add them.
+                    </p>
+                  </div>
+                  {hasChurchScope && onSwitchToChurchScope && (
+                    <button
+                      type="button"
+                      className={`${secondaryButtonClass} shrink-0`}
+                      onClick={() => {
+                        setSectionFilter('accounts');
+                        onSwitchToChurchScope();
+                      }}
+                    >
+                      <ArrowLeftRight size={14} /> Switch to Church-wide scope
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className={labelClass} htmlFor="due-from-select">
@@ -1944,14 +2617,16 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
                     value={dueFromChartAccountId}
                     onChange={event => setDueFromChartAccountId(event.target.value)}
                   >
-                    <option value="">Select due-from asset account</option>
-                    {configuration.chartAccounts
-                      .filter(account => account.account_type === 'asset' && account.is_active)
-                      .map(account => (
-                        <option key={account.id} value={account.id}>
-                          {account.code} — {account.name}
-                        </option>
-                      ))}
+                    <option value="">
+                      {clearingAssetAccounts.length === 0
+                        ? 'No active asset accounts available'
+                        : 'Select due-from asset account'}
+                    </option>
+                    {clearingAssetAccounts.map(account => (
+                      <option key={account.id} value={account.id}>
+                        {account.code} — {account.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -1964,14 +2639,16 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
                     value={dueToChartAccountId}
                     onChange={event => setDueToChartAccountId(event.target.value)}
                   >
-                    <option value="">Select due-to liability account</option>
-                    {configuration.chartAccounts
-                      .filter(account => account.account_type === 'liability' && account.is_active)
-                      .map(account => (
-                        <option key={account.id} value={account.id}>
-                          {account.code} — {account.name}
-                        </option>
-                      ))}
+                    <option value="">
+                      {clearingLiabilityAccounts.length === 0
+                        ? 'No active liability accounts available'
+                        : 'Select due-to liability account'}
+                    </option>
+                    {clearingLiabilityAccounts.map(account => (
+                      <option key={account.id} value={account.id}>
+                        {account.code} — {account.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1995,7 +2672,10 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
           <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="font-black text-slate-900">Approval policies</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-black text-slate-900">Approval policies</h3>
+                  {renderSectionHelpButton('approval_policies')}
+                </div>
                 <p className="mt-1 text-xs text-slate-500">
                   Configure scope-owned approval rules with non-overlapping base-currency amount
                   bands and ordered approval steps. Existing versions are immutable; clone a policy
@@ -2006,6 +2686,7 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
                 Saves with Save configuration
               </span>
             </div>
+            {renderSectionHelpPanel('approval_policies')}
 
             <div className="mt-4 space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -2283,7 +2964,10 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
             <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-black text-slate-900">Department requisition approval</h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-black text-slate-900">Department requisition approval</h3>
+                    {renderSectionHelpButton('requisition_approval')}
+                  </div>
                   <p className="mt-1 text-xs text-slate-500">
                     Configure an ordered approval policy for ministry and department funding
                     proposals in the selected {effectiveBranchId ? 'branch' : 'church-wide'} scope.
@@ -2295,6 +2979,7 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
                   Saves immediately
                 </span>
               </div>
+              {renderSectionHelpPanel('requisition_approval')}
 
               <div className="mt-4 space-y-3">
                 <div>

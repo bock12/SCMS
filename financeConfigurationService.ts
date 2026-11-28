@@ -151,6 +151,36 @@ export async function saveFinanceConfiguration(
   });
 }
 
+export interface FinancialAccountUpdateInput {
+  name?: string;
+  account_type?: FinanceOperationalAccountType;
+  currency_code?: string;
+  chart_account_id?: string;
+  provider_name?: string | null;
+  account_reference?: string | null;
+  is_active?: boolean;
+}
+
+export async function updateFinancialAccount(
+  accountId: string,
+  account: FinancialAccountUpdateInput,
+  client: RpcClient = defaultRpcClient
+): Promise<RpcResponse<{ updated: boolean; account: FinanceConfiguration['financialAccounts'][number] }>> {
+  return client.rpc('update_finance_financial_account', {
+    p_account_id: accountId,
+    p_account: account
+  });
+}
+
+export async function deleteFinancialAccount(
+  accountId: string,
+  client: RpcClient = defaultRpcClient
+): Promise<RpcResponse<{ deleted: boolean; id: string }>> {
+  return client.rpc('delete_finance_financial_account', {
+    p_account_id: accountId
+  });
+}
+
 export interface RequisitionApprovalConfiguration {
   policies: Array<{
     id: string; name: string; transaction_type: 'requisition'; branch_id: string | null;

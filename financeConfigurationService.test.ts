@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  deleteFinancialAccount,
   evaluateTransactionEntryReadiness,
   getFinanceConfiguration,
   getFinanceScopeConfiguration,
@@ -10,8 +11,10 @@ import {
   saveFinanceScopeApprovalPolicies,
   saveFinanceScopeResources,
   saveRequisitionApprovalPolicy,
+  updateFinancialAccount,
   type FinanceConfiguration
 } from './financeConfigurationService';
+import { setFinanceBranchClearingAccounts } from './financeTransferService';
 import { createEmptyMockFinanceState, createMockFinanceRpc, type MockFinanceState } from './mockFinanceRpc';
 
 const config: FinanceConfiguration = {
@@ -428,6 +431,146 @@ describe('finance configuration service', () => {
     });
     expect(readinessAfterClose.hasOpenPeriodForDate).toBe(false);
   });
+
+  test('edits and deletes unused financial accounts while protecting referenced accounts and cross-branch scopes', async () => {
+    const initial: MockFinanceState = {
+      ...createEmptyMockFinanceState(),
+      profiles: [
+        { id: 'hq-officer', auth_user_id: 'auth-hq', branch_id: 'branch-1', status: 'active' },
+        { id: 'branch-2-officer', auth_user_id: 'auth-b2', branch_id: 'branch-2', status: 'active' }
+      ],
+      permissions: [
+        { profile_id: 'hq-officer', permission: 'manage_finances', branch_id: null },
+        { profile_id: 'hq-officer', permission: 'manage_finances', branch_id: 'branch-1' },
+        { profile_id: 'hq-officer', permission: 'view_finances', branch_id: null },
+        { profile_id: 'branch-2-officer', permission: 'manage_finances', branch_id: 'branch-2' },
+        { profile_id: 'branch-2-officer', permission: 'view_finances', branch_id: 'branch-2' }
+      ],
+      districts: [{ id: 'district-1', name: 'Western District', status: 'active' }],
+      branches: [
+        { id: 'branch-1', district_id: 'district-1', name: 'Branch One', status: 'active' },
+        { id: 'branch-2', district_id: 'district-1', name: 'Branch Two', status: 'active' }
+      ],
+      currencies: ['SLE', 'USD'],
+      baseCurrencyCode: 'SLE',
+      chartAccounts: [
+        { id: 'asset-1010', code: '1010', name: 'Cash on Hand', account_type: 'asset', normal_balance: 'debit', is_active: true, is_control_account: false },
+        { id: 'asset-1020', code: '1020', name: 'Bank Account', account_type: 'asset', normal_balance: 'debit', is_active: true, is_control_account: false },
+        { id: 'asset-1200', code: '1200', name: 'Due from Branches', account_type: 'asset', normal_balance: 'debit', is_active: true, is_control_account: false },
+        { id: 'liab-2200', code: '2200', name: 'Due to Branches', account_type: 'liability', normal_balance: 'credit', is_active: true, is_control_account: false }
+      ],
+      financialAccounts: [
+        {
+          id: 'acct-b1-unused',
+          chart_account_id: 'asset-1010',
+          branch_id: 'branch-1',
+          district_id: null,
+          name: 'Branch One Cash',
+          account_type: 'cash',
+          currency_code: 'SLE',
+          provider_name: null,
+          account_reference: null,
+          is_active: true
+        },
+        {
+          id: 'acct-b1-used',
+          chart_account_id: 'asset-1020',
+          branch_id: 'branch-1',
+          district_id: null,
+          name: 'Branch One Main Bank',
+          account_type: 'bank',
+          currency_code: 'SLE',
+          provider_name: 'Rokel Commercial Bank',
+          account_reference: '****1122',
+          is_active: true
+        }
+      ],
+      documents: [
+        {
+          id: 'doc-1',
+          branch_id: 'branch-1',
+          document_number: 'INC-2026-0001',
+          document_type: 'income',
+          transaction_date: '2026-11-28',
+          currency_code: 'SLE',
+          exchange_rate: 1,
+          amount: 100,
+          amount_base: 100,
+          financial_account_id: 'acct-b1-used',
+          approval_status: 'approved',
+          posted_status: 'posted'
+        } as MockFinanceState['documents'][number]
+      ]
+    };
+
+    let state = structuredClone(initial);
+    let currentUser = 'auth-b2';
+    const rpc = createMockFinanceRpc(
+      { load: () => structuredClone(state), save: next => { state = structuredClone(next); } },
+      () => ({ userId: currentUser })
+    );
+
+    // Cross-branch officer cannot edit or delete Branch One accounts.
+    const forbiddenEdit = await updateFinancialAccount('acct-b1-unused', { name: 'Hijacked' }, rpc);
+    expect(forbiddenEdit.error?.code).toBe('42501');
+    const forbiddenDelete = await deleteFinancialAccount('acct-b1-unused', rpc);
+    expect(forbiddenDelete.error?.code).toBe('42501');
+
+    // Authorized officer can update all fields on an unused account and delete it cleanly.
+    currentUser = 'auth-hq';
+    const updatedUnused = await updateFinancialAccount(
+      'acct-b1-unused',
+      {
+        name: 'Branch One Reserve USD Bank',
+        account_type: 'bank',
+        currency_code: 'USD',
+        chart_account_id: 'asset-1020',
+        provider_name: 'Sierra Leone Commercial Bank',
+        account_reference: '****9988',
+        is_active: true
+      },
+      rpc
+    );
+    expect(updatedUnused.error).toBeNull();
+    expect(updatedUnused.data?.account.name).toBe('Branch One Reserve USD Bank');
+    expect(updatedUnused.data?.account.currency_code).toBe('USD');
+    expect(updatedUnused.data?.account.account_type).toBe('bank');
+
+    const deletedUnused = await deleteFinancialAccount('acct-b1-unused', rpc);
+    expect(deletedUnused.error).toBeNull();
+    expect(state.financialAccounts.some(account => account.id === 'acct-b1-unused')).toBe(false);
+
+    // Referenced account cannot be deleted or have currency/type/chart changed, but can be renamed/deactivated.
+    const blockedDelete = await deleteFinancialAccount('acct-b1-used', rpc);
+    expect(blockedDelete.error?.message).toContain('Cannot delete this financial account');
+    const blockedCurrencyChange = await updateFinancialAccount('acct-b1-used', { currency_code: 'USD' }, rpc);
+    expect(blockedCurrencyChange.error?.message).toContain('Cannot change chart account');
+
+    const safeRenameAndDeactivate = await updateFinancialAccount(
+      'acct-b1-used',
+      {
+        name: 'Branch One Legacy Bank',
+        provider_name: 'Rokel Commercial Bank',
+        account_reference: '****1122',
+        is_active: false
+      },
+      rpc
+    );
+    expect(safeRenameAndDeactivate.error).toBeNull();
+    expect(safeRenameAndDeactivate.data?.account.name).toBe('Branch One Legacy Bank');
+    expect(safeRenameAndDeactivate.data?.account.is_active).toBe(false);
+
+    // Branch clearing accounts require distinct active asset & liability chart accounts.
+    const sameClearing = await setFinanceBranchClearingAccounts(
+      { branchId: 'branch-1', dueFromChartAccountId: 'asset-1200', dueToChartAccountId: 'asset-1200' },
+      rpc
+    );
+    expect(sameClearing.error).not.toBeNull();
+
+    const validClearing = await setFinanceBranchClearingAccounts(
+      { branchId: 'branch-1', dueFromChartAccountId: 'asset-1200', dueToChartAccountId: 'liab-2200' },
+      rpc
+    );
+    expect(validClearing.error).toBeNull();
+  });
 });
-
-
