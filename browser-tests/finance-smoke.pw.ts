@@ -442,7 +442,7 @@ test.describe('SCMS finance browser smoke', () => {
     await page.getByRole('button', { name: /Journal Ledger/ }).click();
     await expect(page.getByText('Internal transfer reconciliation')).toBeVisible();
     await expect(page.getByText('Transfer-to-journal trace')).toBeVisible();
-    await expect(page.getByText('not required', { exact: true })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Internal transfer' }).getByText('not required', { exact: true })).toBeVisible();
 
 
   });
