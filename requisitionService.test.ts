@@ -3,6 +3,7 @@ import type { DepartmentRequisition } from './types';
 import {
   getRequisitionBlockedReason,
   getRequisitionRejectionReason,
+  submitDatabaseRequisition,
   submitDepartmentRequisitionDecision,
   summarizeDepartmentRequisitions,
   type DepartmentRequisitionPaymentSummary
@@ -40,6 +41,59 @@ const makeRequisition = (overrides: Partial<DepartmentRequisition> = {}): Depart
 });
 
 describe('requisitionService workflow helpers', () => {
+  test('submits the branch-scoped ministry request and item lines through the canonical RPC', async () => {
+    let rpcName = '';
+    let rpcArgs: Record<string, unknown> | undefined;
+    const mockClient = {
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        rpcName = name;
+        rpcArgs = args;
+        return {
+          data: {
+            requisition_id: 'req-created',
+            requisition_number: 'REQ-2026-000001',
+            approval_request_id: 'approval-created',
+            status: 'pending_approval',
+            requested_amount: 275,
+            currency_code: 'SLL'
+          },
+          error: null
+        };
+      }
+    };
+
+    const result = await submitDatabaseRequisition({
+      branchId: 'branch-1',
+      ministryId: 'ministry-1',
+      title: 'Replace sanctuary microphones',
+      description: 'Two wireless microphones for the main sanctuary.',
+      requestedAmount: 275,
+      currencyCode: 'SLL',
+      exchangeRateToBase: 1,
+      priority: 'high',
+      neededByDate: '2026-12-15',
+      vendorQuoteReference: 'QUOTE-275',
+      items: [{ item_name: 'Wireless microphone', quantity: 2, unit_price: 137.5 }]
+    }, mockClient);
+
+    expect(rpcName).toBe('submit_department_requisition');
+    expect(rpcArgs).toEqual({
+      p_branch_id: 'branch-1',
+      p_ministry_id: 'ministry-1',
+      p_title: 'Replace sanctuary microphones',
+      p_description: 'Two wireless microphones for the main sanctuary.',
+      p_requested_amount: 275,
+      p_currency_code: 'SLL',
+      p_exchange_rate_to_base: 1,
+      p_priority: 'high',
+      p_needed_by_date: '2026-12-15',
+      p_vendor_quote_reference: 'QUOTE-275',
+      p_items: [{ item_name: 'Wireless microphone', quantity: 2, unit_price: 137.5 }]
+    });
+    expect(result.error).toBeNull();
+    expect(result.data?.requisition_number).toBe('REQ-2026-000001');
+  });
+
   test('requires a non-empty reason before rejecting and forwards approved decisions cleanly', async () => {
     let rpcCalls = 0;
     const mockClient = {
