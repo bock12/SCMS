@@ -246,6 +246,22 @@ describe('event budget mock finance RPC lifecycle', () => {
     }
   });
 
+  test('exposes only the current authorized approver action in the finance event-budget listing', async () => {
+    const ctx = fixture();
+    const submitted = await ctx.rpc.rpc('submit_event_budget_for_approval', submitArgs);
+    expect(submitted.error).toBeNull();
+
+    ctx.setUser('user-approver-1');
+    const approverListing = await ctx.rpc.rpc('get_event_budgets', { p_branch_id: 'branch-a' });
+    expect(approverListing.error).toBeNull();
+    expect(approverListing.data.budgets[0].approval_steps[0].actor_can_decide).toBe(true);
+
+    ctx.setUser('user-creator');
+    const submitterListing = await ctx.rpc.rpc('get_event_budgets', { p_branch_id: 'branch-a' });
+    expect(submitterListing.error).toBeNull();
+    expect(submitterListing.data.budgets[0].approval_steps[0].actor_can_decide).toBe(false);
+  });
+
   test('counts event actuals only after payment approval and journal posting', async () => {
     const ctx = fixture();
     const budget = await submitAndApprove(ctx);
