@@ -22,8 +22,8 @@ This task does not authorize live Supabase migration replay, deployment, product
 | Journal posting | `FinanceJournalWorkspace.tsx`, `financeJournalService.ts` | `post_finance_journal_entry` | `finance_transaction_lifecycle.sql` | Passed: separately authorized posting |
 | Ledger/account balances | `financeJournalService.ts`, `financeReportService.ts` | `get_finance_journals` | Transaction lifecycle SQL | Passed: balances refresh only after posting |
 | Receipt details/print | Financial document detail workspace | Canonical document listing | Document listing/lifecycle SQL | Passed: detail view and print action |
-| Event budget payment | `eventBudgetFinanceService.ts`, `EventBudgetFinanceWorkspace.tsx` | Event-budget approval/payment RPCs | `event_budget_payment_integration.sql`, `event_budget_submission_permissions.sql` | **Outstanding** |
-| Department requisition payment | `requisitionService.ts`, `DepartmentRequisitionPaymentWorkspace.tsx` | Requisition and payment RPCs | `department_requisition_approval_lifecycle.sql`, `department_requisition_payment_integration.sql` | **Outstanding** |
+| Event budget payment | `eventBudgetFinanceService.ts`, `EventBudgetFinanceWorkspace.tsx` | Event-budget approval/payment RPCs | `event_budget_payment_integration.sql`, `event_budget_submission_permissions.sql` | Passed: budget submission/approval, linked payment, payment approval, posting and posted actuals |
+| Department requisition payment | `requisitionService.ts`, `DepartmentRequisitionPaymentWorkspace.tsx` | Requisition and payment RPCs | `department_requisition_approval_lifecycle.sql`, `department_requisition_payment_integration.sql` | Passed: partial payments, idempotent retry, rejection/reservation release, replacement payment, posting and refreshed totals; approved source seeded |
 
 The mock adapter is instantiated in `supabaseClient.ts` and receives the current mock identity and resolved role permissions on each RPC call. Canonical finance state is stored separately from legacy `FinancialRecord` demo data. Unknown RPCs fail closed.
 
@@ -55,10 +55,32 @@ The browser test verifies:
 
 The browser and build runs above validate code commit `7c3ba289`. The subsequent documentation-only commit does not change application code. These checks establish automated test/build, disposable PostgreSQL and the stated browser flow; they do not establish live Supabase behavior.
 
+## Slice 3 — source-linked budget and requisition browser acceptance
+
+Added `browser-tests/finance-source-payments.pw.ts` and extended the mock event-budget read projection.
+
+The event-budget browser scenario uses an isolated local mock event with an explicit finance UUID bridge. It submits a canonical event budget through the Finance Officer workspace, switches to a distinct authorized approver, approves the budget, creates its source-linked canonical payment, completes the separate two-approver financial-document workflow, posts the journal and verifies that the event budget's actual posted amount and payment status update only after posting.
+
+The requisition browser scenario starts from a persisted approved requisition fixture. It records a partial canonical payment through the Finance Officer workspace, replays the same request key through the typed requisition service and verifies the existing document is returned without a duplicate, completes payment approval and journal posting, and verifies paid/remaining totals. It then rejects a second payment, verifies the reservation is released, creates a replacement payment with a new request key, approves and posts it, and verifies full settlement. All source links and document/journal statuses are asserted against the canonical mock finance store.
+
+The browser scenario deliberately seeds the requisition as already approved. It therefore validates the disbursement lifecycle, not a user-facing requisition submission form. Requisition submission and approval remain covered by the existing service/mock and PostgreSQL lifecycle tests; the UI does not yet expose the full submission flow.
+
+The browser tests exposed a mock projection defect: `get_event_budgets` returned approval steps without `actor_can_decide`. The Finance Officer workspace therefore could not display the approval action even though the decision RPC itself enforced the approval rules. The projection now calculates action eligibility using permission scope, submitter prohibition, earlier-step completion and distinct-approver checks. A unit regression test covers both the assigned approver and the submitter views.
+
+### Validation evidence
+
+All three checks passed for the same code commit `d29499f890a72110644a484b55cf06bf283b9f99`:
+
+- [SCMS Finance Browser Validation — run 46200395520](https://github.com/bock12/SCMS/actions/runs/46200395520) — **passed**, 3 Playwright tests.
+- [SCMS Build Validation — run 46200395553](https://github.com/bock12/SCMS/actions/runs/46200395553) — **passed**, including the full Bun test suite and Vite production build.
+- [SCMS Finance PostgreSQL Validation — run 46200395479](https://github.com/bock12/SCMS/actions/runs/46200395479) — **passed**, including PostgreSQL 17 fresh-install/security and finance lifecycle validation.
+
+These checks use local mock state and disposable PostgreSQL. They do not establish live Supabase behavior and no live migration replay, production write or deployment was performed.
+
 ## Remaining verification gaps
 
-- Add browser acceptance for event-budget submission/approval, canonical source-linked payment, payment approval and journal posting, and posted-only event actuals.
-- Add browser acceptance for department requisition submission/approval, partial canonical payments, payment approval/rejection, journal posting, idempotent retry behavior and refreshed paid/reserved/remaining totals.
+- Add browser acceptance for the user-facing department requisition submission/approval flow. The current source-payment browser test starts with a persisted approved requisition; submission/approval are currently verified at service/mock and PostgreSQL layers.
+- Confirm browser role/scope boundaries: event submitter cannot access finance-only configuration or approve payments; requisition approver-only access does not expose the finance ledger; wrong-branch and unauthorized actors cannot create or decide payments.
 - Confirm browser role/scope boundaries: event submitter cannot access finance-only configuration or approve payments; requisition approver-only access does not expose the finance ledger; wrong-branch and unauthorized actors cannot create or decide payments.
 - Finance configuration database parity remains a separate implementation gap where the UI still relies on mock configuration.
 - The Finance Officer's broad event-budget listing path remains a known DB-parity gap; do not imply all event-budget UI reads are database-backed.
@@ -67,7 +89,7 @@ The browser and build runs above validate code commit `7c3ba289`. The subsequent
 
 ## Next implementation slice
 
-Extend the existing Playwright harness with deterministic, isolated browser fixtures for event budgets and department requisitions. Reuse the current mock finance state and role-switching strategy, but seed durable source records and the approval/payment data required by the actual UI. Assert source/payment linkage and posted-only actuals/totals through both the UI and canonical mock state.
+Add or connect the department requisition submission interface to the existing typed `submitDepartmentRequisition` and approval-decision services. Then replace the approved requisition fixture in the browser test with a real submission-and-approval path, preserving the existing partial-payment, idempotency, rejection, posting and paid-total assertions. After that, add the remaining role/scope browser cases and review finance configuration database parity.
 
 Run the finance browser workflow, full Bun suite, Vite build and PostgreSQL 17 fresh-install/security workflow after the browser tests are added. Keep all tests isolated from real Supabase credentials and production data.
 
