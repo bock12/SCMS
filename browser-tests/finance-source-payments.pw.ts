@@ -315,7 +315,7 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     await paymentWorkspace.getByText('Expense category').locator('..').locator('select').selectOption('pw-source-expense-chart');
     await paymentWorkspace.getByText('Description').locator('..').locator('input').fill('First partial requisition payment');
     await paymentWorkspace.getByRole('button', { name: 'Create canonical payment', exact: true }).click();
-    await expect(paymentWorkspace.getByRole('status').filter({ hasText: 'Canonical payment created for REQ-PW-000001' })).toBeVisible();
+    await expect(paymentWorkspace.getByRole('status').filter({ hasText: `Canonical payment created for ${requisitionNumber}` })).toBeVisible();
 
     const firstPayment = await page.evaluate(() => {
       const state = JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}');
@@ -357,7 +357,7 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     await paymentWorkspace.locator('input[type="number"]').fill('90');
     await paymentWorkspace.getByText('Description').locator('..').locator('input').fill('Payment attempt that will be rejected');
     await paymentWorkspace.getByRole('button', { name: 'Create canonical payment', exact: true }).click();
-    await expect(paymentWorkspace.getByRole('status').filter({ hasText: 'Canonical payment created for REQ-PW-000001' })).toBeVisible();
+    await expect(paymentWorkspace.getByRole('status').filter({ hasText: `Canonical payment created for ${requisitionNumber}` })).toBeVisible();
 
     await switchUser(page, identities.approvers[0].authUserId, 'documents');
     const rejectedCard = page.locator('article').filter({ hasText: 'Browser Requisition Rejected Supplier' }).first();
@@ -377,7 +377,7 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     await paymentWorkspace.locator('input[type="number"]').fill('90');
     await paymentWorkspace.getByText('Description').locator('..').locator('input').fill('Replacement partial payment after rejection');
     await paymentWorkspace.getByRole('button', { name: 'Create canonical payment', exact: true }).click();
-    await expect(paymentWorkspace.getByRole('status').filter({ hasText: 'Canonical payment created for REQ-PW-000001' })).toBeVisible();
+    await expect(paymentWorkspace.getByRole('status').filter({ hasText: `Canonical payment created for ${requisitionNumber}` })).toBeVisible();
 
     await approvePayment(page, 'Browser Requisition Replacement Supplier', identities.approvers);
     await postJournal(page, identities.submitter.authUserId);
