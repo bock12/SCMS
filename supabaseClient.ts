@@ -2212,6 +2212,7 @@ export const supabase = {
         functionName === 'get_finance_transfer_reconciliation' ||
         functionName === 'get_finance_scope_documents' ||
         functionName === 'get_finance_scope_journals' ||
+        functionName === 'get_finance_scope_operational_balances' ||
         functionName === 'create_finance_scope_document_transaction' ||
         functionName === 'get_finance_configuration' ||
         functionName === 'save_finance_configuration' ||

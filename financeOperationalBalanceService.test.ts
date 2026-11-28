@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { getFinanceOperationalBalances } from './financeOperationalBalanceService';
+import { createEmptyMockFinanceState, createMockFinanceRpc, type MockFinanceState } from './mockFinanceRpc';
 
 describe('financeOperationalBalanceService', () => {
   test('requests operational balances for the selected authorized scope', async () => {
@@ -69,5 +70,50 @@ describe('financeOperationalBalanceService', () => {
     );
     expect(result.data).toBeNull();
     expect(result.error?.code).toBe('42501');
+  });
+
+  test('computes posted operational account balances and duplicate-mapping warnings via mockFinanceRpc', async () => {
+    const state: MockFinanceState = {
+      ...createEmptyMockFinanceState(),
+      profiles: [{ id: 'officer-1', auth_user_id: 'auth-1', branch_id: 'branch-1', status: 'active' }],
+      permissions: [
+        { profile_id: 'officer-1', permission: 'view_finances', branch_id: null },
+        { profile_id: 'officer-1', permission: 'view_finances', branch_id: 'branch-1' }
+      ],
+      districts: [{ id: 'district-1', name: 'Western District', status: 'active' }],
+      branches: [{ id: 'branch-1', district_id: 'district-1', name: 'Main Branch', status: 'active' }],
+      currencies: ['SLE'],
+      baseCurrencyCode: 'SLE',
+      chartAccounts: [
+        { id: 'coa-cash', code: '1010', name: 'Cash on Hand', account_type: 'asset', normal_balance: 'debit', is_active: true, is_control_account: false },
+        { id: 'coa-bank', code: '1020', name: 'Bank Account', account_type: 'asset', normal_balance: 'debit', is_active: true, is_control_account: false }
+      ],
+      financialAccounts: [
+        { id: 'fa-cash', chart_account_id: 'coa-cash', branch_id: 'branch-1', district_id: 'district-1', name: 'Branch Cash', account_type: 'cash', currency_code: 'SLE', is_active: true },
+        { id: 'fa-bank-1', chart_account_id: 'coa-bank', branch_id: 'branch-1', district_id: 'district-1', name: 'Branch Bank A', account_type: 'bank', currency_code: 'SLE', is_active: true },
+        { id: 'fa-bank-2', chart_account_id: 'coa-bank', branch_id: 'branch-1', district_id: 'district-1', name: 'Branch Bank B', account_type: 'bank', currency_code: 'SLE', is_active: true }
+      ],
+      journals: [
+        { id: 'je-1', status: 'posted', branch_id: 'branch-1', district_id: 'district-1', currency_code: 'SLE', base_currency_code: 'SLE' },
+        { id: 'je-draft', status: 'draft', branch_id: 'branch-1', district_id: 'district-1', currency_code: 'SLE', base_currency_code: 'SLE' }
+      ],
+      journalLines: [
+        { id: 'jl-1', journal_entry_id: 'je-1', account_id: 'coa-cash', base_debit_amount: 500, base_credit_amount: 120 },
+        { id: 'jl-draft', journal_entry_id: 'je-draft', account_id: 'coa-cash', base_debit_amount: 999, base_credit_amount: 0 }
+      ]
+    };
+    const rpc = createMockFinanceRpc(
+      { load: () => structuredClone(state), save: () => undefined },
+      () => ({ userId: 'auth-1' })
+    );
+
+    const result = await getFinanceOperationalBalances({ type: 'branch', id: 'branch-1' }, rpc as any);
+    expect(result.error).toBeNull();
+    expect(result.data?.accounts).toHaveLength(3);
+    const cashRow = result.data?.accounts.find(a => a.financial_account_id === 'fa-cash');
+    expect(cashRow?.balance).toBe(380);
+    const bankRow = result.data?.accounts.find(a => a.financial_account_id === 'fa-bank-1');
+    expect(bankRow?.mapping_is_ambiguous).toBe(true);
+    expect(bankRow?.mapping_count).toBe(2);
   });
 });

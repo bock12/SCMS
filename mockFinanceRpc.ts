@@ -2547,6 +2547,149 @@ export function createMockFinanceRpc(
     return success({ actor_profile_id: actor.id, journals, account_balances: accountBalances });
   }
 
+  function getFinanceScopeOperationalBalances(args: Record<string, any> = {}) {
+    const state = storage.load();
+    const auth = getAuth();
+    if (!auth.userId) return fail('Authentication required', '42501');
+    const actor = state.profiles.find(p => p.auth_user_id === auth.userId && p.status !== 'suspended' && p.status !== 'archived');
+    if (!actor) return fail('No active member profile is linked to this account', '42501');
+    const scopeType = String(args.p_scope_type || '');
+    const scopeId = args.p_scope_id ?? null;
+    const scope = resolveMockFinanceScope(state, scopeType, scopeId);
+    if ('error' in scope) return fail(scope.error);
+    if (scopeType === 'branch') {
+      const branch = state.branches.find(item => item.id === scopeId);
+      if (!branch || branch.status === 'inactive' || branch.status === 'archived') {
+        return fail('Finance branch does not exist or is inactive');
+      }
+    } else if (scopeType === 'district') {
+      if (!state.districts.some(item => item.id === scopeId)) {
+        return fail('Finance district does not exist');
+      }
+    }
+    const canView = ['view_finances', 'manage_finances', 'approve_finances', 'post_journals'].some(permission =>
+      hasScopePermission(state, actor.id, permission, scope.branchId, scope.districtId));
+    if (!canView) return fail('Insufficient permission to view operational balances in this scope', '42501');
+
+    const branchDistrictById = new Map(
+      state.branches.map(branch => [branch.id, branch.district_id ?? null])
+    );
+    const effectiveDistrictForAccount = (account: { branch_id?: string | null; district_id?: string | null }) =>
+      account.district_id ?? (account.branch_id ? branchDistrictById.get(account.branch_id) ?? null : null);
+    const effectiveDistrictForJournal = (journal: { branch_id?: string | null; district_id?: string | null }) =>
+      journal.district_id ?? (journal.branch_id ? branchDistrictById.get(journal.branch_id) ?? null : null);
+
+    const eligibleOperationalAccounts = state.financialAccounts.filter(fa => {
+      if (!['cash', 'bank', 'mobile_money'].includes(fa.account_type)) return false;
+      const chart = state.chartAccounts.find(c => c.id === fa.chart_account_id);
+      if (!chart || chart.account_type !== 'asset') return false;
+      const faDistrictId = effectiveDistrictForAccount(fa);
+      if (scopeType === 'church') return true;
+      if (scopeType === 'district') {
+        return faDistrictId === scopeId || (!fa.branch_id && !fa.district_id);
+      }
+      return fa.branch_id === scopeId || (!fa.branch_id && (!fa.district_id || fa.district_id === scope.districtId));
+    });
+
+    const allOperationalAssetAccounts = state.financialAccounts.filter(fa => {
+      if (!['cash', 'bank', 'mobile_money'].includes(fa.account_type)) return false;
+      const chart = state.chartAccounts.find(c => c.id === fa.chart_account_id);
+      return Boolean(chart && chart.account_type === 'asset');
+    });
+
+    const accounts = eligibleOperationalAccounts.map(fa => {
+      const chart = state.chartAccounts.find(c => c.id === fa.chart_account_id)!;
+      const faBranchId = fa.branch_id ?? null;
+      const faDistrictId = effectiveDistrictForAccount(fa);
+
+      let debitTotal = 0;
+      let creditTotal = 0;
+
+      for (const je of state.journals) {
+        if (je.status !== 'posted' || je.currency_code !== fa.currency_code) continue;
+        const jeBranchId = je.branch_id ?? null;
+        const jeDistrictId = effectiveDistrictForJournal(je);
+
+        if (scopeType === 'district' && jeDistrictId !== scopeId) continue;
+        if (scopeType === 'branch' && jeBranchId !== scopeId) continue;
+        if (faBranchId && jeBranchId !== faBranchId) continue;
+        if (faDistrictId && jeDistrictId !== faDistrictId) continue;
+
+        const supersededByMoreSpecific = allOperationalAssetAccounts.some(other => {
+          if (other.id === fa.id) return false;
+          if (other.chart_account_id !== fa.chart_account_id ||
+              other.currency_code !== fa.currency_code ||
+              other.account_type !== fa.account_type) {
+            return false;
+          }
+          const otherBranchId = other.branch_id ?? null;
+          const otherDistrictId = effectiveDistrictForAccount(other);
+          return (
+            (!faBranchId && otherBranchId !== null && otherBranchId === jeBranchId) ||
+            (!faBranchId && !faDistrictId && !otherBranchId && otherDistrictId === jeDistrictId) ||
+            (otherBranchId === faBranchId && otherDistrictId === faDistrictId && String(other.id) < String(fa.id))
+          );
+        });
+        if (supersededByMoreSpecific) continue;
+
+        for (const jl of state.journalLines) {
+          if (jl.journal_entry_id !== je.id || jl.account_id !== fa.chart_account_id) continue;
+          debitTotal += Number(jl.base_debit_amount || 0);
+          creditTotal += Number(jl.base_credit_amount || 0);
+        }
+      }
+
+      const mappingCount = allOperationalAssetAccounts.filter(other =>
+        other.chart_account_id === fa.chart_account_id &&
+        other.currency_code === fa.currency_code &&
+        other.account_type === fa.account_type &&
+        (other.branch_id ?? null) === faBranchId &&
+        (other.district_id ?? null) === (fa.district_id ?? null)
+      ).length;
+
+      const balance = chart.normal_balance === 'credit'
+        ? creditTotal - debitTotal
+        : debitTotal - creditTotal;
+      const baseCurrencyCode = state.baseCurrencyCode || fa.currency_code;
+
+      return {
+        financial_account_id: fa.id,
+        chart_account_id: fa.chart_account_id,
+        branch_id: faBranchId,
+        district_id: fa.district_id ?? null,
+        account_name: fa.name,
+        is_active: Boolean(fa.is_active),
+        operational_account_type: fa.account_type,
+        currency_code: fa.currency_code,
+        provider_name: fa.provider_name ?? null,
+        account_reference: fa.account_reference ?? null,
+        chart_account_code: chart.code ?? '',
+        chart_account_name: chart.name ?? '',
+        normal_balance: chart.normal_balance ?? null,
+        base_currency_code: baseCurrencyCode,
+        debit_total: debitTotal,
+        credit_total: creditTotal,
+        balance,
+        mapping_count: mappingCount,
+        mapping_is_ambiguous: mappingCount > 1,
+        mapping_warning: mappingCount > 1
+          ? 'Multiple operational accounts share this chart account, currency and ownership scope. The ledger balance cannot be reliably split between them.'
+          : null
+      };
+    }).sort((a, b) =>
+      String(a.operational_account_type).localeCompare(String(b.operational_account_type)) ||
+      String(a.account_name).localeCompare(String(b.account_name)) ||
+      String(a.base_currency_code).localeCompare(String(b.base_currency_code))
+    );
+
+    return success({
+      actor_profile_id: actor.id,
+      scope_type: scopeType,
+      scope_id: scopeId,
+      accounts
+    });
+  }
+
   function saveFinanceScopeApprovalPolicies(args: Record<string, any> = {}) {
     const state = clone(storage.load());
     const auth = getAuth();
@@ -3291,6 +3434,7 @@ export function createMockFinanceRpc(
         if (name === 'get_finance_scope_documents') return getFinanceScopeDocuments(args);
         if (name === 'get_finance_journals') return getFinanceJournals(args);
         if (name === 'get_finance_scope_journals') return getFinanceScopeJournals(args);
+        if (name === 'get_finance_scope_operational_balances') return getFinanceScopeOperationalBalances(args);
         if (name === 'post_finance_journal_entry') return postJournalEntry(args);
         if (name === 'save_finance_configuration') return saveFinanceConfiguration(args);
         if (name === 'create_financial_document_transaction_idempotent') return createTransaction(args);
