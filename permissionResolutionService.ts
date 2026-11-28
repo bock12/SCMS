@@ -75,7 +75,8 @@ export function canManageTargetRoleByScope(
 export const LEADER_CONSOLE_PERMISSION_KEYS = [
   'view_leader_console',
   'manage_ministries',
-  'manage_events'
+  'manage_events',
+  'submit_requisitions'
 ] as const;
 
 export const FINANCE_CONSOLE_PERMISSION_KEYS = [
