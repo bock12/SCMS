@@ -371,7 +371,7 @@ test.describe('SCMS finance browser smoke', () => {
     // the receipt enter the ledger balances and posted financial report.
     await postJournalButton.click();
     await expect(page.getByRole('status').filter({ hasText: 'Journal posted successfully' })).toBeVisible();
-    await expect(page.getByText('SLL 125.00').first()).toBeVisible();
+    await expect(page.getByText('SLL 125.00').filter({ visible: true }).first()).toBeVisible();
 
     const postedState = await page.evaluate(() => JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}'));
     const postedReceipt = postedState.documents.find((document: any) => document.payee_or_payer_name === 'Browser Test Offering');
