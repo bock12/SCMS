@@ -1325,7 +1325,33 @@ export function createMockFinanceRpc(
         .reduce((sum, line) => sum + Number(line.debit_amount || 0), 0) : 0;
       const approvalRequest = state.approvalRequests.find(item => item.id === budget.approval_request_id);
       const approvalSteps = approvalRequest
-        ? state.approvalSteps.filter(item => item.approval_request_id === approvalRequest.id).map(clone)
+        ? state.approvalSteps.filter(item => item.approval_request_id === approvalRequest.id)
+          .sort((a, b) => Number(a.step_order) - Number(b.step_order))
+          .map(step => {
+            const decisions = state.approvalDecisions.filter(item =>
+              item.approval_request_step_id === step.id
+            );
+            const approvalsReceived = decisions.filter(item => item.decision === 'approved').length;
+            const actorCanDecide = step.status === 'pending' && approvalRequest.status === 'pending' &&
+              hasPermission(state, actor.id, step.required_permission_key || 'approve_finances', budget.branch_id) &&
+              (!step.prohibit_submitter_approval || approvalRequest.submitted_by_profile_id !== actor.id) &&
+              !decisions.some(item => item.approver_profile_id === actor.id) &&
+              !state.approvalSteps.some(prior =>
+                prior.approval_request_id === approvalRequest.id &&
+                prior.step_order < step.step_order && prior.status !== 'approved'
+              ) &&
+              !state.approvalDecisions.some(item =>
+                state.approvalSteps.some(other =>
+                  other.approval_request_id === approvalRequest.id &&
+                  other.id !== step.id && other.id === item.approval_request_step_id
+                ) && item.approver_profile_id === actor.id
+              );
+            return {
+              ...clone(step),
+              approvals_received: approvalsReceived,
+              actor_can_decide: actorCanDecide
+            };
+          })
         : [];
       return { ...clone(budget), lines, payment_document: document ? clone(document) : null,
         approval_request: approvalRequest ? clone(approvalRequest) : null,
