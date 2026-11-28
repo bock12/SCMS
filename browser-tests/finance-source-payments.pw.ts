@@ -1,7 +1,5 @@
 import { expect, test } from '@playwright/test';
 
-const requisitionId = '8f000000-0000-4000-8000-000000000001';
-const requisitionApprovalId = '8f000000-0000-4000-8000-000000000002';
 const eventFinanceId = '8f000000-0000-4000-8000-000000000003';
 
 async function signInAndSeed(page: any) {
@@ -11,7 +9,7 @@ async function signInAndSeed(page: any) {
   await page.getByRole('button', { name: /Sarah Johnson/ }).click();
   await expect(page).toHaveURL(/\/portal(?:\/|$)/);
 
-  const identities = await page.evaluate(({ requisitionId, requisitionApprovalId, eventFinanceId }: any) => {
+  const identities = await page.evaluate(({ eventFinanceId }: any) => {
     const databaseKey = 'faithconnect_db_v2';
     const sessionKey = 'faithconnect_auth_session_v2';
     const raw = localStorage.getItem(databaseKey);
@@ -23,6 +21,9 @@ async function signInAndSeed(page: any) {
       profile.auth_user_id === session.user?.id || profile.id === session.user?.id
     );
     if (!actor?.branch_id) throw new Error('Signed-in Finance Officer has no branch assignment.');
+    actor.assigned_department = 'Media & IT Ministry';
+    actor.membership_status = 'active';
+    actor.record_status = 'active';
 
     database.roles = Array.isArray(database.roles) ? database.roles : [];
     database.permissions = Array.isArray(database.permissions) ? database.permissions : [];
@@ -39,7 +40,7 @@ async function signInAndSeed(page: any) {
 
     const permissionKeys = [
       'view_finances', 'manage_finances', 'approve_finances', 'post_journals',
-      'manage_events', 'submit_event_budgets'
+      'manage_events', 'submit_event_budgets', 'submit_requisitions', 'approve_requisitions'
     ];
     const permissionByKey = new Map<string, any>();
     for (const key of permissionKeys) {
@@ -91,32 +92,8 @@ async function signInAndSeed(page: any) {
 
     const financeState = {
       profiles: [], permissions: [], ministries: [], branches: [], districts: [],
-      requisitions: [{
-        id: requisitionId,
-        requisition_number: 'REQ-PW-000001',
-        branch_id: actor.branch_id,
-        applicant_profile_id: actor.id,
-        applicant_name: [actor.first_name, actor.last_name].filter(Boolean).join(' '),
-        department_name: 'Browser Test Ministry',
-        title: 'Browser Test Approved Requisition',
-        description: 'Seeded approved source for payment browser acceptance.',
-        requested_amount: 150,
-        currency: 'SLL',
-        exchange_rate_to_base: 1,
-        priority: 'high',
-        status: 'approved',
-        approval_request_id: requisitionApprovalId,
-        created_at: new Date().toISOString()
-      }],
-      requisitionItems: [{
-        id: '8f000000-0000-4000-8000-000000000004',
-        requisition_id: requisitionId,
-        line_number: 1,
-        item_name: 'Approved ministry supplies',
-        quantity: 1,
-        unit_price: 150,
-        line_total: 150
-      }],
+      requisitions: [],
+      requisitionItems: [],
       currencies: ['SLL'],
       baseCurrencyCode: 'SLL',
       financialAccounts: [{
@@ -139,37 +116,24 @@ async function signInAndSeed(page: any) {
       periods: [{ id: 'pw-source-period', financial_year_id: 'pw-source-year', name: '2026', start_date: '2026-01-01', end_date: '2026-12-31', status: 'open', year_status: 'open' }],
       approvalPolicies: [
         { id: 'pw-source-document-policy', name: 'Source Payment Approval', transaction_type: 'financial_document', branch_id: actor.branch_id, district_id: null, version: 1, effective_from: '2026-01-01', is_active: true, min_amount: 0, max_amount: null },
-        { id: 'pw-source-budget-policy', name: 'Source Event Budget Approval', transaction_type: 'budget', branch_id: actor.branch_id, district_id: null, version: 1, effective_from: '2026-01-01', is_active: true, min_amount: 0, max_amount: null }
+        { id: 'pw-source-budget-policy', name: 'Source Event Budget Approval', transaction_type: 'budget', branch_id: actor.branch_id, district_id: null, version: 1, effective_from: '2026-01-01', is_active: true, min_amount: 0, max_amount: null },
+        { id: 'pw-source-requisition-policy', name: 'Source Requisition Approval', transaction_type: 'requisition', branch_id: actor.branch_id, district_id: null, version: 1, effective_from: '2026-01-01', is_active: true, min_amount: 0, max_amount: null }
       ],
       approvalPolicyBands: [
         { id: 'pw-source-document-band', policy_id: 'pw-source-document-policy', min_amount_base: 0, max_amount_base: null },
-        { id: 'pw-source-budget-band', policy_id: 'pw-source-budget-policy', min_amount_base: 0, max_amount_base: null }
+        { id: 'pw-source-budget-band', policy_id: 'pw-source-budget-policy', min_amount_base: 0, max_amount_base: null },
+        { id: 'pw-source-requisition-band', policy_id: 'pw-source-requisition-policy', min_amount_base: 0, max_amount_base: null }
       ],
       approvalPolicySteps: [
         { id: 'pw-source-document-step-1', band_id: 'pw-source-document-band', step_number: 1, required_permission_key: 'approve_finances', required_approvals: 1, prohibit_submitter_approval: true },
         { id: 'pw-source-document-step-2', band_id: 'pw-source-document-band', step_number: 2, required_permission_key: 'approve_finances', required_approvals: 1, prohibit_submitter_approval: true },
-        { id: 'pw-source-budget-step', band_id: 'pw-source-budget-band', step_number: 1, required_permission_key: 'approve_finances', required_approvals: 1, prohibit_submitter_approval: true }
+        { id: 'pw-source-budget-step', band_id: 'pw-source-budget-band', step_number: 1, required_permission_key: 'approve_finances', required_approvals: 1, prohibit_submitter_approval: true },
+        { id: 'pw-source-requisition-step', band_id: 'pw-source-requisition-band', step_number: 1, required_permission_key: 'approve_requisitions', required_approvals: 1, prohibit_submitter_approval: true }
       ],
       events: [], budgets: [], budgetLines: [], documents: [], transfers: [],
       branchClearingAccounts: [], journals: [], journalLines: [],
-      approvalRequests: [{
-        id: requisitionApprovalId,
-        transaction_type: 'requisition',
-        target_id: requisitionId,
-        branch_id: actor.branch_id,
-        status: 'approved',
-        submitted_by_profile_id: actor.id
-      }],
-      approvalSteps: [{
-        id: '8f000000-0000-4000-8000-000000000005',
-        approval_request_id: requisitionApprovalId,
-        step_order: 1,
-        required_permission_key: 'approve_requisitions',
-        required_approvals: 1,
-        prohibit_submitter_approval: true,
-        status: 'approved',
-        decision: 'approved'
-      }],
+      approvalRequests: [],
+      approvalSteps: [],
       approvalDecisions: [],
       nextId: 1
     };
@@ -180,7 +144,7 @@ async function signInAndSeed(page: any) {
         profileId: profile.id, authUserId: profile.auth_user_id
       }))
     };
-  }, { requisitionId, requisitionApprovalId, eventFinanceId });
+  }, { eventFinanceId });
 
   await page.reload();
   await page.goto('/#/portal/finance?tab=ledger');
@@ -291,9 +255,56 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     expect(postedEventPayment.budget.payment_document_id).toBe(postedEventPayment.document.id);
   });
 
-  test('requisition partial payments, idempotent retry, rejection, posting and paid totals stay source-linked', async ({ page }) => {
+  test('department requisition submission, approval, partial payments and posting stay source-linked', async ({ page }) => {
     const identities = await signInAndSeed(page);
+
+    // Submit through the Department Leader Console, not a pre-approved database fixture.
+    await page.goto('/#/portal/leader?tab=finance');
+    await page.getByRole('button', { name: /Draft Funding Proposal/ }).first().click();
+    await expect(page.getByRole('heading', { name: 'Draft Equipment Funding Proposal' })).toBeVisible();
+    const proposalForm = page.locator('form').last();
+    await proposalForm.getByPlaceholder('e.g. Purchase 2x Sony Cinema Cameras & High-Speed SDI Cables')
+      .fill('Browser Submitted Requisition');
+    await proposalForm.getByPlaceholder('e.g. Sony FX3 Cinema Camera Body or SDI Cable')
+      .fill('Approved ministry supplies');
+    await proposalForm.locator('input[type="number"]').nth(1).fill('150');
+    await proposalForm.getByRole('button', { name: 'Submit Proposal', exact: true }).click();
+    await expect(page.getByText(/submitted for the configured approval workflow/)).toBeVisible();
+
+    const submission = await page.evaluate(() => {
+      const state = JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}');
+      const requisition = state.requisitions.find((item: any) => item.title === 'Browser Submitted Requisition');
+      if (!requisition) throw new Error('The requisition submission was not persisted in canonical mock finance state.');
+      const approvalRequest = state.approvalRequests.find((item: any) => item.id === requisition.approval_request_id);
+      const approvalStep = state.approvalSteps.find((item: any) => item.approval_request_id === requisition.approval_request_id);
+      return { requisition, approvalRequest, approvalStep, items: state.requisitionItems.filter((item: any) => item.requisition_id === requisition.id) };
+    });
+    expect(submission.requisition.status).toBe('pending_approval');
+    expect(submission.approvalRequest.status).toBe('pending');
+    expect(submission.approvalStep.status).toBe('pending');
+    expect(submission.requisition.requested_amount).toBe(150);
+    expect(submission.items).toHaveLength(1);
+    const requisitionId = submission.requisition.id;
+    const requisitionNumber = submission.requisition.requisition_number;
+
+    // The submitter must not be allowed to approve their own requisition.
     await page.goto('/#/portal/finance?tab=requisitions');
+    const submitterCard = page.locator('article').filter({ hasText: requisitionNumber }).first();
+    await expect(submitterCard.getByRole('button', { name: /Approve Step/ })).toHaveCount(0);
+
+    // A different authorized branch approver completes the requisition approval.
+    await switchUser(page, identities.approvers[0].authUserId, 'requisitions');
+    const approvalCard = page.locator('article').filter({ hasText: requisitionNumber }).first();
+    await expect(approvalCard.getByRole('button', { name: 'Approve Step 1', exact: true })).toBeVisible();
+    await approvalCard.getByRole('button', { name: 'Approve Step 1', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'fully approved' })).toBeVisible();
+    const approvedState = await page.evaluate((id: string) => {
+      const state = JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}');
+      return state.requisitions.find((item: any) => item.id === id);
+    }, requisitionId);
+    expect(approvedState.status).toBe('approved');
+
+    await switchUser(page, identities.submitter.authUserId, 'requisitions');
     await expect(page.getByText('Record payment against approved proposal')).toBeVisible();
 
     const paymentWorkspace = page.locator('#requisition-payment-workspace');
