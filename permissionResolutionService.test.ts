@@ -4,6 +4,7 @@ import {
   hasAnyEffectivePermission,
   resolveEffectivePermissions,
   resolveScopedApproverDirectory,
+  LEADER_CONSOLE_PERMISSION_KEYS,
   type PermissionResolutionInput
 } from './permissionResolutionService';
 
@@ -180,6 +181,12 @@ describe('database-backed permission resolution', () => {
   test('permission checks fail closed when no resolution is available', () => {
     expect(hasEffectivePermission(null, 'manage_roles')).toBe(false);
     expect(hasEffectivePermission({ permissions: ['view_members'], assignmentIds: [] }, 'manage_roles')).toBe(false);
+  });
+
+  test('department requisition submitters are authorized to enter the Leader Console', () => {
+    const resolution = { permissions: ['submit_requisitions'], assignmentIds: ['assignment-submit'] };
+    expect(LEADER_CONSOLE_PERMISSION_KEYS).toContain('submit_requisitions');
+    expect(hasAnyEffectivePermission(resolution, LEADER_CONSOLE_PERMISSION_KEYS)).toBe(true);
   });
 
   test('grouped console checks use only the resolved effective permissions', () => {
