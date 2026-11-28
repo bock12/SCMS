@@ -277,7 +277,7 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     await postJournal(page, identities.submitter.authUserId);
     await switchUser(page, identities.submitter.authUserId, 'event_budgets');
     const eventCard = page.locator('article').filter({ hasText: 'Browser Event Budget' }).first();
-    await expect(eventCard.getByText('SLL 200', { exact: false })).toBeVisible();
+    await expect(eventCard.getByText('Actual posted').locator('..').getByText('SLL 200', { exact: true })).toBeVisible();
     await expect(eventCard.getByText('posted', { exact: true })).toBeVisible();
 
     const postedEventPayment = await page.evaluate(() => {
@@ -340,7 +340,7 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     await postJournal(page, identities.submitter.authUserId);
     await switchUser(page, identities.submitter.authUserId, 'requisitions');
     await expect(paymentWorkspace.getByText('Paid: 60')).toBeVisible();
-    await expect(paymentWorkspace.getByText('SLL 90')).toBeVisible();
+    await expect(paymentWorkspace.locator('div.text-lg.font-black')).toHaveText('SLL 90');
 
     await paymentWorkspace.getByPlaceholder('Supplier or payee name').fill('Browser Requisition Rejected Supplier');
     await paymentWorkspace.locator('input[type="number"]').fill('90');
