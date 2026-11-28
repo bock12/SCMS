@@ -9,7 +9,7 @@ async function signInAndSeed(page: any) {
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
   await expect(page.getByText('Quick 1-Click Demo Accounts')).toBeVisible();
   await page.getByRole('button', { name: /Sarah Johnson/ }).click();
-  await expect(page).toHaveURL(/\\/portal(?:\\/|$)/);
+  await expect(page).toHaveURL(/\/portal(?:\/|$)/);
 
   const identities = await page.evaluate(({ requisitionId, requisitionApprovalId, eventFinanceId }: any) => {
     const databaseKey = 'faithconnect_db_v2';
