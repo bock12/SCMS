@@ -516,17 +516,24 @@ const Sidebar: React.FC<SidebarProps> = ({
       : [])
   ];
 
+  const canViewFinanceConsole = can('manage_finances') || can('view_finances');
   const financeLinks = [
-    { to: '/portal/finance?tab=ledger', icon: Landmark, label: 'Financial Ledger', isDefault: true },
-    { to: '/portal/finance?tab=documents', icon: ShieldCheck, label: 'Documents & Approvals', isDefault: false },
-    { to: '/portal/finance?tab=transfers', icon: ArrowRightLeft, label: 'Internal Transfers', isDefault: false },
-    { to: '/portal/finance?tab=requisitions', icon: ShoppingCart, label: 'Ministry Proposals', isDefault: false },
-    { to: '/portal/finance?tab=event_budgets', icon: Calendar, label: 'Event Budgets', isDefault: false },
-    { to: '/portal/finance?tab=setup', icon: Settings, label: 'Accounting Setup', isDefault: false },
-    { to: '/portal/finance?tab=gateways', icon: CreditCard, label: 'Payment Channels', isDefault: false },
-    ...(can('manage_finances') || can('view_finances')
-      ? [{ to: '/portal/admin?tab=financials', icon: DollarSign, label: 'Tithes & Giving Ledger', isDefault: false }]
-      : [])
+    ...(canViewFinanceConsole ? [
+      { to: '/portal/finance?tab=ledger', icon: Landmark, label: 'Financial Ledger', isDefault: true },
+      { to: '/portal/finance?tab=documents', icon: ShieldCheck, label: 'Documents & Approvals', isDefault: false },
+      { to: '/portal/finance?tab=transfers', icon: ArrowRightLeft, label: 'Internal Transfers', isDefault: false }
+    ] : []),
+    ...(canViewFinanceConsole || can('approve_requisitions')
+      ? [{ to: '/portal/finance?tab=requisitions', icon: ShoppingCart, label: 'Ministry Proposals', isDefault: !canViewFinanceConsole }]
+      : []),
+    ...(canViewFinanceConsole ? [
+      { to: '/portal/finance?tab=event_budgets', icon: Calendar, label: 'Event Budgets', isDefault: false },
+      { to: '/portal/finance?tab=setup', icon: Settings, label: 'Accounting Setup', isDefault: false },
+      { to: '/portal/finance?tab=gateways', icon: CreditCard, label: 'Payment Channels', isDefault: false },
+      ...(can('manage_finances') || can('view_finances')
+        ? [{ to: '/portal/admin?tab=financials', icon: DollarSign, label: 'Tithes & Giving Ledger', isDefault: false }]
+        : [])
+    ] : [])
   ];
 
   const allAdminLinks: Array<{ to: string; icon: any; label: string; isDefault: boolean; permission?: string }> = [
