@@ -266,6 +266,90 @@ describe('deterministic mock financial-document RPC', () => {
     expect(result.data.documents.map((document: any) => document.id)).toEqual(['branch-document']);
   });
 
+  test('keeps requisition-only permissions outside the finance document and ledger workflow', async () => {
+    const ctx = fixture();
+    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    expect(created.error).toBeNull();
+
+    const state = ctx.read();
+    state.permissions.push(
+      { profile_id: 'member', permission: 'submit_requisitions', branch_id: 'branch-a' },
+      { profile_id: 'member', permission: 'approve_requisitions', branch_id: 'branch-a' }
+    );
+    ctx.write(state);
+    ctx.setUser('user-member');
+
+    const createAttempt = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', {
+      ...args,
+      p_idempotency_key: '00000000-0000-4000-8000-000000000099'
+    });
+    expect(createAttempt.error?.code).toBe('42501');
+    expect(ctx.read().documents).toHaveLength(1);
+
+    const documents = await ctx.rpc.rpc('get_finance_documents', { p_branch_id: 'branch-a' });
+    expect(documents.error).toBeNull();
+    expect(documents.data.documents).toHaveLength(0);
+
+    const journals = await ctx.rpc.rpc('get_finance_journals', { p_branch_id: 'branch-a' });
+    expect(journals.error?.code).toBe('42501');
+
+    const stepId = ctx.read().approvalSteps[0].id;
+    const approval = await ctx.rpc.rpc('decide_financial_document_approval', {
+      p_request_step_id: stepId, p_decision: 'approved'
+    });
+    expect(approval.error?.code).toBe('42501');
+
+    const posting = await ctx.rpc.rpc('post_finance_journal_entry', {
+      p_journal_entry_id: created.data.journal_entry_id
+    });
+    expect(posting.error?.code).toBe('42501');
+    expect(ctx.read().approvalDecisions).toHaveLength(0);
+    expect(ctx.read().journals[0].status).toBe('draft');
+  });
+
+  test('rejects finance approval and journal posting from a different branch scope', async () => {
+    const ctx = fixture();
+    const state = ctx.read();
+    state.branches.push({ id: 'branch-b', district_id: 'district-b', name: 'Branch B', status: 'active' });
+    state.profiles.push({
+      id: 'foreign-approver', auth_user_id: 'user-foreign-approver',
+      branch_id: 'branch-b', membership_status: 'active', record_status: 'active'
+    });
+    state.permissions.push(
+      { profile_id: 'foreign-approver', permission: 'approve_finances', branch_id: 'branch-b' },
+      { profile_id: 'foreign-approver', permission: 'post_journals', branch_id: 'branch-b' }
+    );
+    ctx.write(state);
+
+    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    expect(created.error).toBeNull();
+    const stepId = ctx.read().approvalSteps[0].id;
+
+    ctx.setUser('user-foreign-approver');
+    const crossBranchApproval = await ctx.rpc.rpc('decide_financial_document_approval', {
+      p_request_step_id: stepId, p_decision: 'approved'
+    });
+    expect(crossBranchApproval.error?.code).toBe('42501');
+    expect(ctx.read().approvalDecisions).toHaveLength(0);
+
+    ctx.setUser('user-approver-1');
+    expect((await ctx.rpc.rpc('decide_financial_document_approval', {
+      p_request_step_id: stepId, p_decision: 'approved'
+    })).error).toBeNull();
+    const secondStepId = ctx.read().approvalSteps.sort((a, b) => a.step_order - b.step_order)[1].id;
+    ctx.setUser('user-approver-2');
+    expect((await ctx.rpc.rpc('decide_financial_document_approval', {
+      p_request_step_id: secondStepId, p_decision: 'approved'
+    })).error).toBeNull();
+
+    ctx.setUser('user-foreign-approver');
+    const crossBranchPosting = await ctx.rpc.rpc('post_finance_journal_entry', {
+      p_journal_entry_id: created.data.journal_entry_id
+    });
+    expect(crossBranchPosting.error?.code).toBe('42501');
+    expect(ctx.read().journals[0].status).toBe('draft');
+  });
+
   test('does not expose finance documents to an unrelated branch or unauthorized profile', async () => {
     const ctx = fixture();
     await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
