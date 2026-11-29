@@ -350,6 +350,31 @@ describe('deterministic mock financial-document RPC', () => {
     expect(ctx.read().journals[0].status).toBe('draft');
   });
 
+  test('event-budget submitters cannot read finance configuration or approve financial documents', async () => {
+    const ctx = fixture();
+    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    expect(created.error).toBeNull();
+
+    const state = ctx.read();
+    state.permissions.push({
+      profile_id: 'member', permission: 'submit_event_budgets', branch_id: 'branch-a'
+    });
+    ctx.write(state);
+    ctx.setUser('user-member');
+
+    const configuration = await ctx.rpc.rpc('get_finance_configuration', { p_branch_id: 'branch-a' });
+    expect(configuration.error?.code).toBe('42501');
+
+    const approvalStepId = ctx.read().approvalSteps[0].id;
+    const approval = await ctx.rpc.rpc('decide_financial_document_approval', {
+      p_request_step_id: approvalStepId, p_decision: 'approved'
+    });
+    expect(approval.error?.code).toBe('42501');
+    expect(ctx.read().approvalDecisions).toHaveLength(0);
+    expect(ctx.read().documents[0].status).toBe('pending_approval');
+    expect(ctx.read().journals[0].status).toBe('draft');
+  });
+
   test('does not expose finance documents to an unrelated branch or unauthorized profile', async () => {
     const ctx = fixture();
     await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
