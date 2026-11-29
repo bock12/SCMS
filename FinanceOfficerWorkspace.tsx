@@ -87,10 +87,8 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
       : financeBranchId;
   const { resolution: financePermissions, loading: financePermissionsLoading } = usePermissionResolution(profile?.id, permissionBranchContext);
   const canViewFinance = hasEffectivePermission(financePermissions, 'view_finances')
-    || hasEffectivePermission(financePermissions, 'manage_finances')
-    || availableFinanceScopes.length > 0;
-  const canCreateScopedTransactions = hasEffectivePermission(financePermissions, 'manage_finances')
-    || (selectedFinanceScope?.type === 'district' && availableFinanceScopes.some(item => item.scope_type === 'district' && item.scope_id === selectedFinanceScope.id));
+    || hasEffectivePermission(financePermissions, 'manage_finances');
+  const canCreateScopedTransactions = hasEffectivePermission(financePermissions, 'manage_finances');
   const canApproveFinances = hasEffectivePermission(financePermissions, 'approve_finances');
   const canPostJournals = hasEffectivePermission(financePermissions, 'post_journals');
   const canApproveRequisitions = hasEffectivePermission(financePermissions, 'approve_requisitions');
@@ -184,17 +182,20 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
     };
   }, [selectedFinanceScope?.type, selectedFinanceScope?.id, canViewFinance]);
 
-  // Sync Requisitions and Event Budgets with Service
+  // Load only the queues authorized for the current actor. Requisition approvers
+  // do not need event-budget data or finance-ledger access.
   const reloadRequisitions = async () => {
     setRequisitionError(null);
-    if (!financeBranchId) {
+    if (!financeBranchId || (!canViewFinance && !canApproveRequisitions)) {
       setRequisitions([]);
       setEventBudgets([]);
       return;
     }
     const [requisitionResult, eventBudgetResult] = await Promise.all([
       getDatabaseRequisitions(financeBranchId),
-      getEventBudgets(financeBranchId)
+      canViewFinance
+        ? getEventBudgets(financeBranchId)
+        : Promise.resolve({ data: { budgets: [] }, error: null })
     ]);
     if (requisitionResult.error) {
       setRequisitionError(requisitionResult.error.message);
@@ -206,15 +207,16 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
   };
 
   useEffect(() => {
+    if (financePermissionsLoading) return;
     void reloadRequisitions();
     const handleUpdate = () => { void reloadRequisitions(); };
     window.addEventListener('requisitions_updated', handleUpdate);
-    window.addEventListener('event_budgets_updated', handleUpdate);
+    if (canViewFinance) window.addEventListener('event_budgets_updated', handleUpdate);
     return () => {
       window.removeEventListener('requisitions_updated', handleUpdate);
       window.removeEventListener('event_budgets_updated', handleUpdate);
     };
-  }, [financeBranchId]);
+  }, [financeBranchId, financePermissionsLoading, canViewFinance, canApproveRequisitions]);
 
   // Ledger Filters
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
@@ -362,13 +364,20 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
   };
 
   useEffect(() => {
-    fetchRecords();
-    fetchMembers();
+    if (financePermissionsLoading) return;
+    if (!canViewFinance) {
+      setRecords([]);
+      setMembersList([]);
+      setLoading(false);
+      return;
+    }
+    void fetchRecords();
+    void fetchMembers();
     setGivingConfig(getGivingConfig());
     const handleDocumentsUpdated = () => { void fetchRecords(); };
     window.addEventListener('finance_documents_updated', handleDocumentsUpdated);
     return () => window.removeEventListener('finance_documents_updated', handleDocumentsUpdated);
-  }, []);
+  }, [financePermissionsLoading, canViewFinance]);
 
   const handlePersistConfig = (updated: GivingConfig) => {
     setGivingConfig(updated);
@@ -716,6 +725,9 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
   }
   if (!profile || !canAccessFinance) {
     return <div className="p-10 text-center text-slate-500 font-bold">Access denied. Your active role assignments do not grant finance access.</div>;
+  }
+  if (!canViewFinance && canApproveRequisitions && workspaceTab !== 'requisitions') {
+    return <div className="p-10 text-center text-slate-500">Opening your authorized requisition approvals…</div>;
   }
 
   return (
@@ -1408,7 +1420,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
         </section>
       )}
 
-      {workspaceTab === 'event_budgets' && (
+      {canViewFinance && workspaceTab === 'event_budgets' && (
         <EventBudgetFinanceWorkspace branchId={financeBranchId} profileId={databaseProfileId || null} />
       )}
 
