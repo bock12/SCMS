@@ -253,10 +253,15 @@ export function evaluateTransactionEntryReadiness(
     transactionDate: string;
     amount: number | string;
     exchangeRate: number | string;
+    documentType?: 'receipt' | 'payment';
     today?: string;
   }
 ): TransactionEntryReadiness {
   const today = options.today || new Date().toISOString().slice(0, 10);
+  const requireIncome = options.documentType !== 'payment';
+  const requireExpense = options.documentType !== 'receipt';
+  const requireApprovalPolicy = options.documentType !== 'receipt';
+
   const hasSupportedCurrency = configuration.currencies.length > 0;
   const hasScopeFinancialAccount = configuration.financialAccounts.some(account =>
     isFinancialAccountInScope(account, options)
@@ -310,25 +315,29 @@ export function evaluateTransactionEntryReadiness(
 
   const churchWideMissing: string[] = [];
   if (!hasSupportedCurrency) churchWideMissing.push('supported currencies');
-  if (!hasIncomeChartAccount) churchWideMissing.push('an active non-control income chart account');
-  if (!hasExpenseChartAccount) churchWideMissing.push('an active non-control expense chart account');
+  if (requireIncome && !hasIncomeChartAccount) churchWideMissing.push('an active non-control income chart account');
+  if (requireExpense && !hasExpenseChartAccount) churchWideMissing.push('an active non-control expense chart account');
   if (!hasOpenPeriodForDate) {
     churchWideMissing.push(`an open financial period covering ${options.transactionDate || 'the transaction date'}`);
   }
 
   const scopeSpecificMissing: string[] = [];
   if (!hasScopeFinancialAccount) scopeSpecificMissing.push('an active scope-compatible financial account');
-  if (!hasApprovalBand) scopeSpecificMissing.push('an active financial-document approval policy band covering this amount');
+  if (requireApprovalPolicy && !hasApprovalBand) {
+    scopeSpecificMissing.push('an active payment approval policy band covering this amount');
+  }
 
   const missingReasons = [
     ...(!hasSupportedCurrency ? ['supported currencies'] : []),
     ...(!hasScopeFinancialAccount ? ['an active scope-compatible financial account'] : []),
-    ...(!hasIncomeChartAccount ? ['an active non-control income chart account'] : []),
-    ...(!hasExpenseChartAccount ? ['an active non-control expense chart account'] : []),
+    ...(requireIncome && !hasIncomeChartAccount ? ['an active non-control income chart account'] : []),
+    ...(requireExpense && !hasExpenseChartAccount ? ['an active non-control expense chart account'] : []),
     ...(!hasOpenPeriodForDate
       ? [`an open financial period covering ${options.transactionDate || 'the transaction date'}`]
       : []),
-    ...(!hasApprovalBand ? ['an active financial-document approval policy band covering this amount'] : [])
+    ...(requireApprovalPolicy && !hasApprovalBand
+      ? ['an active payment approval policy band covering this amount']
+      : [])
   ];
 
   return {

@@ -266,11 +266,13 @@ describe('financial transaction idempotency', () => {
     expect(first.error).toBeNull();
     expect(retry.error).toBeNull();
     expect(retry.data).toEqual(first.data);
+    expect(first.data?.status).toBe('approved');
+    expect(first.data?.approval_request_id).toBeNull();
     expect(current.documents).toHaveLength(1);
     expect(current.journals).toHaveLength(1);
     expect(current.journalLines).toHaveLength(2);
-    expect(current.approvalRequests).toHaveLength(1);
-    expect(current.approvalSteps).toHaveLength(1);
+    expect(current.approvalRequests).toHaveLength(0);
+    expect(current.approvalSteps).toHaveLength(0);
   });
 
   test('rejects reuse of an idempotency key with changed transaction details', async () => {
@@ -297,14 +299,14 @@ describe('financial transaction idempotency', () => {
 });
 
 describe('financial transaction creation security and fail-closed validation', () => {
-  const cases: Array<{ name: string; mutate?: (state: MockFinanceState) => void; auth?: string | null; branchId?: string }> = [
+  const cases: Array<{ name: string; documentType?: 'receipt' | 'payment'; categoryAccountId?: string; mutate?: (state: MockFinanceState) => void; auth?: string | null; branchId?: string }> = [
     { name: 'rejects unauthenticated callers', auth: null },
     { name: 'rejects accounts without an active linked profile', auth: 'unlinked-user' },
     { name: 'rejects callers without manage_finances permission', mutate: s => { s.permissions = []; } },
     { name: 'rejects permission granted only in another branch', mutate: s => { s.permissions[0].branch_id = 'branch-2'; } },
     { name: 'rejects an unconfigured base currency', mutate: s => { s.baseCurrencyCode = null; } },
-    { name: 'rejects a missing active financial-document approval policy', mutate: s => { s.approvalPolicies = []; } },
-    { name: 'rejects an approval policy without a covering amount band', mutate: s => { s.approvalPolicyBands = []; } },
+    { name: 'rejects a missing active financial-document approval policy for payments', documentType: 'payment', categoryAccountId: 'expense-chart', mutate: s => { s.approvalPolicies = []; } },
+    { name: 'rejects an approval policy without a covering amount band for payments', documentType: 'payment', categoryAccountId: 'expense-chart', mutate: s => { s.approvalPolicyBands = []; } },
     { name: 'rejects an inactive financial account', mutate: s => { s.financialAccounts[0].is_active = false; } },
     { name: 'rejects an account belonging to another branch', mutate: s => { s.financialAccounts[0].branch_id = 'branch-2'; } },
     { name: 'rejects an inactive category account', mutate: s => { s.chartAccounts[1].is_active = false; } },
@@ -316,6 +318,11 @@ describe('financial transaction creation security and fail-closed validation', (
   for (const scenario of cases) {
     test(scenario.name + ' without persisting partial transaction records', async () => {
       let current = createTransactionSecurityFixture();
+      if (scenario.documentType === 'payment') {
+        current.chartAccounts.push({
+          id: 'expense-chart', code: '5000', name: 'Operations', account_type: 'expense', normal_balance: 'debit', is_active: true
+        });
+      }
       scenario.mutate?.(current);
       const before = structuredClone(current);
       const client = createMockFinanceRpc({
@@ -325,6 +332,8 @@ describe('financial transaction creation security and fail-closed validation', (
 
       const result = await createFinancialDocumentTransaction({
         ...baseInput,
+        documentType: scenario.documentType ?? baseInput.documentType,
+        categoryAccountId: scenario.categoryAccountId ?? baseInput.categoryAccountId,
         branchId: scenario.branchId ?? 'branch-1'
       }, client);
 
@@ -342,14 +351,21 @@ describe('financial transaction creation security and fail-closed validation', (
 
 
 describe('financial document approval and rejection lifecycle', () => {
-  async function createPendingReceipt() {
+  async function createPendingPayment() {
     let current = createTransactionSecurityFixture();
+    current.chartAccounts.push({
+      id: 'expense-chart', code: '5000', name: 'Operations', account_type: 'expense', normal_balance: 'debit', is_active: true
+    });
     let authUserId: string | null = 'user-creator';
     const client = createMockFinanceRpc({
       load: () => structuredClone(current),
       save: next => { current = structuredClone(next); }
     }, () => ({ userId: authUserId }));
-    const created = await createFinancialDocumentTransaction({ ...baseInput, categoryAccountId: 'income-chart' }, client);
+    const created = await createFinancialDocumentTransaction({
+      ...baseInput,
+      documentType: 'payment',
+      categoryAccountId: 'expense-chart'
+    }, client);
     expect(created.error).toBeNull();
     expect(created.data?.status).toBe('pending_approval');
     return {
@@ -362,7 +378,7 @@ describe('financial document approval and rejection lifecycle', () => {
   }
 
   test('prevents the transaction submitter from approving their own request', async () => {
-    const flow = await createPendingReceipt();
+    const flow = await createPendingPayment();
     const before = flow.getState();
     flow.setAuth('user-creator');
 
@@ -379,7 +395,7 @@ describe('financial document approval and rejection lifecycle', () => {
   });
 
   test('rejects an approval decision from a profile without the required scoped permission', async () => {
-    const flow = await createPendingReceipt();
+    const flow = await createPendingPayment();
     const before = flow.getState();
     flow.setAuth('user-unlinked-approver');
 
@@ -394,7 +410,7 @@ describe('financial document approval and rejection lifecycle', () => {
   });
 
   test('rejects out-of-order approval steps without recording a decision', async () => {
-    const flow = await createPendingReceipt();
+    const flow = await createPendingPayment();
     const state = flow.getState();
     state.profiles.push({ id: 'approver-2', auth_user_id: 'user-approver-2', branch_id: 'branch-1' });
     state.permissions.push({ profile_id: 'approver-2', permission: 'approve_finances', branch_id: 'branch-1' });
@@ -417,7 +433,7 @@ describe('financial document approval and rejection lifecycle', () => {
   });
 
   test('rejection closes the document and permanently blocks posting its pending journal', async () => {
-    const flow = await createPendingReceipt();
+    const flow = await createPendingPayment();
     flow.setAuth('user-approver');
 
     const rejected = await decideFinancialDocumentApproval({
@@ -581,19 +597,15 @@ describe('scoped finance service contracts and lifecycle', () => {
     }, client);
 
     expect(createdDistrictReceipt.error).toBeNull();
+    expect(createdDistrictReceipt.data?.status).toBe('approved');
+    expect(createdDistrictReceipt.data?.approval_request_id).toBeNull();
     expect(createdDistrictReceipt.data?.scope_type).toBe('district');
     expect(createdDistrictReceipt.data?.scope_id).toBe('district-1');
 
-    authUserId = 'user-district-approver';
     const districtDocs = await getScopedFinanceWorkflowDocuments({ type: 'district', id: 'district-1' }, client);
     expect(districtDocs.error).toBeNull();
     expect(districtDocs.data?.documents).toHaveLength(1);
-    const stepId = districtDocs.data!.documents[0].actor_approval_step_id!;
-    expect(stepId).toBeTruthy();
-
-    const approved = await decideFinancialDocumentApproval({ requestStepId: stepId, decision: 'approved' }, client);
-    expect(approved.error).toBeNull();
-    expect(approved.data?.approval_status).toBe('approved');
+    expect(districtDocs.data?.documents[0].actor_approval_step_id).toBeNull();
 
     authUserId = 'user-district';
     const posted = await client.rpc('post_finance_journal_entry', {
@@ -660,7 +672,7 @@ describe('scoped finance service contracts and lifecycle', () => {
       save: next => { current = structuredClone(next); }
     }, () => ({ userId: authUserId }));
 
-    // 1. Create a receipt (450 SLE)
+    // 1. Create a receipt (450 SLE) — incoming money bypasses approval
     const receipt = await createScopedFinancialDocumentTransaction({
       scope: { type: 'branch', id: 'branch-1' },
       documentType: 'receipt',
@@ -676,9 +688,10 @@ describe('scoped finance service contracts and lifecycle', () => {
       idempotencyKey: '00000000-0000-4000-8000-000000000031'
     }, client);
     expect(receipt.error).toBeNull();
-    expect(receipt.data?.status).toBe('pending_approval');
+    expect(receipt.data?.status).toBe('approved');
+    expect(receipt.data?.approval_request_id).toBeNull();
 
-    // 2. Create a payment (150 SLE)
+    // 2. Create a payment (150 SLE) — outgoing money requires approval
     const payment = await createScopedFinancialDocumentTransaction({
       scope: { type: 'branch', id: 'branch-1' },
       documentType: 'payment',
@@ -694,15 +707,16 @@ describe('scoped finance service contracts and lifecycle', () => {
       idempotencyKey: '00000000-0000-4000-8000-000000000032'
     }, client);
     expect(payment.error).toBeNull();
+    expect(payment.data?.status).toBe('pending_approval');
 
-    // 3. Approve receipt, reject payment
+    // 3. Receipt has no approval steps; reject payment
     authUserId = 'user-approver';
     const docs = await getScopedFinanceWorkflowDocuments({ type: 'branch', id: 'branch-1' }, client);
     expect(docs.data?.documents).toHaveLength(2);
     const receiptDoc = docs.data!.documents.find(d => d.id === receipt.data!.document_id)!;
     const paymentDoc = docs.data!.documents.find(d => d.id === payment.data!.document_id)!;
+    expect(receiptDoc.actor_approval_step_id).toBeNull();
 
-    expect((await decideFinancialDocumentApproval({ requestStepId: receiptDoc.actor_approval_step_id!, decision: 'approved' }, client)).error).toBeNull();
     expect((await decideFinancialDocumentApproval({ requestStepId: paymentDoc.actor_approval_step_id!, decision: 'rejected', comments: 'Missing invoice' }, client)).error).toBeNull();
 
     // 4. Only receipt journal is postable; rejected payment journal cannot be posted

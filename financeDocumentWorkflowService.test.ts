@@ -218,41 +218,61 @@ describe('financeDocumentWorkflowService pending approvals', () => {
       idempotencyKey: '00000000-0000-4000-8000-000000000102'
     }, client);
 
-    expect(receipt.error).toBeNull();
-    expect(payment.error).toBeNull();
+    const approvedPayment = await createScopedFinancialDocumentTransaction({
+      scope: { type: 'branch', id: 'branch-1' },
+      documentType: 'payment',
+      transactionDate: '2026-11-25',
+      partyName: 'Power Utility',
+      amount: 450,
+      currencyCode: 'SLE',
+      paymentMethod: 'bank_transfer',
+      financialAccountId: 'cash-1',
+      categoryAccountId: 'expense-chart',
+      fundId: 'fund-1',
+      description: 'Monthly electricity bill',
+      idempotencyKey: '00000000-0000-4000-8000-000000000103'
+    }, client);
 
-    // Submitter sees pending documents but cannot self-approve
+    expect(receipt.error).toBeNull();
+    expect(receipt.data?.status).toBe('approved');
+    expect(receipt.data?.approval_request_id).toBeNull();
+    expect(payment.error).toBeNull();
+    expect(payment.data?.status).toBe('pending_approval');
+    expect(approvedPayment.error).toBeNull();
+    expect(approvedPayment.data?.status).toBe('pending_approval');
+
+    // Submitter sees documents but cannot self-approve payments
     const officerDocs = await getScopedFinanceWorkflowDocuments({ type: 'branch', id: 'branch-1' }, client);
     expect(officerDocs.data?.documents.every(d => d.actor_approval_step_id === null)).toBe(true);
 
-    // Read-only viewer sees pending documents without actionable steps and cannot decide via RPC
+    // Read-only viewer sees documents without actionable steps and cannot decide via RPC
     authUserId = 'user-viewer';
     const viewerDocs = await getScopedFinanceWorkflowDocuments({ type: 'branch', id: 'branch-1' }, client);
     expect(viewerDocs.data?.documents.every(d => d.actor_approval_step_id === null)).toBe(true);
 
-    // Approver 1 loads pending approvals
+    // Approver 1 loads pending approvals (only the two payments, not the receipt)
     authUserId = 'user-approver-1';
     const approver1Docs = await getScopedFinanceWorkflowDocuments({ type: 'branch', id: 'branch-1' }, client);
     const pendingForApprover1 = filterPendingFinanceDocuments(approver1Docs.data?.documents || [], 'all');
     expect(pendingForApprover1).toHaveLength(2);
 
-    const receiptDoc = pendingForApprover1.find(d => d.id === receipt.data!.document_id)!;
+    const approvedPaymentDoc = pendingForApprover1.find(d => d.id === approvedPayment.data!.document_id)!;
     const paymentDoc = pendingForApprover1.find(d => d.id === payment.data!.document_id)!;
-    expect(receiptDoc.actor_approval_step_id).toBeTruthy();
+    expect(approvedPaymentDoc.actor_approval_step_id).toBeTruthy();
     expect(paymentDoc.actor_approval_step_id).toBeTruthy();
 
     // Viewer attempting RPC call directly is rejected with 42501
     authUserId = 'user-viewer';
     const unauthorizedDecision = await submitFinanceApprovalDecision(
-      { requestStepId: receiptDoc.actor_approval_step_id!, decision: 'approved', reason: 'Attempt bypass' },
+      { requestStepId: approvedPaymentDoc.actor_approval_step_id!, decision: 'approved', reason: 'Attempt bypass' },
       client
     );
     expect(unauthorizedDecision.error?.code).toBe('42501');
 
-    // Approver 1 approves step 1 of receipt with reason and rejects payment with reason
+    // Approver 1 approves step 1 of power payment with reason and rejects microphone payment with reason
     authUserId = 'user-approver-1';
     const step1Approve = await submitFinanceApprovalDecision(
-      { requestStepId: receiptDoc.actor_approval_step_id!, decision: 'approved', reason: 'Verified teller slip' },
+      { requestStepId: approvedPaymentDoc.actor_approval_step_id!, decision: 'approved', reason: 'Verified utility invoice' },
       client
     );
     expect(step1Approve.error).toBeNull();
@@ -266,20 +286,20 @@ describe('financeDocumentWorkflowService pending approvals', () => {
     expect(rejectPayment.error).toBeNull();
     expect(rejectPayment.data?.approval_status).toBe('rejected');
 
-    // After step 1 approval and payment rejection, approver-1 can no longer act on receipt step 2
+    // After step 1 approval and rejection, approver-1 can no longer act on step 2
     const afterApprover1 = await getScopedFinanceWorkflowDocuments({ type: 'branch', id: 'branch-1' }, client);
     const stillPendingFor1 = filterPendingFinanceDocuments(afterApprover1.data?.documents || [], 'all');
     expect(stillPendingFor1).toHaveLength(1);
-    expect(stillPendingFor1[0].id).toBe(receipt.data!.document_id);
+    expect(stillPendingFor1[0].id).toBe(approvedPayment.data!.document_id);
     expect(stillPendingFor1[0].actor_approval_step_id).toBeNull();
-    expect(stillPendingFor1[0].approval_steps[0].comments).toBe('Verified teller slip');
+    expect(stillPendingFor1[0].approval_steps[0].comments).toBe('Verified utility invoice');
 
     const rejectedDoc = afterApprover1.data!.documents.find(d => d.id === payment.data!.document_id)!;
     expect(rejectedDoc.status).toBe('rejected');
     expect(rejectedDoc.journal_entry_id).toBeNull();
     expect(rejectedDoc.approval_steps[0].comments).toBe('Missing signed vendor invoice');
 
-    // Approver 2 completes final approval step on receipt
+    // Approver 2 completes final approval step on power payment
     authUserId = 'user-approver-2';
     const approver2Docs = await getScopedFinanceWorkflowDocuments({ type: 'branch', id: 'branch-1' }, client);
     const pendingFor2 = filterPendingFinanceDocuments(approver2Docs.data?.documents || [], 'actionable');
@@ -291,15 +311,15 @@ describe('financeDocumentWorkflowService pending approvals', () => {
     );
     expect(finalApprove.error).toBeNull();
     expect(finalApprove.data?.approval_status).toBe('approved');
-    expect(finalApprove.data?.journal_entry_id).toBe(receipt.data!.journal_entry_id);
+    expect(finalApprove.data?.journal_entry_id).toBe(approvedPayment.data!.journal_entry_id);
 
     // Pending queue is now empty and both reasons are recorded in approval history
     const finalDocs = await getScopedFinanceWorkflowDocuments({ type: 'branch', id: 'branch-1' }, client);
     expect(filterPendingFinanceDocuments(finalDocs.data?.documents || [], 'all')).toHaveLength(0);
-    const approvedReceipt = finalDocs.data!.documents.find(d => d.id === receipt.data!.document_id)!;
-    expect(approvedReceipt.status).toBe('approved');
-    expect(approvedReceipt.approval_steps.map(s => s.comments)).toEqual([
-      'Verified teller slip',
+    const completedPayment = finalDocs.data!.documents.find(d => d.id === approvedPayment.data!.document_id)!;
+    expect(completedPayment.status).toBe('approved');
+    expect(completedPayment.approval_steps.map(s => s.comments)).toEqual([
+      'Verified utility invoice',
       'Final treasury sign-off'
     ]);
   });

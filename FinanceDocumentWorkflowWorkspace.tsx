@@ -690,7 +690,11 @@ export const FinanceDocumentWorkflowWorkspace: React.FC<Props> = ({
                     <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
                       <Clock3 size={14} className="text-slate-500" />
                       <span className="tabular-nums">
-                        Approval progress: {document.approval_steps_completed}/{document.approval_steps_total} steps approved
+                        {document.approval_steps_total === 0
+                          ? isReceipt && !document.approval_request_id
+                            ? 'Approval: Not required (incoming receipt)'
+                            : 'Approval: No approval steps required'
+                          : `Approval progress: ${document.approval_steps_completed}/${document.approval_steps_total} steps approved`}
                       </span>
                     </span>
                     <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
@@ -899,9 +903,15 @@ export const FinanceDocumentWorkflowWorkspace: React.FC<Props> = ({
                   <p className="font-mono">Document ID: {selectedDocument.id}</p>
                   <p className="font-mono">Journal entry: {selectedDocument.journal_entry_id || 'Not yet linked'}</p>
                   <p className="tabular-nums">
-                    Approval progress: {selectedDocument.approval_steps_completed}/{selectedDocument.approval_steps_total}
+                    {selectedDocument.approval_steps_total === 0
+                      ? selectedIsReceipt && !selectedDocument.approval_request_id
+                        ? 'Approval: Not required (incoming receipt)'
+                        : 'Approval: No approval steps required'
+                      : `Approval progress: ${selectedDocument.approval_steps_completed}/${selectedDocument.approval_steps_total}`}
                   </p>
-                  <p className="font-mono">Approval request: {selectedDocument.approval_request_id || '—'}</p>
+                  <p className="font-mono">
+                    Approval request: {selectedDocument.approval_request_id || (selectedIsReceipt ? 'Not required' : '—')}
+                  </p>
                 </div>
                 {selectedDocument.approval_steps.length > 0 && (
                   <div className="mt-5 border-t border-slate-200 pt-4">

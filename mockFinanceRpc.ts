@@ -300,26 +300,31 @@ export function createMockFinanceRpc(
     if (!period) return fail('No open financial period and year exist for the transaction date');
 
     const baseAmount = round4(amount * rate);
-    const policy = state.approvalPolicies
-      .filter(p => p.is_active && p.transaction_type === 'financial_document' &&
-        matchesHierarchicalScope(p, scopeType, branchId, districtId) &&
-        (!p.effective_from || p.effective_from <= new Date().toISOString().slice(0, 10)) &&
-        (!p.effective_to || p.effective_to >= new Date().toISOString().slice(0, 10)))
-      .sort((a: any, b: any) => Number(b.branch_id != null) - Number(a.branch_id != null) ||
-        Number(b.district_id != null) - Number(a.district_id != null) ||
-        Number(b.version || 0) - Number(a.version || 0))[0];
-    if (!policy) return fail('No active financial-document approval policy is configured for this scope');
-    const selectedBand = state.approvalPolicyBands.find(b => b.policy_id === policy.id &&
-      baseAmount >= Number(b.min_amount_base) &&
-      (b.max_amount_base == null || baseAmount < Number(b.max_amount_base)));
-    if (!selectedBand) return fail('No approval threshold band covers this transaction amount');
-    const policySteps = state.approvalPolicySteps
-      .filter(step => step.band_id === selectedBand.id)
-      .sort((a, b) => Number(a.step_number) - Number(b.step_number));
-    if (policySteps.some((step, index) => !Number.isInteger(Number(step.step_number)) ||
-      Number(step.step_number) !== index + 1 || !step.required_permission_key ||
-      !Number.isInteger(Number(step.required_approvals)) || Number(step.required_approvals) < 1)) {
-      return fail('Approval policy steps are incomplete or incorrectly ordered');
+    const requiresApproval = type === 'payment';
+    let policy: any = null;
+    let policySteps: any[] = [];
+    if (requiresApproval) {
+      policy = state.approvalPolicies
+        .filter(p => p.is_active && p.transaction_type === 'financial_document' &&
+          matchesHierarchicalScope(p, scopeType, branchId, districtId) &&
+          (!p.effective_from || p.effective_from <= new Date().toISOString().slice(0, 10)) &&
+          (!p.effective_to || p.effective_to >= new Date().toISOString().slice(0, 10)))
+        .sort((a: any, b: any) => Number(b.branch_id != null) - Number(a.branch_id != null) ||
+          Number(b.district_id != null) - Number(a.district_id != null) ||
+          Number(b.version || 0) - Number(a.version || 0))[0];
+      if (!policy) return fail('No active financial-document approval policy is configured for this scope');
+      const selectedBand = state.approvalPolicyBands.find(b => b.policy_id === policy.id &&
+        baseAmount >= Number(b.min_amount_base) &&
+        (b.max_amount_base == null || baseAmount < Number(b.max_amount_base)));
+      if (!selectedBand) return fail('No approval threshold band covers this transaction amount');
+      policySteps = state.approvalPolicySteps
+        .filter(step => step.band_id === selectedBand.id)
+        .sort((a, b) => Number(a.step_number) - Number(b.step_number));
+      if (policySteps.some((step, index) => !Number.isInteger(Number(step.step_number)) ||
+        Number(step.step_number) !== index + 1 || !step.required_permission_key ||
+        !Number.isInteger(Number(step.required_approvals)) || Number(step.required_approvals) < 1)) {
+        return fail('Approval policy steps are incomplete or incorrectly ordered');
+      }
     }
 
     const documentId = id(state, 'doc');
@@ -335,6 +340,8 @@ export function createMockFinanceRpc(
       payment_method: method, financial_account_id: financialAccount.id, fund_id: args.p_fund_id ?? null,
       external_reference: String(args.p_external_reference || '').trim() || null,
       description, status: docStatus, created_by_profile_id: actor.id, approval_request_id: requestId,
+      approved_at: docStatus === 'approved' ? new Date().toISOString() : null,
+      approved_by_profile_id: null,
       exchange_rate_to_base: rate, base_currency_code: state.baseCurrencyCode,
       journal_entry_id: policySteps.length ? null : journalId
     };

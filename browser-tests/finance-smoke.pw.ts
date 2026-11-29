@@ -176,19 +176,26 @@ test.describe('SCMS finance browser smoke', () => {
     });
     expect(transactionState.documents).toHaveLength(1);
     expect(transactionState.documents[0].document_type).toBe('receipt');
-    expect(transactionState.documents[0].status).toBe('pending_approval');
+    expect(transactionState.documents[0].status).toBe('approved');
+    expect(transactionState.documents[0].approval_request_id).toBeNull();
     expect(transactionState.journals).toHaveLength(1);
-    expect(transactionState.journals[0].source_type).toBe('financial_document_pending');
+    expect(transactionState.journals[0].source_type).toBe('financial_document');
     expect(transactionState.journalLines).toHaveLength(2);
     expect(transactionState.journalLines.reduce((sum: number, line: any) => sum + line.debit_amount, 0)).toBe(125);
     expect(transactionState.journalLines.reduce((sum: number, line: any) => sum + line.credit_amount, 0)).toBe(125);
 
-    expect(transactionState.approvalRequests).toHaveLength(1);
+    expect(transactionState.approvalRequests).toHaveLength(0);
 
-    // Exercise the payment side of the same real entry workspace. The adapter
-    // must create a separate pending document and balanced draft journal.
+    // Exercise the payment side of the same real entry workspace. Payments must
+    // enter pending approval with pending draft journals.
     await page.getByRole('button', { name: 'Payment', exact: true }).click();
     await expect(page.getByPlaceholder('Person or organisation')).toBeVisible();
+    await page.getByPlaceholder('Person or organisation').fill('Browser Test Utility');
+    await page.getByRole('spinbutton').first().fill('50');
+    await page.getByPlaceholder('Purpose or details of this transaction').fill('Browser smoke test approved payment');
+    await page.getByRole('button', { name: 'Create payment', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Financial document created' })).toBeVisible();
+
     await page.getByPlaceholder('Person or organisation').fill('Browser Test Supplier');
     await page.getByRole('spinbutton').first().fill('80');
     await page.getByPlaceholder('Purpose or details of this transaction').fill('Browser smoke test payment');
@@ -204,13 +211,13 @@ test.describe('SCMS finance browser smoke', () => {
         approvalRequests: state.approvalRequests || []
       };
     });
-    expect(paymentState.documents).toHaveLength(2);
-    expect(paymentState.documents.map((document: any) => document.document_type).sort()).toEqual(['payment', 'receipt']);
-    expect(paymentState.documents.every((document: any) => document.status === 'pending_approval')).toBe(true);
-    expect(paymentState.journals).toHaveLength(2);
-    expect(paymentState.journals.every((journal: any) => journal.source_type === 'financial_document_pending')).toBe(true);
-    expect(paymentState.journalLines).toHaveLength(4);
-    for (const amount of [125, 80]) {
+    expect(paymentState.documents).toHaveLength(3);
+    expect(paymentState.documents.map((document: any) => document.document_type).sort()).toEqual(['payment', 'payment', 'receipt']);
+    expect(paymentState.documents.filter((document: any) => document.document_type === 'payment').every((document: any) => document.status === 'pending_approval')).toBe(true);
+    expect(paymentState.journals).toHaveLength(3);
+    expect(paymentState.journals.filter((journal: any) => journal.source_type === 'financial_document_pending')).toHaveLength(2);
+    expect(paymentState.journalLines).toHaveLength(6);
+    for (const amount of [125, 50, 80]) {
       const lines = paymentState.journalLines.filter((line: any) => line.debit_amount === amount || line.credit_amount === amount);
       expect(lines.reduce((sum: number, line: any) => sum + line.debit_amount, 0)).toBe(amount);
       expect(lines.reduce((sum: number, line: any) => sum + line.credit_amount, 0)).toBe(amount);
@@ -300,23 +307,23 @@ test.describe('SCMS finance browser smoke', () => {
     };
 
     await switchToApprover(0);
-    const receiptCard = page.locator('article').filter({ hasText: 'Browser Test Offering' }).first();
-    await expect(receiptCard.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
-    await receiptCard.getByRole('button', { name: 'Approve', exact: true }).click();
+    const approvedPaymentCard = page.locator('article').filter({ hasText: 'Browser Test Utility' }).first();
+    await expect(approvedPaymentCard.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+    await approvedPaymentCard.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Approval decision recorded' })).toBeVisible();
-    await expect(receiptCard.getByText('Approval progress: 1/2 steps approved')).toBeVisible();
+    await expect(approvedPaymentCard.getByText('Approval progress: 1/2 steps approved')).toBeVisible();
 
     await switchToApprover(1);
-    const secondReceiptCard = page.locator('article').filter({ hasText: 'Browser Test Offering' }).first();
-    await expect(secondReceiptCard.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
-    await secondReceiptCard.getByRole('button', { name: 'Approve', exact: true }).click();
+    const secondPaymentCard = page.locator('article').filter({ hasText: 'Browser Test Utility' }).first();
+    await expect(secondPaymentCard.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+    await secondPaymentCard.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Document approved' })).toBeVisible();
-    const approvedReceiptState = await page.evaluate(() => JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}'));
-    const approvedReceipt = approvedReceiptState.documents.find((document: any) => document.payee_or_payer_name === 'Browser Test Offering');
-    const approvedReceiptJournal = approvedReceiptState.journals.find((journal: any) => journal.id === approvedReceipt.journal_entry_id);
-    expect(approvedReceipt.status).toBe('approved');
-    expect(approvedReceipt.journal_entry_id).toBeTruthy();
-    expect(approvedReceiptJournal.source_type).toBe('financial_document');
+    const approvedState = await page.evaluate(() => JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}'));
+    const approvedPayment = approvedState.documents.find((document: any) => document.payee_or_payer_name === 'Browser Test Utility');
+    const approvedPaymentJournal = approvedState.journals.find((journal: any) => journal.id === approvedPayment.journal_entry_id);
+    expect(approvedPayment.status).toBe('approved');
+    expect(approvedPayment.journal_entry_id).toBeTruthy();
+    expect(approvedPaymentJournal.source_type).toBe('financial_document');
 
     // The second document follows the rejection branch. It requires a rejection
     // reason, remains unlinked, and its pending journal never becomes postable.
@@ -362,9 +369,9 @@ test.describe('SCMS finance browser smoke', () => {
     await expect(page.getByText('No posted journal lines exist in this scope. Approved and pending drafts are excluded.')).toBeVisible();
     await expect(page.getByText('No posted transactions are available for this reporting period.')).toBeVisible();
 
-    // There is exactly one approved, postable journal in this fixture; target the
-    // visible action directly rather than relying on nested article markup.
-    const postJournalButton = page.getByRole('button', { name: 'Post journal', exact: true });
+    // Post only the receipt journal (target its row directly via Post journal)
+    const receiptJournalRow = page.locator('article, tr, div').filter({ hasText: 'Browser smoke test receipt' }).filter({ has: page.getByRole('button', { name: 'Post journal', exact: true }) }).first();
+    const postJournalButton = receiptJournalRow.getByRole('button', { name: 'Post journal', exact: true });
     await expect(postJournalButton).toBeVisible();
 
     // Posting is a separate authorized action. Only after this click should

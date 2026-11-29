@@ -139,20 +139,20 @@ BEGIN
     RAISE EXCEPTION 'FIN-INT test branch is not active immediately before transaction creation';
   END IF;
 
-  -- Missing policy must fail and leave no partial financial document.
+  -- Missing payment policy must fail and leave no partial financial document.
   BEGIN
     PERFORM public.create_finance_scope_document_transaction(
       p_scope_type => 'branch',
       p_scope_id => v_branch_id,
-      p_document_type => 'receipt',
+      p_document_type => 'payment',
       p_transaction_date => '2026-11-17',
       p_profile_id => NULL,
-      p_party_name => 'Test Donor',
+      p_party_name => 'Test Vendor',
       p_amount => 100,
       p_currency_code => 'SLE',
       p_payment_method => 'cash',
       p_financial_account_id => v_financial_account_id,
-      p_category_account_id => v_income_chart_id,
+      p_category_account_id => v_expense_chart_id,
       p_external_reference => 'FIN-INT-NO-POLICY',
       p_description => 'Missing policy rollback test',
       p_exchange_rate_to_base => 1,
@@ -370,8 +370,8 @@ BEGIN
 
   BEGIN
     PERFORM public.create_finance_scope_document_transaction(
-      'branch', v_branch_id, 'receipt', '2026-11-17', NULL, 'Unbanded Donor', 50,
-      'SLE', 'cash', v_financial_account_id, v_income_chart_id,
+      'branch', v_branch_id, 'payment', '2026-11-17', NULL, 'Unbanded Vendor', 50,
+      'SLE', 'cash', v_financial_account_id, v_expense_chart_id,
       NULL, 'FIN-INT-NO-BAND', 'Missing amount band rollback test', 1,
       '97000000-0000-4000-8000-000000000005'
     );
@@ -431,8 +431,8 @@ BEGIN
     (v_band3_id, 2, 'approve_finances', 1, true);
 
   v_result := public.create_finance_scope_document_transaction(
-    'branch', v_branch_id, 'receipt', '2026-11-17', NULL, 'Two-Step Donor', 200,
-    'SLE', 'cash', v_financial_account_id, v_income_chart_id,
+    'branch', v_branch_id, 'payment', '2026-11-17', NULL, 'Two-Step Vendor', 200,
+    'SLE', 'cash', v_financial_account_id, v_expense_chart_id,
     NULL, 'FIN-INT-TWO-STEP', 'Two-step approval lifecycle test', 1,
     '97000000-0000-4000-8000-000000000006'
   );
@@ -443,7 +443,7 @@ BEGIN
 
   IF v_result->>'status' <> 'pending_approval'
      OR v_request_id IS NULL OR v_journal_id IS NULL THEN
-    RAISE EXCEPTION 'Two-step receipt did not enter pending approval with a pending journal';
+    RAISE EXCEPTION 'Two-step payment did not enter pending approval with a pending journal';
   END IF;
 
   SELECT id INTO v_step1_id FROM public.approval_request_steps

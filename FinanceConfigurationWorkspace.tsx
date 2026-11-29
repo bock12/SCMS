@@ -137,7 +137,7 @@ const SECTION_HELP_CONTENT: Record<
   approval_policies: {
     title: 'Approval policies',
     whatItDoes:
-      'Defines multi-step approval rules by base-currency amount band for Receipts & payments, Event budget approvals, and (in Branch scope) Internal transfers, preventing submitters from approving their own requests.',
+      'Defines multi-step approval rules by base-currency amount band for outgoing Payments, Event budget approvals, and (in Branch scope) Internal transfers, preventing submitters from approving their own requests. Incoming Receipts do not require approval.',
     howToSetup:
       'Pick a Workflow type, enter a Policy name, configure non-overlapping Minimum/Maximum amount bands with ordered Steps (approvals needed per step), click Queue policy, then click Save configuration. Use New version to update saved rules.',
     whatIsRequired:
@@ -440,12 +440,12 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
       },
       {
         id: 'approval',
-        label: 'Document approval policy',
+        label: 'Payment approval policy',
         ok: readiness.hasApprovalBand,
         targetSection: 'approvals',
         detail: readiness.applicablePolicy
           ? `${readiness.applicablePolicy.name} (v${readiness.applicablePolicy.version})`
-          : 'No active financial-document approval policy'
+          : 'No active payment approval policy'
       }
     ];
 
@@ -1489,7 +1489,7 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
       ? 'Event budgets'
       : type === 'financial_transfer'
         ? 'Internal transfers'
-        : 'Receipts & payments';
+        : 'Payments (outgoing)';
 
   return (
     <div className="space-y-5 pb-4">
@@ -2710,7 +2710,7 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
                       );
                     }}
                   >
-                    <option value="financial_document">Receipts and payments</option>
+                    <option value="financial_document">Payments (outgoing funds)</option>
                     <option value="budget">Event budget approval</option>
                     {scope?.type === 'branch' && (
                       <option value="financial_transfer">Internal transfer approval</option>

@@ -97,6 +97,7 @@ export const FinanceTransactionEntryWorkspace: React.FC<FinanceTransactionEntryW
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<FinancialDocumentTransactionResult | null>(null);
+  const [createdDocumentType, setCreatedDocumentType] = useState<EntryType | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
   const changeField = <T,>(setter: React.Dispatch<React.SetStateAction<T>>) => (value: T) => {
@@ -264,6 +265,7 @@ export const FinanceTransactionEntryWorkspace: React.FC<FinanceTransactionEntryW
     if (submitInFlightRef.current) return;
     setError(null);
     setCreated(null);
+    setCreatedDocumentType(null);
     if (!scope && !branchId) {
       setError('The active profile is not assigned to a branch. A branch is required for transaction entry.');
       return;
@@ -332,6 +334,7 @@ export const FinanceTransactionEntryWorkspace: React.FC<FinanceTransactionEntryW
         setError('The transaction service returned no document confirmation.');
       } else {
         setCreated(result.data);
+        setCreatedDocumentType(entryType);
         setIdempotencyKey(crypto.randomUUID());
         setAmount('');
         setExternalReference('');
@@ -360,7 +363,8 @@ export const FinanceTransactionEntryWorkspace: React.FC<FinanceTransactionEntryW
     effectiveBranchId,
     transactionDate,
     amount,
-    exchangeRate
+    exchangeRate,
+    documentType: entryType
   });
   const noSetup = !readiness.ready;
 
@@ -389,7 +393,7 @@ export const FinanceTransactionEntryWorkspace: React.FC<FinanceTransactionEntryW
             )}
           </div>
           <p className="mt-1 text-sm text-slate-500">
-            Create a canonical financial document and balanced draft journal through the governed approval workflow.
+            Record incoming receipts directly or submit outgoing payments through the governed approval workflow.
           </p>
         </div>
         <button
@@ -429,12 +433,16 @@ export const FinanceTransactionEntryWorkspace: React.FC<FinanceTransactionEntryW
           <p className="mt-1 text-xs text-emerald-800">
             Document number:{' '}
             <strong className="font-mono">
-              {entryType === 'receipt' ? 'REC' : 'PAY'}-{String(created.document_number).padStart(6, '0')}
+              {(createdDocumentType ?? entryType) === 'receipt' ? 'REC' : 'PAY'}-{String(created.document_number).padStart(6, '0')}
             </strong>{' '}
             · Approval:{' '}
             <strong>
               {created.approval_request_id ||
-                (created.status === 'approved' ? 'Auto-approved (zero-step policy)' : 'Pending')}
+                ((createdDocumentType ?? entryType) === 'receipt'
+                  ? 'Not required (incoming receipt)'
+                  : created.status === 'approved'
+                    ? 'Auto-approved (zero-step policy)'
+                    : 'Pending')}
             </strong>{' '}
             · Status: <strong>{created.status}</strong>
           </p>
@@ -551,8 +559,8 @@ export const FinanceTransactionEntryWorkspace: React.FC<FinanceTransactionEntryW
         </div>
         <p className="text-xs text-slate-500">
           {entryType === 'receipt'
-            ? 'Credits selected income account and debits the target cash/bank account.'
-            : 'Debits selected expense account and credits the source cash/bank account.'}
+            ? 'Credits selected income account and debits the target cash/bank account. No approval required.'
+            : 'Debits selected expense account and credits the source cash/bank account. Requires an active payment approval policy.'}
         </p>
       </div>
 
@@ -769,7 +777,9 @@ export const FinanceTransactionEntryWorkspace: React.FC<FinanceTransactionEntryW
 
         <div className="flex flex-col-reverse items-stretch justify-between gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center">
           <p className="text-xs text-slate-500">
-            Submits a balanced draft journal and initiates any configured approval policy band.
+            {entryType === 'receipt'
+              ? 'Records an approved receipt and balanced draft journal directly (no approval needed).'
+              : 'Submits a balanced draft journal and initiates any configured payment approval policy band.'}
           </p>
           <button
             type="submit"

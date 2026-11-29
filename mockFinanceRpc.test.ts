@@ -72,6 +72,16 @@ const args = {
   p_idempotency_key: '00000000-0000-4000-8000-000000000001'
 };
 
+const paymentArgs = {
+  ...args,
+  p_document_type: 'payment',
+  p_party_name: ' Utility provider ',
+  p_category_account_id: 'expense-chart',
+  p_external_reference: ' PAY-1 ',
+  p_description: ' Monthly electricity ',
+  p_idempotency_key: '00000000-0000-4000-8000-000000000002'
+};
+
 
 function transferFixture(withApprovalSteps = false) {
   const ctx = fixture();
@@ -143,16 +153,19 @@ describe('mock finance permission scope bridge', () => {
 });
 
 describe('deterministic mock financial-document RPC', () => {
-  test('creates a balanced pending receipt and persists canonical records', async () => {
+  test('creates an immediately approved balanced receipt without approval requests', async () => {
     const ctx = fixture();
     const result = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
     expect(result.error).toBeNull();
-    expect(result.data.status).toBe('pending_approval');
+    expect(result.data.status).toBe('approved');
+    expect(result.data.approval_request_id).toBeNull();
     expect(result.data.document_number).toBe(1);
     const state = ctx.read();
     expect(state.documents).toHaveLength(1);
-    expect(state.journals[0].source_type).toBe('financial_document_pending');
-    expect(state.documents[0].journal_entry_id).toBeNull();
+    expect(state.approvalRequests).toHaveLength(0);
+    expect(state.approvalSteps).toHaveLength(0);
+    expect(state.journals[0].source_type).toBe('financial_document');
+    expect(state.documents[0].journal_entry_id).toBe(result.data.journal_entry_id);
     expect(state.journalLines.reduce((n, l) => n + l.debit_amount, 0)).toBe(250);
     expect(state.journalLines.reduce((n, l) => n + l.credit_amount, 0)).toBe(250);
     expect(state.journalLines.reduce((n, l) => n + l.base_debit_amount, 0)).toBe(250);
@@ -237,7 +250,7 @@ describe('deterministic mock financial-document RPC', () => {
 
   test('lists canonical documents with approval progress and only the signed-in approver action', async () => {
     const ctx = fixture();
-    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     expect(created.error).toBeNull();
     ctx.setUser('user-approver-1');
     const listed = await ctx.rpc.rpc('get_finance_documents', { p_branch_id: 'branch-a' });
@@ -268,7 +281,7 @@ describe('deterministic mock financial-document RPC', () => {
 
   test('keeps requisition-only permissions outside the finance document and ledger workflow', async () => {
     const ctx = fixture();
-    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     expect(created.error).toBeNull();
 
     const state = ctx.read();
@@ -280,7 +293,7 @@ describe('deterministic mock financial-document RPC', () => {
     ctx.setUser('user-member');
 
     const createAttempt = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', {
-      ...args,
+      ...paymentArgs,
       p_idempotency_key: '00000000-0000-4000-8000-000000000099'
     });
     expect(createAttempt.error?.code).toBe('42501');
@@ -321,7 +334,7 @@ describe('deterministic mock financial-document RPC', () => {
     );
     ctx.write(state);
 
-    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     expect(created.error).toBeNull();
     const stepId = ctx.read().approvalSteps[0].id;
 
@@ -352,7 +365,7 @@ describe('deterministic mock financial-document RPC', () => {
 
   test('event-budget submitters cannot read finance configuration or approve financial documents', async () => {
     const ctx = fixture();
-    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     expect(created.error).toBeNull();
 
     const state = ctx.read();
@@ -386,7 +399,7 @@ describe('deterministic mock financial-document RPC', () => {
     expect(unauthenticated.error?.code).toBe('42501');
   });
 
-  test('fails closed for missing approval policy and leaves no partial records', async () => {
+  test('fails closed for missing payment approval policy while receipts still succeed without a policy', async () => {
     const ctx = fixture();
     const state = ctx.read();
     state.approvalPolicies = [];
@@ -395,9 +408,17 @@ describe('deterministic mock financial-document RPC', () => {
       load: () => structuredClone(state),
       save: () => { throw new Error('unexpected persistence'); }
     }, () => ({ userId: 'user-creator' }));
-    const result = await isolated.rpc('create_financial_document_transaction_idempotent', args);
-    expect(result.error?.message).toContain('No active financial-document approval policy');
+    const paymentResult = await isolated.rpc('create_financial_document_transaction_idempotent', paymentArgs);
+    expect(paymentResult.error?.message).toContain('No active financial-document approval policy');
     expect(state.documents).toHaveLength(0);
+
+    const receiptResult = await createMockFinanceRpc({
+      load: () => structuredClone(state),
+      save: next => Object.assign(state, structuredClone(next))
+    }, () => ({ userId: 'user-creator' })).rpc('create_financial_document_transaction_idempotent', args);
+    expect(receiptResult.error).toBeNull();
+    expect(receiptResult.data.status).toBe('approved');
+    expect(receiptResult.data.approval_request_id).toBeNull();
   });
 
   test('rejects cross-branch creation without writing data', async () => {
@@ -417,7 +438,7 @@ describe('deterministic mock financial-document RPC', () => {
 
   test('requires first approval before second and links journal only after final approval', async () => {
     const ctx = fixture();
-    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     const steps = ctx.read().approvalSteps;
     ctx.setUser('user-approver-2');
     const outOfOrder = await ctx.rpc.rpc('decide_financial_document_approval', {
@@ -443,7 +464,7 @@ describe('deterministic mock financial-document RPC', () => {
 
   test('rejection leaves the journal pending and unlinked', async () => {
     const ctx = fixture();
-    await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    await ctx.rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     const step = ctx.read().approvalSteps[0];
     ctx.setUser('user-approver-1');
     const result = await ctx.rpc.rpc('decide_financial_document_approval', {
@@ -468,7 +489,7 @@ describe('deterministic mock financial-document RPC', () => {
 
   test('does not post an unapproved pending journal or include it in account balances', async () => {
     const ctx = fixture();
-    await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    await ctx.rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     const journal = ctx.read().journals[0];
     expect(journal.status).toBe('draft');
     expect(journal.source_type).toBe('financial_document_pending');
@@ -482,20 +503,11 @@ describe('deterministic mock financial-document RPC', () => {
     expect(listing.data.account_balances).toHaveLength(0);
   });
 
-  test('posts only after final approval and derives balances from posted journal lines', async () => {
+  test('posts approved receipt immediately and derives balances from posted journal lines', async () => {
     const ctx = fixture();
     const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
-    const steps = ctx.read().approvalSteps;
-    ctx.setUser('user-approver-1');
-    const first = await ctx.rpc.rpc('decide_financial_document_approval', {
-      p_request_step_id: steps[0].id, p_decision: 'approved'
-    });
-    expect(first.data.approval_status).toBe('pending');
-    ctx.setUser('user-approver-2');
-    const final = await ctx.rpc.rpc('decide_financial_document_approval', {
-      p_request_step_id: steps[1].id, p_decision: 'approved'
-    });
-    expect(final.data.approval_status).toBe('approved');
+    expect(created.error).toBeNull();
+    expect(created.data.status).toBe('approved');
 
     ctx.setUser('user-creator');
     const posted = await ctx.rpc.rpc('post_finance_journal_entry', {
@@ -526,7 +538,7 @@ describe('deterministic mock financial-document RPC', () => {
 
   test('requires post_journals permission and respects closed periods', async () => {
     const ctx = fixture();
-    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     const steps = ctx.read().approvalSteps;
     ctx.setUser('user-approver-1');
     await ctx.rpc.rpc('decide_financial_document_approval', { p_request_step_id: steps[0].id, p_decision: 'approved' });
@@ -633,7 +645,8 @@ describe('canonical finance configuration RPCs', () => {
       currencies: ['SLL'], baseCurrencyCode: 'SLL',
       chartAccounts: [
         { id: 'cash-chart', code: '1000', name: 'Cash', account_type: 'asset', is_active: true },
-        { id: 'income-chart', code: '4000', name: 'Offering Income', account_type: 'income', is_active: true }
+        { id: 'income-chart', code: '4000', name: 'Offering Income', account_type: 'income', is_active: true },
+        { id: 'expense-chart', code: '5000', name: 'Operating Expense', account_type: 'expense', is_active: true }
       ],
       financialAccounts: [{ id: 'cash-account', chart_account_id: 'cash-chart', branch_id: 'branch-a', name: 'Cash', account_type: 'cash', currency_code: 'SLL', is_active: true }],
       funds: [],
@@ -645,10 +658,10 @@ describe('canonical finance configuration RPCs', () => {
     };
     const saved = await ctx.rpc.rpc('save_finance_configuration', { p_branch_id: 'branch-a', p_configuration: configuration });
     expect(saved.error).toBeNull();
-    const uncovered = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', { ...args, p_fund_id: null, p_amount: 150 });
+    const uncovered = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', { ...paymentArgs, p_fund_id: null, p_amount: 150 });
     expect(uncovered.error?.message).toContain('No approval threshold band covers');
     expect(ctx.read().documents).toHaveLength(0);
-    const covered = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', { ...args, p_fund_id: null, p_amount: 50 });
+    const covered = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', { ...paymentArgs, p_fund_id: null, p_amount: 50 });
     expect(covered.error).toBeNull();
     expect(ctx.read().approvalSteps).toHaveLength(1);
   });
@@ -658,7 +671,7 @@ describe('canonical finance configuration RPCs', () => {
     const state = ctx.read();
     state.approvalPolicySteps = [{ id: 'two-approvals', band_id: 'band-a', step_number: 1, required_permission_key: 'approve_finances', required_approvals: 2, prohibit_submitter_approval: true }];
     const rpc = createMockFinanceRpc({ load: () => structuredClone(state), save: next => Object.assign(state, structuredClone(next)) }, () => ({ userId: 'user-creator' }));
-    const created = await rpc.rpc('create_financial_document_transaction_idempotent', args);
+    const created = await rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     expect(created.error).toBeNull();
     const stepId = state.approvalSteps[0].id;
     const ctxRpc = createMockFinanceRpc({ load: () => structuredClone(state), save: next => Object.assign(state, structuredClone(next)) }, () => ({ userId: 'user-approver-1' }));
@@ -672,12 +685,12 @@ describe('canonical finance configuration RPCs', () => {
     expect(state.documents[0].journal_entry_id).toBe(created.data.journal_entry_id);
   });
 
-  test('immediately approves a covered transaction when the configured band has no approval steps', async () => {
+  test('immediately approves a covered payment when the configured band has no approval steps', async () => {
     const ctx = fixture();
     const state = ctx.read();
     state.approvalPolicySteps = [];
     const rpc = createMockFinanceRpc({ load: () => structuredClone(state), save: next => Object.assign(state, structuredClone(next)) }, () => ({ userId: 'user-creator' }));
-    const result = await rpc.rpc('create_financial_document_transaction_idempotent', args);
+    const result = await rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     expect(result.error).toBeNull();
     expect(result.data.status).toBe('approved');
     expect(result.data.approval_request_id).toBeNull();
@@ -1450,7 +1463,7 @@ describe('mock scope-aware finance transactions, options and journals', () => {
 describe('finance transaction creation & posting hardening', () => {
   test('enforces distinct approvers across approval levels and hides step 2 action from step 1 approver', async () => {
     const ctx = fixture();
-    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', args);
+    const created = await ctx.rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     expect(created.error).toBeNull();
     const steps = ctx.read().approvalSteps.sort((a, b) => a.step_order - b.step_order);
 
@@ -1488,7 +1501,7 @@ describe('finance transaction creation & posting hardening', () => {
       save: next => Object.assign(state, structuredClone(next))
     }, () => ({ userId: authUser }));
 
-    const created = await rpc.rpc('create_financial_document_transaction_idempotent', args);
+    const created = await rpc.rpc('create_financial_document_transaction_idempotent', paymentArgs);
     expect(created.error).toBeNull();
     const stepId = state.approvalSteps[0].id;
 
@@ -1612,36 +1625,46 @@ describe('finance transaction creation & posting hardening', () => {
     const baseState = fixture().read();
     createBrowserMockFinanceStorage(kv, 'reload-test').save(baseState);
 
-    // Session 1: Create receipt
+    // Session 1: Create approved receipt and pending payment
     let activeUser: string | null = 'user-creator';
     const session1 = createMockFinanceRpc(createBrowserMockFinanceStorage(kv, 'reload-test'), () => ({ userId: activeUser }));
-    const created = await session1.rpc('create_financial_document_transaction_idempotent', args);
-    expect(created.error).toBeNull();
+    const createdReceipt = await session1.rpc('create_financial_document_transaction_idempotent', args);
+    expect(createdReceipt.error).toBeNull();
+    expect(createdReceipt.data.status).toBe('approved');
+    const createdPayment = await session1.rpc('create_financial_document_transaction_idempotent', {
+      ...paymentArgs,
+      p_amount: 100
+    });
+    expect(createdPayment.error).toBeNull();
+    expect(createdPayment.data.status).toBe('pending_approval');
 
-    // Session 2 (fresh RPC instance loading from storage): Approve step 1 and step 2
+    // Session 2 (fresh RPC instance loading from storage): Approve payment step 1 and step 2
     const session2 = createMockFinanceRpc(createBrowserMockFinanceStorage(kv, 'reload-test'), () => ({ userId: activeUser }));
     activeUser = 'user-approver-1';
     const docs1 = await session2.rpc('get_finance_documents', { p_branch_id: 'branch-a' });
-    const step1Id = docs1.data.documents[0].actor_approval_step_id;
-    expect((await session2.rpc('decide_financial_document_approval', { p_request_step_id: step1Id, p_decision: 'approved' })).error).toBeNull();
+    const paymentDoc1 = docs1.data.documents.find((d: any) => d.id === createdPayment.data.document_id);
+    expect(paymentDoc1.actor_approval_step_id).toBeTruthy();
+    expect((await session2.rpc('decide_financial_document_approval', { p_request_step_id: paymentDoc1.actor_approval_step_id, p_decision: 'approved' })).error).toBeNull();
 
     activeUser = 'user-approver-2';
     const docs2 = await session2.rpc('get_finance_documents', { p_branch_id: 'branch-a' });
-    const step2Id = docs2.data.documents[0].actor_approval_step_id;
-    expect((await session2.rpc('decide_financial_document_approval', { p_request_step_id: step2Id, p_decision: 'approved' })).error).toBeNull();
+    const paymentDoc2 = docs2.data.documents.find((d: any) => d.id === createdPayment.data.document_id);
+    expect((await session2.rpc('decide_financial_document_approval', { p_request_step_id: paymentDoc2.actor_approval_step_id, p_decision: 'approved' })).error).toBeNull();
 
-    // Session 3 (fresh RPC instance): Post journal and verify persisted posted ledger balances
+    // Session 3 (fresh RPC instance): Post both journals and verify persisted posted ledger balances
     activeUser = 'user-creator';
     const session3 = createMockFinanceRpc(createBrowserMockFinanceStorage(kv, 'reload-test'), () => ({ userId: activeUser }));
-    const postResult = await session3.rpc('post_finance_journal_entry', { p_journal_entry_id: created.data.journal_entry_id });
-    expect(postResult.error).toBeNull();
+    expect((await session3.rpc('post_finance_journal_entry', { p_journal_entry_id: createdReceipt.data.journal_entry_id })).error).toBeNull();
+    expect((await session3.rpc('post_finance_journal_entry', { p_journal_entry_id: createdPayment.data.journal_entry_id })).error).toBeNull();
 
     const session4 = createMockFinanceRpc(createBrowserMockFinanceStorage(kv, 'reload-test'), () => ({ userId: activeUser }));
     const journals = await session4.rpc('get_finance_journals', { p_branch_id: 'branch-a' });
     expect(journals.error).toBeNull();
-    expect(journals.data.journals[0].status).toBe('posted');
+    expect(journals.data.journals.filter((j: any) => j.status === 'posted')).toHaveLength(2);
     expect(journals.data.account_balances.find((b: any) => b.account_id === 'cash-chart')?.debit_total).toBe(250);
+    expect(journals.data.account_balances.find((b: any) => b.account_id === 'cash-chart')?.credit_total).toBe(100);
     expect(journals.data.account_balances.find((b: any) => b.account_id === 'income-chart')?.credit_total).toBe(250);
+    expect(journals.data.account_balances.find((b: any) => b.account_id === 'expense-chart')?.debit_total).toBe(100);
   });
 });
 

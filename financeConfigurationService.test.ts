@@ -237,8 +237,33 @@ describe('finance configuration service', () => {
       'an active non-control income chart account',
       'an active non-control expense chart account',
       'an open financial period covering 2026-11-25',
-      'an active financial-document approval policy band covering this amount'
+      'an active payment approval policy band covering this amount'
     ]);
+
+    const receiptReadyWithIncomeOnly = evaluateTransactionEntryReadiness(
+      {
+        ...partial,
+        chartAccounts: [
+          { id: 'inc-1', code: '4000', name: 'Tithes', account_type: 'income', is_active: true, is_control_account: false }
+        ],
+        financialAccounts: [
+          { id: 'fa-1', branch_id: null, district_id: null, name: 'Main Cash', account_type: 'cash', currency_code: 'SLE', is_active: true, chart_account_id: 'cash-chart' }
+        ],
+        financialYears: [{ id: 'fy-2026', year_number: 2026, start_date: '2026-01-01', end_date: '2026-12-31', status: 'open' }],
+        periods: [{ id: 'p-2026', financial_year_id: 'fy-2026', name: 'FY 2026', start_date: '2026-01-01', end_date: '2026-12-31', status: 'open', year_status: 'open' }]
+      },
+      {
+        scope: { type: 'church', id: null },
+        effectiveBranchId: null,
+        transactionDate: '2026-11-25',
+        amount: '250',
+        exchangeRate: '1',
+        documentType: 'receipt',
+        today: '2026-11-25'
+      }
+    );
+    expect(receiptReadyWithIncomeOnly.ready).toBe(true);
+    expect(receiptReadyWithIncomeOnly.missingReasons).toEqual([]);
   });
 
   test('evaluateTransactionEntryReadiness unlocks only when non-control chart accounts, open period/year, scoped account and covering approval band exist', () => {
