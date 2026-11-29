@@ -471,4 +471,68 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     }
   });
 
+
+
+  test('event-budget submitter cannot enter finance-only setup or payment approval screens', async ({ page }) => {
+    const identities = await signInAndSeed(page);
+
+    await page.evaluate((authUserId: string) => {
+      const databaseKey = 'faithconnect_db_v2';
+      const sessionKey = 'faithconnect_auth_session_v2';
+      const database = JSON.parse(localStorage.getItem(databaseKey) || '{}');
+      const session = JSON.parse(localStorage.getItem(sessionKey) || '{}');
+      const actor = (database.profiles || []).find((profile: any) => profile.auth_user_id === authUserId);
+      if (!actor?.branch_id) throw new Error('Event-budget submitter test actor has no branch assignment.');
+
+      database.roles = Array.isArray(database.roles) ? database.roles : [];
+      database.permissions = Array.isArray(database.permissions) ? database.permissions : [];
+      database.role_permissions = Array.isArray(database.role_permissions) ? database.role_permissions : [];
+      database.profile_role_assignments = Array.isArray(database.profile_role_assignments)
+        ? database.profile_role_assignments : [];
+
+      const roleId = 'pw-event-budget-submitter-role';
+      let role = database.roles.find((item: any) => item.id === roleId);
+      if (!role) {
+        role = { id: roleId, name: 'event_budget_submitter', is_active: true };
+        database.roles.push(role);
+      }
+      role.is_active = true;
+
+      let permission = database.permissions.find((item: any) => item.key === 'submit_event_budgets');
+      if (!permission) {
+        permission = { id: 'pw-event-budget-submit-only', key: 'submit_event_budgets', module: 'events' };
+        database.permissions.push(permission);
+      }
+
+      database.profile_role_assignments = database.profile_role_assignments.filter(
+        (item: any) => item.profile_id !== actor.id
+      );
+      database.role_permissions = database.role_permissions.filter((item: any) => item.role_id !== roleId);
+      database.role_permissions.push({ role_id: roleId, permission_id: permission.id });
+      database.profile_role_assignments.push({
+        id: 'pw-event-budget-submit-only-assignment',
+        profile_id: actor.id,
+        role_id: roleId,
+        scope_type: 'branch',
+        branch_id: actor.branch_id,
+        district_id: null,
+        assigned_by_profile_id: actor.id,
+        assigned_at: new Date(Date.now() - 1000).toISOString(),
+        expires_at: null,
+        is_active: true
+      });
+
+      session.user = { ...(session.user || {}), id: authUserId };
+      localStorage.setItem(databaseKey, JSON.stringify(database));
+      localStorage.setItem(sessionKey, JSON.stringify(session));
+    }, identities.submitter.authUserId);
+
+    await page.reload();
+    for (const restrictedTab of ['setup', 'documents', 'ledger', 'event_budgets']) {
+      await page.goto(`/#/portal/finance?tab=${restrictedTab}`);
+      await expect(page.getByText('Access denied. Your active role assignments do not grant finance access.')).toBeVisible();
+      await expect(page.getByLabel('Finance organizational scope')).toHaveCount(0);
+    }
+  });
+
 });
