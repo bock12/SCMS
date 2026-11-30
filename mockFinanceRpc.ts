@@ -479,6 +479,9 @@ export function createMockFinanceRpc(
     if (!auth.userId) return fail('Authentication required', '42501');
     const member = state.profiles.find(p => p.auth_user_id === auth.userId);
     if (!member) return fail('No member profile is linked to this account', '42501');
+    if (member.portal_access_status !== 'active' || member.membership_status !== 'active' || member.record_status !== 'active') {
+      return fail('An active member portal and membership record are required', '42501');
+    }
     return success({ submissions: state.givingSubmissions
       .filter(item => item.member_profile_id === member.id)
       .sort((a,b) => String(b.submitted_at).localeCompare(String(a.submitted_at)))
@@ -495,6 +498,9 @@ export function createMockFinanceRpc(
     const actor = state.profiles.find(p => p.auth_user_id === auth.userId &&
       p.status !== 'suspended' && p.status !== 'archived' && p.record_status !== 'archived');
     if (!actor) return fail('No active member profile is linked to this account', '42501');
+    if (actor.portal_access_status !== 'active' || actor.membership_status !== 'active' || actor.record_status !== 'active') {
+      return fail('An active member portal and membership record are required', '42501');
+    }
     const scopeType = String(args.p_scope_type || '');
     const scopeId = args.p_scope_id ?? null;
     if (!['church','district','branch'].includes(scopeType)) return fail('Invalid finance scope');
@@ -533,6 +539,9 @@ export function createMockFinanceRpc(
     const actor = state.profiles.find(p => p.auth_user_id === auth.userId &&
       p.status !== 'suspended' && p.status !== 'archived' && p.record_status !== 'archived');
     if (!actor) return fail('No active member profile is linked to this account', '42501');
+    if (actor.portal_access_status !== 'active' || actor.membership_status !== 'active' || actor.record_status !== 'active') {
+      return fail('An active member portal and membership record are required', '42501');
+    }
     const submission = state.givingSubmissions.find(item => item.id === args.p_submission_id);
     if (!submission) return fail('Giving submission not found');
     if (!hasPermission(state, actor.id, 'manage_finances', submission.branch_id)) {
