@@ -397,13 +397,13 @@ test.describe('SCMS finance browser smoke', () => {
     const trialBalanceDownloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export trial balance CSV', exact: true }).click();
     const trialBalanceDownload = await trialBalanceDownloadPromise;
-    expect(trialBalanceDownload.suggestedFilename()).toMatch(/scms_trial_balance_cumulative_posted_.*\\.csv/);
+    expect(trialBalanceDownload.suggestedFilename()).toMatch(/scms_trial_balance_cumulative_posted_.*\.csv/);
 
     await page.getByRole('button', { name: 'Print / PDF', exact: true }).click();
     const reportPreview = page.getByRole('dialog', { name: 'Consolidated posted finance report preview' });
     await expect(reportPreview).toBeVisible();
     await expect(reportPreview.getByText('Cumulative posted trial balance')).toBeVisible();
-    await expect(reportPreview.getByText(/SLL totals — Debits 125\\.00 · Credits 125\\.00 · Balanced/)).toBeVisible();
+    await expect(reportPreview.getByText(/SLL totals — Debits 125\.00 · Credits 125\.00 · Balanced/)).toBeVisible();
     await reportPreview.getByRole('button', { name: 'Close report preview' }).click();
 
     const postedState = await page.evaluate(() => JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}'));
