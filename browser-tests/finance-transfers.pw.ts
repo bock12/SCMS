@@ -30,6 +30,8 @@ async function seedCrossBranchTransfer(page: any) {
     const destinationBranchId = 'pw-transfer-destination-branch';
 
     database.church_branches = Array.isArray(database.church_branches) ? database.church_branches : [];
+    const sourceBranch = database.church_branches.find((branch: any) => branch.id === sourceBranchId);
+    const sourceDistrictId = sourceBranch?.district_id ?? null;
     const existingDestination = database.church_branches.find((branch: any) => branch.id === destinationBranchId);
     const destinationBranch = {
       ...(existingDestination || {}),
@@ -122,8 +124,8 @@ async function seedCrossBranchTransfer(page: any) {
       districts: [], ministries: [], requisitions: [], requisitionItems: [],
       currencies: ['SLL'], baseCurrencyCode: 'SLL',
       financialAccounts: [
-        { id: 'pw-transfer-source-account', branch_id: sourceBranchId, name: 'Sending Branch Cash', account_type: 'cash', currency_code: 'SLL', is_active: true, chart_account_id: 'pw-transfer-source-cash-chart' },
-        { id: 'pw-transfer-destination-account', branch_id: destinationBranchId, name: 'Receiving Branch Bank', account_type: 'bank', currency_code: 'SLL', is_active: true, chart_account_id: 'pw-transfer-destination-bank-chart' }
+        { id: 'pw-transfer-source-account', branch_id: sourceBranchId, district_id: sourceDistrictId, name: 'Sending Branch Cash', account_type: 'cash', currency_code: 'SLL', is_active: true, chart_account_id: 'pw-transfer-source-cash-chart' },
+        { id: 'pw-transfer-destination-account', branch_id: destinationBranchId, district_id: null, name: 'Receiving Branch Bank', account_type: 'bank', currency_code: 'SLL', is_active: true, chart_account_id: 'pw-transfer-destination-bank-chart' }
       ],
       chartAccounts: [
         { id: 'pw-transfer-source-cash-chart', code: '1100', name: 'Sending Cash', account_type: 'asset', is_active: true, is_control_account: false },
@@ -137,7 +139,7 @@ async function seedCrossBranchTransfer(page: any) {
       financialYears: [{ id: 'pw-transfer-year', year_number: 2026, start_date: '2026-01-01', end_date: '2026-12-31', status: 'open' }],
       periods: [{ id: 'pw-transfer-period', financial_year_id: 'pw-transfer-year', name: '2026', start_date: '2026-01-01', end_date: '2026-12-31', status: 'open', year_status: 'open' }],
       approvalPolicies: [
-        { id: 'pw-transfer-policy-a', name: 'Sending Branch Transfer Approval', transaction_type: 'financial_transfer', branch_id: sourceBranchId, district_id: null, version: 1, effective_from: '2026-01-01', is_active: true },
+        { id: 'pw-transfer-policy-a', name: 'Sending Branch Transfer Approval', transaction_type: 'financial_transfer', branch_id: sourceBranchId, district_id: sourceDistrictId, version: 1, effective_from: '2026-01-01', is_active: true },
         { id: 'pw-transfer-policy-b', name: 'Receiving Branch Transfer Approval', transaction_type: 'financial_transfer', branch_id: destinationBranchId, district_id: null, version: 1, effective_from: '2026-01-01', is_active: true }
       ],
       approvalPolicyBands: [
@@ -179,7 +181,11 @@ async function switchUserAndOpenTransfers(page: any, authUserId: string, branchI
   await page.goto('/#/portal/finance?tab=transfers');
   const scope = page.getByLabel('Finance configuration scope');
   await expect(scope).toBeVisible();
-  await scope.selectOption(`branch:${branchId}`);
+  await expect(scope).not.toHaveValue('');
+  if ((await scope.inputValue()) !== `branch:${branchId}`) {
+    await scope.selectOption(`branch:${branchId}`);
+  }
+  await expect(scope).toHaveValue(`branch:${branchId}`);
   await expect(page.getByText('Internal financial transfers')).toBeVisible();
 }
 
@@ -188,7 +194,11 @@ test('cross-branch transfer requires both branch approvals and posts both journa
   await page.goto('/#/portal/finance?tab=transfers');
   await expect(page.getByText('Internal financial transfers')).toBeVisible();
 
-  await page.getByLabel('Finance configuration scope').selectOption(`branch:${ids.sourceBranchId}`);
+  const initialScope = page.getByLabel('Finance configuration scope');
+  await expect(initialScope).not.toHaveValue('');
+  if ((await initialScope.inputValue()) !== `branch:${ids.sourceBranchId}`) {
+    await initialScope.selectOption(`branch:${ids.sourceBranchId}`);
+  }
   await page.getByLabel('Receiving branch').selectOption(ids.destinationBranchId);
   await page.getByLabel('Source account').selectOption('pw-transfer-source-account');
   await page.getByLabel('Destination account').selectOption('pw-transfer-destination-account');

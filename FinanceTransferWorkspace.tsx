@@ -242,8 +242,8 @@ export const FinanceTransferWorkspace: React.FC<FinanceTransferWorkspaceProps> =
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className={labelClass}>Sending branch</label>
-            <input className={inputClass} value={availableBranches.find(item => item.scope_id === branchId)?.scope_name || branchId} disabled />
+            <label className={labelClass} htmlFor="finance-transfer-sending-branch">Sending branch</label>
+            <input id="finance-transfer-sending-branch" className={inputClass} value={availableBranches.find(item => item.scope_id === branchId)?.scope_name || branchId} disabled />
           </div>
           <div>
             <label className={labelClass} htmlFor="finance-transfer-receiving-branch">Receiving branch</label>
@@ -285,12 +285,12 @@ export const FinanceTransferWorkspace: React.FC<FinanceTransferWorkspaceProps> =
             <input id="finance-transfer-exchange-rate" className={inputClass} type="number" min="0.00000001" step="0.00000001" value={exchangeRate} onChange={event => setExchangeRate(event.target.value)} required />
           </div>
           <div>
-            <label className={labelClass}>External reference (optional)</label>
-            <input className={inputClass} value={externalReference} onChange={event => setExternalReference(event.target.value)} />
+            <label className={labelClass} htmlFor="finance-transfer-external-reference">External reference (optional)</label>
+            <input id="finance-transfer-external-reference" className={inputClass} value={externalReference} onChange={event => setExternalReference(event.target.value)} />
           </div>
           <div className="sm:col-span-2">
-            <label className={labelClass}>Description</label>
-            <input className={inputClass} value={description} onChange={event => setDescription(event.target.value)} placeholder="Reason for the internal transfer" required />
+            <label className={labelClass} htmlFor="finance-transfer-description">Description</label>
+            <input id="finance-transfer-description" className={inputClass} value={description} onChange={event => setDescription(event.target.value)} placeholder="Reason for the internal transfer" required />
           </div>
         </div>
         {sourceAccount && destinationAccount && sourceAccount.currency_code !== destinationAccount.currency_code && (
