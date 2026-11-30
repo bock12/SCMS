@@ -52,7 +52,11 @@ describe('supabaseClient mock finance RPC routing', () => {
       ['save_payment_channel', { p_scope_type: 'branch', p_scope_id: branchId, p_channel: {} }],
       ['set_payment_channel_status', { p_channel_id: 'missing-channel', p_is_active: false }],
       ['delete_payment_channel', { p_channel_id: 'missing-channel' }],
-      ['get_member_giving_channels', { p_branch_id: branchId }]
+      ['get_member_giving_channels', { p_branch_id: branchId }],
+      ['submit_member_giving', {}],
+      ['get_my_giving_submissions', {}],
+      ['get_finance_giving_submissions', { p_scope_type: 'branch', p_scope_id: branchId }],
+      ['review_member_giving_submission', {}]
     ];
 
     for (const [fnName, args] of routedRpcs) {
