@@ -535,4 +535,23 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     }
   });
 
+
+  test('branch-scoped Finance Officer sees only the assigned branch as an available finance scope', async ({ page }) => {
+    const identities = await signInAndSeed(page);
+    await page.goto('/#/portal/finance?tab=ledger');
+
+    const scopeSelector = page.getByLabel('Finance configuration scope');
+    await expect(scopeSelector).toBeVisible();
+    await expect(scopeSelector).toBeDisabled();
+    await expect(scopeSelector.locator('option')).toHaveCount(1);
+
+    const visibleScope = await scopeSelector.locator('option').first().textContent();
+    expect(visibleScope).toContain('Branch');
+    expect(visibleScope).not.toContain('Church-wide');
+    expect(visibleScope).not.toContain('District');
+
+    const selectedScope = await scopeSelector.inputValue();
+    expect(selectedScope).toBe(`branch:${identities.submitter.branchId}`);
+  });
+
 });
