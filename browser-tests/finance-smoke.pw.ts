@@ -435,13 +435,24 @@ test.describe('SCMS finance browser smoke', () => {
       const key = 'scms_mock_finance_v2';
       const state = JSON.parse(localStorage.getItem(key) || '{}');
       state.branches = [{ id: 'branch-1', district_id: null, name: 'Main Branch', status: 'active' }];
-      const policy = (state.approvalPolicies || []).find((item: any) => item.transaction_type === 'financial_transfer');
-      if (policy) {
-        policy.branch_id = 'branch-1';
-        policy.district_id = null;
-        policy.is_active = true;
-        policy.effective_from = '2026-01-01';
-      }
+      state.approvalPolicies = (state.approvalPolicies || []).filter((item: any) =>
+        item.transaction_type !== 'financial_transfer'
+      );
+      state.approvalPolicies.push({
+        id: 'pw-transfer-policy', name: 'Browser Test Transfer Approval',
+        transaction_type: 'financial_transfer', branch_id: 'branch-1', district_id: null,
+        version: 1, effective_from: '2026-01-01', is_active: true
+      });
+      state.approvalPolicyBands = (state.approvalPolicyBands || []).filter((item: any) =>
+        item.policy_id !== 'pw-transfer-policy'
+      );
+      state.approvalPolicyBands.push({
+        id: 'pw-transfer-band', policy_id: 'pw-transfer-policy',
+        min_amount_base: 0, max_amount_base: null
+      });
+      state.approvalPolicySteps = (state.approvalPolicySteps || []).filter((item: any) =>
+        item.band_id !== 'pw-transfer-band'
+      );
       localStorage.setItem(key, JSON.stringify(state));
     });
     await page.getByRole('spinbutton').first().fill('75');
