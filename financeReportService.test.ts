@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyFinanceTransferEliminations, buildFinanceConsolidatedPositionReport, buildFinanceOrganizationalPerformanceReport, buildFinanceTransferClearingSummary, buildFinanceTransferOutstandingRows, buildPostedFinanceReport, isWithinFinanceReportPeriod, serializeFinanceCsv } from './financeReportService';
+import { applyFinanceTransferEliminations, buildFinanceConsolidatedPositionReport, buildFinanceOrganizationalPerformanceReport, buildFinanceTransferClearingSummary, buildFinanceTransferOutstandingRows, buildFinanceTrialBalance, buildPostedFinanceReport, isWithinFinanceReportPeriod, serializeFinanceCsv } from './financeReportService';
 import type { FinanceJournal, FinanceJournalLedger } from './financeJournalService';
 
 function journal(overrides: Partial<FinanceJournal> = {}): FinanceJournal {
@@ -88,6 +88,60 @@ describe('posted journal financial reports', () => {
   });
 });
 
+
+describe('cumulative posted trial balance', () => {
+  test('moves each account normal balance to the correct debit or credit side and balances by currency', () => {
+    const posted = buildPostedFinanceReport(ledger(
+      journal(),
+      journal({
+        id: 'usd-journal',
+        base_currency_code: 'USD',
+        lines: [
+          { id: 'usd-cash', line_number: 1, account_id: 'usd-cash', account_code: '1010', account_name: 'USD Cash', account_type: 'asset', normal_balance: 'debit', fund_id: null, branch_id: 'branch-1', profile_id: null, description: null, debit_amount: 40, credit_amount: 0, base_debit_amount: 40, base_credit_amount: 0 },
+          { id: 'usd-income', line_number: 2, account_id: 'usd-income', account_code: '4010', account_name: 'USD Income', account_type: 'income', normal_balance: 'credit', fund_id: null, branch_id: 'branch-1', profile_id: null, description: null, debit_amount: 0, credit_amount: 40, base_debit_amount: 0, base_credit_amount: 40 }
+        ]
+      }),
+      journal({ id: 'unposted', status: 'draft', entry_number: 9 })
+    ));
+    const trialBalance = buildFinanceTrialBalance(posted.account_balances);
+
+    expect(trialBalance.currency_summaries).toEqual([
+      { base_currency_code: 'SLE', total_debits: 100, total_credits: 100, difference: 0, is_balanced: true },
+      { base_currency_code: 'USD', total_debits: 40, total_credits: 40, difference: 0, is_balanced: true }
+    ]);
+    expect(trialBalance.rows.find(row => row.account_id === 'cash')).toMatchObject({
+      debit_balance: 100, credit_balance: 0
+    });
+    expect(trialBalance.rows.find(row => row.account_id === 'offering')).toMatchObject({
+      debit_balance: 0, credit_balance: 100
+    });
+    expect(trialBalance.rows.some(row => row.account_id === 'draft')).toBe(false);
+  });
+
+  test('places abnormal account balances on the opposite side without negative trial-balance amounts', () => {
+    const trialBalance = buildFinanceTrialBalance([
+      {
+        account_id: 'overdrawn-cash', account_code: '1000', account_name: 'Overdrawn Cash',
+        account_type: 'asset', normal_balance: 'debit', base_currency_code: 'SLE',
+        debit_total: 0, credit_total: 25, balance: -25
+      },
+      {
+        account_id: 'debit-income', account_code: '4000', account_name: 'Income Reversal',
+        account_type: 'income', normal_balance: 'credit', base_currency_code: 'SLE',
+        debit_total: 10, credit_total: 0, balance: -10
+      }
+    ]);
+    expect(trialBalance.rows.find(row => row.account_id === 'overdrawn-cash')).toMatchObject({
+      debit_balance: 0, credit_balance: 25
+    });
+    expect(trialBalance.rows.find(row => row.account_id === 'debit-income')).toMatchObject({
+      debit_balance: 10, credit_balance: 0
+    });
+    expect(trialBalance.currency_summaries[0]).toMatchObject({
+      total_debits: 10, total_credits: 25, difference: -15, is_balanced: false
+    });
+  });
+});
 
 describe('consolidated transfer eliminations', () => {
   test('eliminates equal reciprocal due-from and due-to balances in the consolidated view only', () => {
