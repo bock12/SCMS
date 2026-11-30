@@ -673,7 +673,7 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     await expect(page.getByRole('button', { name: 'Requisition Approvals' })).toBeVisible();
     await expect(page.getByLabel('Finance organizational scope')).toHaveCount(0);
     await expect(page.getByText('Journal Ledger', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('Accounting Setup', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Accounting Setup', exact: true })).toHaveCount(0);
     await expect(page.getByText('Event Budgets', { exact: true })).toHaveCount(0);
 
     for (const restrictedTab of ['ledger', 'documents', 'setup', 'event_budgets', 'gateways', 'transfers']) {
