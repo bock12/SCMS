@@ -244,6 +244,19 @@ test.describe('SCMS finance browser smoke', () => {
       if (candidates.length < 2) throw new Error('Two additional active profiles in the submitter branch are required for browser approval coverage.');
 
       const financeState = JSON.parse(localStorage.getItem(financeKey) || '{}');
+      // Keep the canonical branch and transfer-policy scope intact when the
+      // approval fixture is enriched after the document approval lifecycle.
+      financeState.branches = [{
+        id: submitter.branch_id, district_id: null, name: 'Main Branch', status: 'active'
+      }];
+      const transferPolicy = (financeState.approvalPolicies || []).find((policy: any) =>
+        policy.transaction_type === 'financial_transfer'
+      );
+      if (transferPolicy) {
+        transferPolicy.branch_id = submitter.branch_id;
+        transferPolicy.district_id = null;
+        transferPolicy.is_active = true;
+      }
       financeState.profiles = (database.profiles || []).map((profile: any) => ({
         id: profile.id, auth_user_id: profile.auth_user_id || null,
         status: profile.status, branch_id: profile.branch_id,
