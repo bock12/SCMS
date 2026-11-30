@@ -2201,6 +2201,10 @@ export const supabase = {
         functionName === 'set_payment_channel_status' ||
         functionName === 'delete_payment_channel' ||
         functionName === 'get_member_giving_channels' ||
+        functionName === 'submit_member_giving' ||
+        functionName === 'get_my_giving_submissions' ||
+        functionName === 'get_finance_giving_submissions' ||
+        functionName === 'review_member_giving_submission' ||
         functionName === 'get_requisition_approval_configuration' ||
         functionName === 'save_requisition_approval_policy' ||
         functionName === 'get_department_requisitions' ||
