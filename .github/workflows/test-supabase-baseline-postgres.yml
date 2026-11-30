@@ -38,6 +38,7 @@ on:
       - "supabase/migrations/20261125210000_finance_transfer_reconciliation_and_consolidation.sql"
       - "supabase/migrations/20261130000100_add_scoped_event_budget_listing.sql"
       - "supabase/migrations/20261130000200_harden_event_budget_scope_and_decisions.sql"
+      - "supabase/migrations/20261201000100_add_secure_member_giving_submissions.sql"
       - "supabase/migrations/20261124014219_add_secure_member_directory_write_api.sql"
       - "supabase/migrations/20261124021521_complete_secure_member_portal_lifecycle.sql"
       - "supabase/migrations/20261124021623_scope_member_directory_and_role_reads.sql"
@@ -1509,6 +1510,9 @@ jobs:
           END
           $department_requisition_rpc_grants$;
           SQL
+
+      - name: Apply secure member giving submission workflow
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261201000100_add_secure_member_giving_submissions.sql
 
       - name: Verify receipt and payment transaction lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/finance_transaction_lifecycle.sql
