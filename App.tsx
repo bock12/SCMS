@@ -28,6 +28,7 @@ import { CalendarPage } from './CalendarPage';
 import { formatLocalDateKey, generateEventOccurrences, resolveOccurrencePreemption, syncPastRecurringEventsAutomatically } from './eventAccountService';
 import { getGivingConfig } from './givingConfig';
 import { getMemberGivingChannels, type MemberGivingChannelsPayload } from './paymentChannelService';
+import { getMyGivingSubmissions, submitMemberGiving } from './memberGivingService';
 import { getRequisitions, saveRequisitions, getDepartmentFinancialStanding, getDatabaseRequisitions, getDepartmentRequisitionSubmissionOptions, submitDatabaseRequisition, getRequisitionRejectionReason } from './requisitionService';
 import { getDepartmentLedgerRecords, saveDepartmentLedgerRecord, deleteDepartmentLedgerRecord, getDepartmentLedgerSummary } from './departmentLedgerService';
 import { ReceiptDocumentScanner } from './ReceiptDocumentScanner';
@@ -10232,6 +10233,8 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
   const [givingSuccess, setGivingSuccess] = useState(false);
   const [latestReceipt, setLatestReceipt] = useState<any>(null);
   const [history, setHistory] = useState<FinancialRecord[]>([]);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [submittingGiving, setSubmittingGiving] = useState(false);
 
   const isStaff = hasAnyEffectivePermission(givingPermissions, FINANCE_CONSOLE_PERMISSION_KEYS);
   const userFullName = profile ? `${profile.first_name} ${profile.last_name}` : 'Grace Cathedral Member';
@@ -10252,8 +10255,20 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
   useEffect(() => {
     setGivingConfig(getGivingConfig());
     const fetchHistory = async () => {
-      const { data } = await supabase.from('financial_records').select('*').order('date', { ascending: false });
-      if (data) setHistory(data as FinancialRecord[]);
+      const result = await getMyGivingSubmissions();
+      if (result.error) {
+        setSubmissionError(result.error.message);
+        return;
+      }
+      const rows = result.data?.submissions || [];
+      setHistory(rows.map(item => ({
+        id: item.id, contributor_name: userFullName, user_id: profile?.id,
+        type: 'income', amount: item.amount, currency: item.currency_code,
+        category: item.giving_type, payment_method: item.payment_method,
+        status: item.status === 'verified' ? 'completed' : item.status,
+        date: item.submitted_at, notes: item.review_note || item.member_note || '',
+        transaction_id: item.payment_reference || undefined
+      })) as FinancialRecord[]);
     };
     void fetchHistory();
     void loadGivingChannels();
@@ -10300,87 +10315,93 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
 
   const handleGive = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmissionError(null);
     const finalAmount = selectedAmount === 'custom' ? Number(customAmount) : Number(selectedAmount);
-    if (!finalAmount || finalAmount <= 0) return;
-
-    if (method === 'bank_transfer' && !currentBankChannel) return;
-    if (method === 'mobile_money' && !currentMobileChannel) return;
-
-    // Resolve Category/Fund Name
-    let fundName = 'General Offering';
-    if (selectedFundId === 'custom_fund') {
-      fundName = customFundName.trim() || 'Custom Ministry Offering';
-    } else {
-      const found = persistedFunds.find(f => f.id === selectedFundId);
-      if (found) fundName = found.name;
+    if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
+      setSubmissionError('Enter a valid contribution amount.');
+      return;
     }
-
-    // Determine status & notes
-    let status: 'completed' | 'pending_verification' = 'completed';
-    let notes = '';
-    let cardLast4 = '';
-    let senderPhone = '';
-    let txnId = '';
-
+    if (frequency !== 'one_time') {
+      setSubmissionError('Recurring giving is not enabled yet. Please submit a one-time contribution.');
+      return;
+    }
     if (method === 'card') {
-      cardLast4 = cardNumber.replace(/\s+/g, '').slice(-4) || '4242';
-      notes = `Card payment ending in ${cardLast4}`;
-    } else if (method === 'bank_transfer' && currentBankChannel) {
-      status = 'pending_verification';
-      txnId = bankWireRef.trim() || `WIRE-${Date.now().toString().slice(-6)}`;
-      notes = `${currentBankChannel.provider_name} Bank Transfer Reference: ${txnId}`;
-    } else if (method === 'mobile_money' && currentMobileChannel) {
-      status = 'pending_verification';
-      senderPhone = mobileSenderPhone.trim();
-      txnId = mobileTxnId.trim() || `MM-${Date.now().toString().slice(-6)}`;
-      notes = `${currentMobileChannel.provider_name} Mobile Money from ${senderPhone} (Txn ID: ${txnId})`;
+      setSubmissionError('Card payments are not connected to a payment provider yet. Please use bank transfer or mobile money.');
+      return;
+    }
+    if (selectedFundId === 'custom_fund') {
+      setSubmissionError('Please select a configured giving fund. Custom funds must first be created by Finance.');
+      return;
+    }
+    if (method === 'bank_transfer' && (!currentBankChannel || !bankWireRef.trim())) {
+      setSubmissionError('Select a bank channel and enter the bank transfer reference.');
+      return;
+    }
+    if (method === 'mobile_money' && (!currentMobileChannel || !mobileTxnId.trim() || !mobileSenderPhone.trim())) {
+      setSubmissionError('Enter the sender mobile number and provider transaction reference.');
+      return;
     }
 
-    const receipt: FinancialRecord = {
-      id: `rec_${Date.now()}`,
-      contributor_name: userFullName,
-      user_id: profile?.id,
-      type: 'income',
-      amount: finalAmount,
-      currency: activeCurrency,
-      category: fundName,
-      payment_method: method,
-      status,
-      is_recurring: frequency !== 'one_time',
-      frequency,
-      date: new Date().toISOString(),
-      notes,
-      sender_phone: senderPhone || undefined,
-      transaction_id: txnId || undefined,
-      card_last4: cardLast4 || undefined,
-      card_brand: method === 'card' ? 'Visa' : undefined
-    };
+    const selectedFund = persistedFunds.find(fund => fund.id === selectedFundId);
+    const fundLabel = selectedFund?.name.toLowerCase() || '';
+    const givingType = fundLabel.includes('tithe') ? 'tithe' :
+      fundLabel.includes('offering') ? 'offering' : 'donation';
+    const paymentReference = method === 'bank_transfer' ? bankWireRef.trim() : mobileTxnId.trim();
+    const memberNote = method === 'mobile_money'
+      ? `Sender: ${mobileSenderPhone.trim()}; transfer date: ${mobileTxnDate}`
+      : `Submitted through ${currentBankChannel?.provider_name || 'bank transfer'}`;
+    const idempotencyKey = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `giving-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-    await supabase.from('financial_records').insert(receipt);
-    setLatestReceipt(receipt);
-    setGivingSuccess(true);
-    setHistory(prev => [receipt, ...prev]);
+    setSubmittingGiving(true);
+    try {
+      const result = await submitMemberGiving({
+        givingType, amount: finalAmount, currencyCode: activeCurrency,
+        paymentMethod: method, paymentReference, fundId: selectedFundId || null,
+        memberNote, idempotencyKey
+      });
+      if (result.error || !result.data) {
+        setSubmissionError(result.error?.message || 'Unable to submit your giving details.');
+        return;
+      }
 
-    // Reset Form Fields
-    setCustomAmount('');
-    setCustomFundName('');
-    setBankWireRef('');
-    setMobileTxnId('');
+      const submission = {
+        id: result.data.submission_id, contributor_name: userFullName, user_id: profile?.id,
+        type: 'income', amount: finalAmount, currency: activeCurrency,
+        category: selectedFund?.name || givingType, payment_method: method,
+        status: 'pending_verification', date: result.data.submitted_at,
+        notes: memberNote, transaction_id: paymentReference
+      } as FinancialRecord;
+      setLatestReceipt(submission);
+      setGivingSuccess(true);
+      const historyResult = await getMyGivingSubmissions();
+      if (!historyResult.error && historyResult.data) {
+        setHistory(historyResult.data.submissions.map(item => ({
+          id: item.id, contributor_name: userFullName, user_id: profile?.id,
+          type: 'income', amount: item.amount, currency: item.currency_code,
+          category: item.giving_type, payment_method: item.payment_method,
+          status: item.status === 'verified' ? 'completed' : item.status,
+          date: item.submitted_at, notes: item.review_note || item.member_note || '',
+          transaction_id: item.payment_reference || undefined
+        })) as FinancialRecord[]);
+      }
+      setCustomAmount('');
+      setCustomFundName('');
+      setBankWireRef('');
+      setMobileTxnId('');
+    } finally {
+      setSubmittingGiving(false);
+    }
   };
 
   // RBAC Filtering: Standard members view personal records, staff view ledger
-  const filteredHistory = isStaff 
-    ? history 
-    : history.filter(item => 
-        item.contributor_name.toLowerCase().includes(profile?.first_name?.toLowerCase() || 'grace') ||
-        item.contributor_name === userFullName ||
-        item.user_id === profile?.id
-      );
+  const filteredHistory = history;
 
   // --- CSV Export Function for Personal Statement ---
   const downloadCSVStatement = () => {
     if (filteredHistory.length === 0) return;
-    const headers = ["Receipt ID", "Date", "Contributor", "Category", "Amount (SLE)", "Frequency", "Payment Method", "Status", "Transaction Ref"];
+    const headers = ["Submission ID", "Submitted Date", "Contributor", "Giving Type", "Amount", "Frequency", "Payment Method", "Verification Status", "Payment Reference"];
     const rows = filteredHistory.map(r => [
       r.id,
       new Date(r.date).toLocaleDateString(),
@@ -10405,7 +10426,8 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
 
   // --- PDF / Print Tax Statement Window ---
   const downloadPDFTaxStatement = () => {
-    const totalGiving = filteredHistory.filter(r => r.status === 'completed' || !r.status).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    const verifiedHistory = filteredHistory.filter(r => r.status === 'completed');
+    const totalGiving = verifiedHistory.reduce((s, r) => s + (Number(r.amount) || 0), 0);
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
     const cp = getChurchProfile();
@@ -10414,7 +10436,7 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Annual Contribution & Tax Statement - ${cp.name}</title>
+          <title>Verified Giving Statement - ${cp.name}</title>
           <style>
             body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 40px; color: #1e293b; background: #fff; }
             .header { border-bottom: 2px solid #6366f1; padding-bottom: 20px; margin-bottom: 30px; display: flex; justify-content: space-between; align-items: flex-start; }
@@ -10437,7 +10459,7 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
               <div class="logo">${cp.name}</div>
               <div class="subtitle">Official Annual Contribution & Tax Statement • Year ${new Date().getFullYear()}</div>
             </div>
-            <div class="tax-badge">Official Tax Record</div>
+            <div class="tax-badge">Verified Contributions</div>
           </div>
 
           <div class="meta-grid">
@@ -10464,7 +10486,7 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
               </tr>
             </thead>
             <tbody>
-              ${filteredHistory.map(r => `
+              ${verifiedHistory.map(r => `
                 <tr>
                   <td>${new Date(r.date).toLocaleDateString()}</td>
                   <td><strong>${r.category}</strong></td>
@@ -10477,13 +10499,13 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
           </table>
 
           <div class="total-box">
-            <div style="font-size: 12px; color: #047857; font-weight: 800; text-transform: uppercase;">Total Tax-Deductible Contribution (${new Date().getFullYear()})</div>
+            <div style="font-size: 12px; color: #047857; font-weight: 800; text-transform: uppercase;">Total Verified Giving (${new Date().getFullYear()})</div>
             <div class="total-amount">${activeCurrency} ${totalGiving.toLocaleString()}</div>
           </div>
 
           <div class="footer">
             ${cp.name} Treasury • "God loves a cheerful giver." (2 Corinthians 9:7)<br/>
-            This document serves as an official receipt for tax purposes. No goods or services were provided in exchange for this contribution.
+            This statement lists contributions that have been verified and recorded by the church finance team.
           </div>
 
           <script>
@@ -10536,15 +10558,15 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
               <div className="w-14 h-14 bg-emerald-600 text-white rounded-2xl flex items-center justify-center mx-auto shadow-md">
                 <Check size={28} />
               </div>
-              <h3 className="text-2xl font-black text-slate-900">Thank You For Your Giving!</h3>
+              <h3 className="text-2xl font-black text-slate-900">Giving Submission Received</h3>
               <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
-                "Bring the whole tithe into the storehouse, that there may be food in my house." — Malachi 3:10
+                Your submission is recorded for finance-team verification. It is not an official receipt yet.
               </p>
 
               {/* Receipt Box */}
               <div className="p-4 bg-white rounded-2xl border border-emerald-100 text-left text-xs space-y-2 max-w-sm mx-auto shadow-xs">
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Confirmation ID:</span>
+                  <span className="text-slate-400">Submission ID:</span>
                   <span className="font-mono font-bold text-slate-800">{latestReceipt.id}</span>
                 </div>
                 <div className="flex justify-between">
@@ -10568,7 +10590,7 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
                   <span className={`font-black uppercase px-2 py-0.5 rounded text-[9px] ${
                     latestReceipt.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
                   }`}>
-                    {latestReceipt.status === 'completed' ? '✓ Received & Settled' : '⏳ Pending Verification'}
+                    {latestReceipt.status === 'completed' ? '✓ Verified' : '⏳ Pending Verification'}
                   </span>
                 </div>
                 <div className="flex justify-between pt-1 border-t border-slate-100 text-[11px]">
@@ -11038,15 +11060,13 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
                 </div>
               )}
 
+              {submissionError && <p role="alert" className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">{submissionError}</p>}
               <button 
                 type="submit" 
-                disabled={
-                  (method === 'bank_transfer' && !currentBankChannel)
-                  || (method === 'mobile_money' && !currentMobileChannel)
-                }
+                disabled={submittingGiving || (method === 'bank_transfer' && !currentBankChannel) || (method === 'mobile_money' && !currentMobileChannel)}
                 className="w-full py-4 bg-indigo-600 text-white rounded-2xl text-base font-black hover:bg-indigo-700 shadow-lg shadow-indigo-100 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <Gift size={18} /> Confirm & Submit Contribution
+                <Gift size={18} /> {submittingGiving ? 'Submitting…' : 'Submit Giving for Verification'}
               </button>
             </form>
           )}
@@ -11057,13 +11077,13 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
           <div>
             <div className="flex items-center justify-between mb-1">
               <h3 className="font-bold text-slate-900 text-base">
-                {isStaff ? 'Church Giving Feed' : 'My Giving Statements'}
+                'My Giving Submissions'
               </h3>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={downloadCSVStatement}
-                  title="Export Giving History as CSV File"
+                  title="Export giving submission history as CSV File"
                   className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[10px] font-bold transition-all cursor-pointer flex items-center gap-1"
                 >
                   <Download size={12} /> CSV
@@ -11071,7 +11091,7 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
                 <button
                   type="button"
                   onClick={downloadPDFTaxStatement}
-                  title="Download Annual Tax Contribution Statement PDF"
+                  title="Download verified giving statement PDF"
                   className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-[10px] font-black transition-all cursor-pointer flex items-center gap-1"
                 >
                   <Printer size={12} /> Tax PDF
@@ -11079,12 +11099,12 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
               </div>
             </div>
             <p className="text-xs text-slate-400 mb-4">
-              {isStaff ? 'Recent congregational receipts' : 'Your personal contribution history & tax statements'}
+              'Your submitted giving details and verification status'
             </p>
 
             {filteredHistory.length === 0 ? (
               <div className="p-8 text-center text-slate-400 text-xs italic">
-                No personal giving records found. Make your first contribution above!
+                No giving submissions yet. Submit your first contribution above.
               </div>
             ) : (
               <div className="space-y-3 overflow-y-auto max-h-[380px] pr-1">
@@ -11102,7 +11122,10 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-black text-emerald-600">{item.currency || 'SLE'} {Number(item.amount).toLocaleString()}</div>
+                      <div className="font-black text-slate-900">{item.currency || 'SLE'} {Number(item.amount).toLocaleString()}</div>
+                      <div className={`text-[9px] font-bold uppercase ${item.status === 'completed' ? 'text-emerald-700' : item.status === 'rejected' ? 'text-rose-700' : 'text-amber-700'}`}>
+                        {item.status === 'completed' ? 'Verified' : item.status === 'rejected' ? 'Rejected' : 'Pending verification'}
+                      </div>
                       <div className="text-[10px] text-slate-400">{new Date(item.date).toLocaleDateString()}</div>
                     </div>
                   </div>
@@ -11116,7 +11139,7 @@ const GivingPage = ({ profile }: { profile: Profile | null }) => {
               onClick={downloadPDFTaxStatement}
               className="w-full py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Printer size={14} /> Download Official Tax Statement (PDF)
+              <Printer size={14} /> Download Verified Giving Statement (PDF)
             </button>
           </div>
         </div>
