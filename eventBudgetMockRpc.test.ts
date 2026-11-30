@@ -10,7 +10,9 @@ function fixture() {
       { id: 'creator', auth_user_id: 'user-creator', status: 'active' },
       { id: 'approver-1', auth_user_id: 'user-approver-1', status: 'active' },
       { id: 'approver-2', auth_user_id: 'user-approver-2', status: 'active' },
-      { id: 'event-manager', auth_user_id: 'user-event-manager', status: 'active' }
+      { id: 'event-manager', auth_user_id: 'user-event-manager', status: 'active' },
+      { id: 'district-viewer', auth_user_id: 'user-district-viewer', status: 'active' },
+      { id: 'church-viewer', auth_user_id: 'user-church-viewer', status: 'active' }
     ],
     permissions: [
       { profile_id: 'creator', permission: 'manage_finances', branch_id: 'branch-a' },
@@ -20,11 +22,25 @@ function fixture() {
       { profile_id: 'event-manager', permission: 'manage_events', branch_id: 'branch-a' },
       { profile_id: 'event-manager', permission: 'submit_event_budgets', branch_id: 'branch-a' },
       { profile_id: 'approver-1', permission: 'approve_finances', branch_id: 'branch-a' },
-      { profile_id: 'approver-2', permission: 'approve_finances', branch_id: 'branch-a' }
+      { profile_id: 'approver-2', permission: 'approve_finances', branch_id: 'branch-a' },
+      { profile_id: 'district-viewer', permission: 'view_finances', district_id: 'district-a' },
+      { profile_id: 'church-viewer', permission: 'view_finances', branch_id: null }
+    ],
+    districts: [
+      { id: 'district-a', name: 'District A', status: 'active' },
+      { id: 'district-b', name: 'District B', status: 'active' }
+    ],
+    branches: [
+      { id: 'branch-a', district_id: 'district-a', name: 'Branch A', status: 'active' },
+      { id: 'branch-b', district_id: 'district-b', name: 'Branch B', status: 'active' }
     ],
     events: [
       { id: eventUuid, branch_id: 'branch-a', title: 'Annual Conference' },
       { id: '8b2b7e68-7b14-4b93-9f17-2e5c5b18b49a', branch_id: 'branch-b', title: 'Other Branch Event' }
+    ],
+    budgets: [
+      { id: 'budget-a', budget_type: 'event', branch_id: 'branch-a', event_id: eventUuid, name: 'Branch A Budget', status: 'pending_approval', submitted_by_profile_id: 'creator' },
+      { id: 'budget-b', budget_type: 'event', branch_id: 'branch-b', event_id: '8b2b7e68-7b14-4b93-9f17-2e5c5b18b49a', name: 'Branch B Budget', status: 'pending_approval', submitted_by_profile_id: 'creator' }
     ],
     currencies: ['SLL', 'USD'],
     baseCurrencyCode: 'SLL',
@@ -196,6 +212,34 @@ describe('event budget mock finance RPC lifecycle', () => {
     own = await ctx.rpc.rpc('get_my_event_budgets', { p_event_id: eventUuid });
     expect(own.data.budgets).toHaveLength(1);
     expect(own.data.budgets[0].id).toBe(submitted.data.budget_id);
+  });
+
+  test('lists event budgets at the authorized church, district and branch scope only', async () => {
+    const ctx = fixture();
+
+    const branch = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'branch', p_scope_id: 'branch-a'
+    });
+    expect(branch.error).toBeNull();
+    expect(branch.data.budgets.map((item: any) => item.id)).toEqual(['budget-a']);
+
+    ctx.setUser('user-district-viewer');
+    const district = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'district', p_scope_id: 'district-a'
+    });
+    expect(district.error).toBeNull();
+    expect(district.data.budgets.map((item: any) => item.id)).toEqual(['budget-a']);
+    const deniedChurch = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'church', p_scope_id: null
+    });
+    expect(deniedChurch.error?.code).toBe('42501');
+
+    ctx.setUser('user-church-viewer');
+    const church = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'church', p_scope_id: null
+    });
+    expect(church.error).toBeNull();
+    expect(church.data.budgets.map((item: any) => item.id).sort()).toEqual(['budget-a', 'budget-b']);
   });
 
   test('rejects payment for a rejected or unapproved budget', async () => {
