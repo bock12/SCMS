@@ -821,6 +821,23 @@ BEGIN
     RAISE EXCEPTION 'Rejected member giving submission created or linked an accounting receipt';
   END IF;
 
+  -- Revoked portal access blocks both personal history and finance queue access.
+  UPDATE public.profiles SET portal_access_status = 'suspended' WHERE id = v_profile_id;
+  BEGIN
+    PERFORM public.get_my_giving_submissions();
+    RAISE EXCEPTION 'FIN_INT_EXPECTED_REVOKED_GIVING_HISTORY_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_INT_EXPECTED_REVOKED_GIVING_HISTORY_DENIAL' THEN RAISE; END IF;
+    IF position('active member portal' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM public.get_finance_giving_submissions('branch', v_branch_id);
+    RAISE EXCEPTION 'FIN_INT_EXPECTED_REVOKED_GIVING_QUEUE_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_INT_EXPECTED_REVOKED_GIVING_QUEUE_DENIAL' THEN RAISE; END IF;
+    IF position('active member portal' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
+  END;
+
   IF has_table_privilege('authenticated', 'public.member_giving_submissions', 'SELECT')
      OR has_table_privilege('authenticated', 'public.member_giving_submissions', 'INSERT')
      OR has_table_privilege('anon', 'public.member_giving_submissions', 'SELECT')
