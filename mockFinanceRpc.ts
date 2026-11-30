@@ -1314,12 +1314,52 @@ export function createMockFinanceRpc(
     const actor = state.profiles.find(p => p.auth_user_id === auth.userId && p.status !== 'suspended' && p.status !== 'archived');
     if (!actor) return fail('No active member profile is linked to this account', '42501');
     const branchId = args.p_branch_id ?? null;
-    const visible = state.budgets.filter(budget =>
-      budget.budget_type === 'event' && (!branchId || budget.branch_id === branchId) &&
-      (hasPermission(state, actor.id, 'view_finances', budget.branch_id) ||
-       hasPermission(state, actor.id, 'manage_finances', budget.branch_id) ||
-       hasPermission(state, actor.id, 'approve_finances', budget.branch_id))
-    );
+    const scoped = typeof args.p_scope_type === 'string';
+    const scopeType = scoped ? String(args.p_scope_type) : (branchId ? 'branch' : null);
+    const scopeId = scoped ? (args.p_scope_id ?? null) : branchId;
+    if (scoped) {
+      if (!['church', 'district', 'branch'].includes(scopeType!)) return fail('Finance scope must be church, district or branch');
+      if (scopeType === 'church') {
+        if (scopeId !== null) return fail('Church-wide finance scope must not include a scope ID');
+        if (!hasPermission(state, actor.id, 'view_finances', null) &&
+            !hasPermission(state, actor.id, 'manage_finances', null) &&
+            !hasPermission(state, actor.id, 'approve_finances', null)) {
+          return fail('Insufficient permission to view church-wide event budgets', '42501');
+        }
+      } else if (scopeType === 'district') {
+        if (!scopeId || !state.districts.some(item => item.id === scopeId && item.status === 'active')) {
+          return fail('Finance district does not exist or is inactive');
+        }
+        if (!hasDistrictPermission(state, actor.id, 'view_finances', scopeId) &&
+            !hasDistrictPermission(state, actor.id, 'manage_finances', scopeId) &&
+            !hasDistrictPermission(state, actor.id, 'approve_finances', scopeId)) {
+          return fail('Insufficient permission to view event budgets in this district', '42501');
+        }
+      } else {
+        if (!scopeId || !state.branches.some(item => item.id === scopeId && item.status === 'active')) {
+          return fail('Finance branch does not exist or is inactive');
+        }
+        if (!hasPermission(state, actor.id, 'view_finances', scopeId) &&
+            !hasPermission(state, actor.id, 'manage_finances', scopeId) &&
+            !hasPermission(state, actor.id, 'approve_finances', scopeId)) {
+          return fail('Insufficient permission to view event budgets in this branch', '42501');
+        }
+      }
+    }
+    const visible = state.budgets.filter(budget => {
+      if (budget.budget_type !== 'event') return false;
+      const branch = state.branches.find(item => item.id === budget.branch_id);
+      const districtId = branch?.district_id ?? null;
+      const inScope = !scoped || scopeType === 'church' ||
+        (scopeType === 'district' && districtId === scopeId) ||
+        (scopeType === 'branch' && budget.branch_id === scopeId);
+      if (!inScope) return false;
+      if (scoped) return true;
+      return (!branchId || budget.branch_id === branchId) &&
+        (hasPermission(state, actor.id, 'view_finances', budget.branch_id) ||
+         hasPermission(state, actor.id, 'manage_finances', budget.branch_id) ||
+         hasPermission(state, actor.id, 'approve_finances', budget.branch_id));
+    });
     return success({ budgets: visible.map(budget => {
       const lines = state.budgetLines.filter(line => line.budget_id === budget.id).map(clone);
       const document = state.documents.find(item => item.source_budget_id === budget.id);
@@ -1340,7 +1380,9 @@ export function createMockFinanceRpc(
             );
             const approvalsReceived = decisions.filter(item => item.decision === 'approved').length;
             const actorCanDecide = step.status === 'pending' && approvalRequest.status === 'pending' &&
-              hasPermission(state, actor.id, step.required_permission_key || 'approve_finances', budget.branch_id) &&
+              (hasPermission(state, actor.id, step.required_permission_key || 'approve_finances', budget.branch_id) ||
+               (branch?.district_id && hasDistrictPermission(state, actor.id, step.required_permission_key || 'approve_finances', branch.district_id)) ||
+               hasPermission(state, actor.id, step.required_permission_key || 'approve_finances', null)) &&
               (!step.prohibit_submitter_approval || approvalRequest.submitted_by_profile_id !== actor.id) &&
               !decisions.some(item => item.approver_profile_id === actor.id) &&
               !state.approvalSteps.some(prior =>
@@ -3456,6 +3498,7 @@ export function createMockFinanceRpc(
         if (name === 'decide_event_budget_approval') return decideEventBudgetApproval(args);
         if (name === 'create_event_budget_payment') return createEventBudgetPayment(args);
         if (name === 'get_event_budgets') return getEventBudgets(args);
+        if (name === 'get_finance_scope_event_budgets') return getEventBudgets({ ...args, p_scope_type: args.p_scope_type, p_scope_id: args.p_scope_id });
         if (name === 'set_finance_branch_clearing_accounts') return setFinanceBranchClearingAccounts(args);
         if (name === 'get_finance_branch_clearing_accounts') return getFinanceBranchClearingAccounts(args);
         if (name === 'create_financial_transfer') return createFinancialTransfer(args);
