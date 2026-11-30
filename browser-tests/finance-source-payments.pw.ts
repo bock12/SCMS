@@ -188,7 +188,6 @@ async function postJournal(page: any, submitterAuthId: string) {
 test.describe('SCMS source-linked finance browser acceptance', () => {
   test('event budget submission, approval, payment and posted actuals use canonical journals', async ({ page }) => {
     const identities = await signInAndSeed(page);
-    await page.evaluate(() => { window.prompt = () => ''; });
     await page.goto('/#/portal/finance?tab=event_budgets');
     await expect(page.getByText('Canonical event budget workflow')).toBeVisible();
 
@@ -205,10 +204,16 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     await page.getByRole('button', { name: 'Submit for approval', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Event budget submitted into the canonical approval workflow' })).toBeVisible();
 
+    // Submitter must not see Approve budget on their own submitted budget.
+    const submitterBudgetCard = page.locator('article').filter({ hasText: 'Browser Event Budget' }).first();
+    await expect(submitterBudgetCard).toBeVisible();
+    await expect(submitterBudgetCard.getByRole('button', { name: 'Approve budget', exact: true })).toHaveCount(0);
+
     await switchUser(page, identities.approvers[0].authUserId, 'event_budgets');
     await expect(page.getByText('Canonical event budget workflow')).toBeVisible();
     const budgetCard = page.locator('article').filter({ hasText: 'Browser Event Budget' }).first();
     await expect(budgetCard.getByRole('button', { name: 'Approve budget', exact: true })).toBeVisible();
+    await budgetCard.getByLabel('Approval note or rejection reason').fill('Approved for branch event');
     await budgetCard.getByRole('button', { name: 'Approve budget', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Event budget approved successfully' })).toBeVisible();
 
@@ -253,6 +258,36 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     expect(postedEventPayment.document.status).toBe('posted');
     expect(postedEventPayment.journal.status).toBe('posted');
     expect(postedEventPayment.budget.payment_document_id).toBe(postedEventPayment.document.id);
+  });
+
+  test('event budget rejection requires a reason and prevents canonical payment', async ({ page }) => {
+    const identities = await signInAndSeed(page);
+    await page.goto('/#/portal/finance?tab=event_budgets');
+    await expect(page.getByText('Canonical event budget workflow')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Submit budget', exact: true }).click();
+    await page.getByLabel('Church event').selectOption('pw-source-event');
+    await page.getByLabel('Budget name').fill('Rejected Event Budget');
+    await page.getByLabel('Financial period').selectOption('pw-source-period');
+    await page.getByLabel('Currency').selectOption('SLL');
+    await page.getByLabel('Exchange rate to base').fill('1');
+    await page.getByLabel('Budget amount').fill('150');
+    await page.getByLabel('Expense account').selectOption('pw-source-expense-chart');
+    await page.getByLabel('Budget line description').fill('Unapproved venue upgrade');
+    await page.getByRole('button', { name: 'Submit for approval', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Event budget submitted into the canonical approval workflow' })).toBeVisible();
+
+    await switchUser(page, identities.approvers[0].authUserId, 'event_budgets');
+    const budgetCard = page.locator('article').filter({ hasText: 'Rejected Event Budget' }).first();
+    await expect(budgetCard.getByRole('button', { name: 'Reject budget', exact: true })).toBeVisible();
+    await budgetCard.getByRole('button', { name: 'Reject budget', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Enter a rejection reason before rejecting this event budget.');
+
+    await budgetCard.getByLabel('Approval note or rejection reason').fill('Exceeds quarterly allocation');
+    await budgetCard.getByRole('button', { name: 'Reject budget', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Event budget rejected successfully' })).toBeVisible();
+    await expect(budgetCard.getByText('rejected', { exact: true })).toBeVisible();
+    await expect(budgetCard.getByRole('button', { name: 'Create canonical payment' })).toHaveCount(0);
   });
 
   test('department requisition submission, approval, partial payments and posting stay source-linked', async ({ page }) => {

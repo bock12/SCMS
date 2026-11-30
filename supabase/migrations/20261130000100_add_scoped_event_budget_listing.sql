@@ -116,6 +116,7 @@ begin
             ),
             'actor_can_decide', (
               ars.status = 'pending'
+              and ar.status = 'pending'
               and (
                 private.has_permission(ars.required_permission_key, b.branch_id)
                 or (branch.district_id is not null and
@@ -124,8 +125,11 @@ begin
               )
               and (not ars.prohibit_submitter_approval or b.submitted_by_profile_id <> v_profile_id)
               and not exists (
-                select 1 from public.approval_decisions own_decision
-                where own_decision.approval_request_step_id = ars.id
+                select 1
+                from public.approval_decisions own_decision
+                join public.approval_request_steps decided_step
+                  on decided_step.id = own_decision.approval_request_step_id
+                where decided_step.approval_request_id = ars.approval_request_id
                   and own_decision.approver_profile_id = v_profile_id
               )
               and not exists (

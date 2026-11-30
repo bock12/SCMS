@@ -336,4 +336,58 @@ describe('event budget mock finance RPC lifecycle', () => {
     expect(listing.data.budgets[0].total_actual).toBe(300);
     expect(listing.data.budgets[0].posted_journal_entry_id).toBe(payment.data.journal_entry_id);
   });
+
+  test('exposes actor_can_decide across branch, district and church scopes in get_finance_scope_event_budgets', async () => {
+    const ctx = fixture();
+    ctx.seed(state => {
+      state.permissions.push(
+        { profile_id: 'district-viewer', permission: 'approve_finances', branch_id: null, district_id: 'district-a' },
+        { profile_id: 'church-viewer', permission: 'approve_finances', branch_id: null, district_id: null }
+      );
+    });
+    const submitted = await ctx.rpc.rpc('submit_event_budget_for_approval', submitArgs);
+    expect(submitted.error).toBeNull();
+
+    // Submitter cannot self-approve
+    const submitterScoped = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'branch', p_scope_id: 'branch-a'
+    });
+    expect(submitterScoped.error).toBeNull();
+    expect(submitterScoped.data.budgets[0].approval_steps[0].actor_can_decide).toBe(false);
+    expect(submitterScoped.data.budgets[0].event_title).toBe('Annual Conference');
+    expect(submitterScoped.data.budgets[0].district_id).toBe('district-a');
+
+    // Branch approver sees Approve action
+    ctx.setUser('user-approver-1');
+    const branchApprover = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'branch', p_scope_id: 'branch-a'
+    });
+    expect(branchApprover.error).toBeNull();
+    expect(branchApprover.data.budgets[0].approval_steps[0].actor_can_decide).toBe(true);
+
+    // District approver sees Approve action at district scope
+    ctx.setUser('user-district-viewer');
+    const districtApprover = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'district', p_scope_id: 'district-a'
+    });
+    expect(districtApprover.error).toBeNull();
+    expect(districtApprover.data.budgets[0].approval_steps[0].actor_can_decide).toBe(true);
+
+    // Church approver sees Approve action at church scope and can approve
+    ctx.setUser('user-church-viewer');
+    const churchApprover = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'church', p_scope_id: null
+    });
+    expect(churchApprover.error).toBeNull();
+    expect(churchApprover.data.budgets[0].approval_steps[0].actor_can_decide).toBe(true);
+
+    const stepId = churchApprover.data.budgets[0].approval_steps[0].id;
+    const approved = await ctx.rpc.rpc('decide_event_budget_approval', {
+      p_request_step_id: stepId,
+      p_decision: 'approved',
+      p_comments: 'Church-wide approval'
+    });
+    expect(approved.error).toBeNull();
+    expect(approved.data.status).toBe('approved');
+  });
 });

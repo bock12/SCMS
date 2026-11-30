@@ -2227,7 +2227,8 @@ export const supabase = {
         functionName === 'get_my_event_budgets' ||
         functionName === 'decide_event_budget_approval' ||
         functionName === 'create_event_budget_payment' ||
-        functionName === 'get_event_budgets') {
+        functionName === 'get_event_budgets' ||
+        functionName === 'get_finance_scope_event_budgets') {
       return mockFinanceRpc.rpc(functionName, args);
     }
     if (

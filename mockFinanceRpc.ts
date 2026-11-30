@@ -1072,12 +1072,16 @@ export function createMockFinanceRpc(
     if (total <= 0) return fail('An event budget requires a positive budget total');
 
     const today = new Date().toISOString().slice(0, 10);
+    const branchDistrictId = state.branches.find(item => item.id === branchId)?.district_id ?? null;
     const policy = state.approvalPolicies
       .filter(item => item.is_active && item.transaction_type === 'budget' &&
-        (item.branch_id == null || item.branch_id === branchId) &&
+        matchesHierarchicalScope(item, 'branch', branchId, branchDistrictId) &&
         (!item.effective_from || item.effective_from <= today) &&
         (!item.effective_to || item.effective_to >= today))
-      .sort((a, b) => Number(b.branch_id != null) - Number(a.branch_id != null))[0];
+      .sort((a: any, b: any) =>
+        Number(b.branch_id != null) - Number(a.branch_id != null) ||
+        Number(b.district_id != null) - Number(a.district_id != null) ||
+        Number(b.version || 0) - Number(a.version || 0))[0];
     if (!policy) return fail('No active event budget approval policy is configured');
     const baseAmount = round4(total * rate);
     const band = state.approvalPolicyBands.find(item => item.policy_id === policy.id &&
@@ -1327,7 +1331,7 @@ export function createMockFinanceRpc(
           return fail('Insufficient permission to view church-wide event budgets', '42501');
         }
       } else if (scopeType === 'district') {
-        if (!scopeId || !state.districts.some(item => item.id === scopeId && item.status === 'active')) {
+        if (!scopeId || !state.districts.some(item => item.id === scopeId && item.status !== 'inactive' && item.status !== 'archived')) {
           return fail('Finance district does not exist or is inactive');
         }
         if (!hasDistrictPermission(state, actor.id, 'view_finances', scopeId) &&
@@ -1336,7 +1340,7 @@ export function createMockFinanceRpc(
           return fail('Insufficient permission to view event budgets in this district', '42501');
         }
       } else {
-        if (!scopeId || !state.branches.some(item => item.id === scopeId && item.status === 'active')) {
+        if (!scopeId || !state.branches.some(item => item.id === scopeId && item.status !== 'inactive' && item.status !== 'archived')) {
           return fail('Finance branch does not exist or is inactive');
         }
         if (!hasPermission(state, actor.id, 'view_finances', scopeId) &&
@@ -1403,7 +1407,9 @@ export function createMockFinanceRpc(
             };
           })
         : [];
-      return { ...clone(budget), lines, payment_document: document ? clone(document) : null,
+      const eventTitle = state.events.find(item => item.id === budget.event_id)?.title ?? null;
+      return { ...clone(budget), district_id: branch?.district_id ?? null, event_title: eventTitle,
+        lines, payment_document: document ? clone(document) : null,
         approval_request: approvalRequest ? clone(approvalRequest) : null,
         approval_steps: approvalSteps,
         posted_journal_entry_id: journal?.id ?? null, total_actual: round4(actual) };

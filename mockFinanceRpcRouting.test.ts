@@ -43,6 +43,11 @@ describe('supabaseClient mock finance RPC routing', () => {
       ['get_department_requisition_payment_summary', { p_branch_id: branchId }],
       ['get_event_budget_submission_options', { p_event_id: 'missing-event' }],
       ['get_my_event_budgets', {}],
+      ['submit_event_budget_for_approval', {}],
+      ['decide_event_budget_approval', {}],
+      ['create_event_budget_payment', {}],
+      ['get_event_budgets', { p_branch_id: branchId }],
+      ['get_finance_scope_event_budgets', { p_scope_type: 'branch', p_scope_id: branchId }],
       ['get_payment_channel_configuration', { p_scope_type: 'branch', p_scope_id: branchId }],
       ['save_payment_channel', { p_scope_type: 'branch', p_scope_id: branchId, p_channel: {} }],
       ['set_payment_channel_status', { p_channel_id: 'missing-channel', p_is_active: false }],
@@ -64,5 +69,12 @@ describe('supabaseClient mock finance RPC routing', () => {
     const givingChannels = await supabase.rpc('get_member_giving_channels', { p_branch_id: branchId });
     expect(givingChannels.error).toBeNull();
     expect(Array.isArray(givingChannels.data?.channels)).toBe(true);
+
+    const scopedBudgets = await supabase.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'church',
+      p_scope_id: null
+    });
+    expect(scopedBudgets.error).toBeNull();
+    expect(Array.isArray(scopedBudgets.data?.budgets)).toBe(true);
   });
 });

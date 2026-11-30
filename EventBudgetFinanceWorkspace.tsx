@@ -47,6 +47,8 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
   const [transactionDate, setTransactionDate] = useState(new Date().toISOString().slice(0, 10));
   const [reference, setReference] = useState('');
   const [description, setDescription] = useState('');
+  const [paymentConfiguration, setPaymentConfiguration] = useState<WorkspaceConfiguration | null>(null);
+  const [decisionComments, setDecisionComments] = useState<Record<string, string>>({});
 
   const reload = async () => {
     setLoading(true); setError(null);
@@ -122,18 +124,27 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
       lines: [{ accountId: expenseAccountId, fundId: budgetFundId || null, description: lineDescription, allocatedAmount: Number(lineAmount) }]
     });
     if (result.error) setError(result.error.message);
-    else { setNotice('Event budget submitted into the canonical approval workflow.'); setShowSubmit(false); await reload(); }
+    else {
+      setNotice('Event budget submitted into the canonical approval workflow.');
+      setShowSubmit(false);
+      window.dispatchEvent(new Event('event_budgets_updated'));
+      await reload();
+    }
     setSaving(false);
   };
 
-  const availableFinancialAccounts = useMemo(() => {
-    if (!configuration || !paymentBudget) return [];
-    return (configuration.financialAccounts || []).filter(account => account.is_active &&
-      account.currency_code === paymentBudget.currency_code &&
-      (!account.branch_id || account.branch_id === paymentBudget.branch_id));
-  }, [configuration, paymentBudget]);
+  const activePaymentConfiguration = paymentConfiguration || configuration;
 
-  const openPayment = (budget: BudgetRecord) => {
+  const availableFinancialAccounts = useMemo(() => {
+    if (!activePaymentConfiguration || !paymentBudget) return [];
+    return (activePaymentConfiguration.financialAccounts || []).filter(account => account.is_active &&
+      account.currency_code === paymentBudget.currency_code &&
+      (account.branch_id === paymentBudget.branch_id ||
+        (!account.branch_id && (!account.district_id || account.district_id === paymentBudget.district_id))));
+  }, [activePaymentConfiguration, paymentBudget]);
+
+  const openPayment = async (budget: BudgetRecord) => {
+    setError(null);
     setPaymentBudget(budget);
     setPartyName(budget.name || 'Event supplier');
     setAmount(String(budget.total_budget || ''));
@@ -143,13 +154,28 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
     const firstLine = budget.lines?.[0];
     setCategoryAccountId(firstLine?.account_id || '');
     setFundId(firstLine?.fund_id || '');
-    const account = configuration?.financialAccounts?.find(item => item.is_active &&
+
+    let paymentOptionsConfig: WorkspaceConfiguration | null = configuration;
+    if (budget.branch_id && (scope?.type !== 'branch' || scope.id !== budget.branch_id)) {
+      const branchOptions = await getFinanceScopeTransactionOptions({ type: 'branch', id: budget.branch_id });
+      if (!branchOptions.error && branchOptions.data) {
+        paymentOptionsConfig = branchOptions.data;
+        setPaymentConfiguration(branchOptions.data);
+      } else {
+        setPaymentConfiguration(null);
+      }
+    } else {
+      setPaymentConfiguration(null);
+    }
+
+    const account = paymentOptionsConfig?.financialAccounts?.find(item => item.is_active &&
       item.currency_code === budget.currency_code &&
-      (!item.branch_id || item.branch_id === budget.branch_id));
+      (item.branch_id === budget.branch_id ||
+        (!item.branch_id && (!item.district_id || item.district_id === budget.district_id))));
     setFinancialAccountId(account?.id || '');
   };
 
-  const closePayment = () => { setPaymentBudget(null); setError(null); };
+  const closePayment = () => { setPaymentBudget(null); setPaymentConfiguration(null); setError(null); };
 
   const submitPayment = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -172,6 +198,8 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
     else {
       setNotice('Canonical payment created and linked to the approved event budget. It is awaiting its own payment approval and journal posting.');
       setPaymentBudget(null);
+      setPaymentConfiguration(null);
+      window.dispatchEvent(new Event('event_budgets_updated'));
       await reload();
     }
     setSaving(false);
@@ -181,16 +209,26 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
     const step = (budget.approval_steps || []).find((item: any) =>
       item.actor_can_decide === true);
     if (!step) { setError('No pending approval step is assigned to your profile for this budget.'); return; }
-    const comments = decision === 'rejected'
-      ? window.prompt('Enter the reason for rejecting this event budget:')
-      : window.prompt('Optional approval comment:') || '';
-    if (decision === 'rejected' && !comments?.trim()) return;
+    const comments = (decisionComments[budget.id] || '').trim();
+    if (decision === 'rejected' && !comments) {
+      setError('Enter a rejection reason before rejecting this event budget.');
+      return;
+    }
     setSaving(true); setError(null); setNotice(null);
     const result = await decideEventBudgetApproval({
       requestStepId: step.id, decision, comments
     });
     if (result.error) setError(result.error.message);
-    else { setNotice(`Event budget ${decision} successfully recorded in the canonical approval workflow.`); await reload(); }
+    else {
+      setDecisionComments(prev => {
+        const next = { ...prev };
+        delete next[budget.id];
+        return next;
+      });
+      setNotice(`Event budget ${decision} successfully recorded in the canonical approval workflow.`);
+      window.dispatchEvent(new Event('event_budgets_updated'));
+      await reload();
+    }
     setSaving(false);
   };
 
@@ -231,7 +269,9 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
 
       {budgets.length === 0 ? (
         <div className="rounded-xl border border-dashed border-indigo-200 bg-white p-5 text-center text-sm text-slate-500">
-          {submissionOnly ? 'You have not submitted a canonical budget for this event yet.' : 'No canonical event budgets have been submitted for this branch yet. Legacy proposals are not automatically imported or approved.'}
+          {submissionOnly
+            ? 'You have not submitted a canonical budget for this event yet.'
+            : `No canonical event budgets have been submitted for this ${scope?.type === 'church' ? 'church scope' : scope?.type === 'district' ? 'district' : 'branch'} yet. Legacy proposals are not automatically imported or approved.`}
         </div>
       ) : (
         <div className="grid gap-3">
@@ -244,7 +284,9 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h4 className="font-bold text-slate-900">{budget.name}</h4>
-                    <p className="mt-1 text-xs text-slate-500">Event ID: {budget.event_id} · Submitted {budget.created_at ? new Date(budget.created_at).toLocaleDateString() : ''}</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {budget.event_title ? `${budget.event_title} · ` : ''}Event ID: {budget.event_id} · Submitted {budget.created_at ? new Date(budget.created_at).toLocaleDateString() : ''}
+                    </p>
                   </div>
                   <span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${budget.status === 'approved' ? 'bg-emerald-100 text-emerald-800' : budget.status === 'rejected' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{String(budget.status).replaceAll('_', ' ')}</span>
                 </div>
@@ -254,9 +296,21 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
                   {!submissionOnly && <div><span className="text-slate-500">Payment status</span><p className="font-bold text-slate-900">{budget.payment_document ? budget.payment_document.status : 'Not created'}</p></div>}
                   <div><span className="text-slate-500">Approval steps</span><p className="font-bold text-slate-900">{(budget.approval_steps || []).filter((step: any) => step.status === 'approved').length} / {(budget.approval_steps || []).length} approved</p></div>
                 </div>
+                {!submissionOnly && myStep && (
+                  <div className="mt-3">
+                    <input
+                      type="text"
+                      className={fieldClass}
+                      aria-label="Approval note or rejection reason"
+                      placeholder="Optional approval note or required rejection reason…"
+                      value={decisionComments[budget.id] || ''}
+                      onChange={e => setDecisionComments(prev => ({ ...prev, [budget.id]: e.target.value }))}
+                    />
+                  </div>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {!submissionOnly && myStep && <><button type="button" disabled={saving} className={buttonClass} onClick={() => void decide(budget, 'approved')}>Approve budget</button><button type="button" disabled={saving} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-50" onClick={() => void decide(budget, 'rejected')}>Reject budget</button></>}
-                  {!submissionOnly && canPay && <button type="button" disabled={saving} className={buttonClass} onClick={() => openPayment(budget)}><Wallet size={14} /> Create canonical payment</button>}
+                  {!submissionOnly && canPay && <button type="button" disabled={saving} className={buttonClass} onClick={() => void openPayment(budget)}><Wallet size={14} /> Create canonical payment</button>}
                   {!submissionOnly && budget.payment_document && <span className="self-center text-xs text-slate-500">Payment {budget.payment_document.document_number || budget.payment_document.id} · journal {budget.payment_document.journal_entry_id || 'pending'}</span>}
                 </div>
               </article>
@@ -276,7 +330,7 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
               <label className="text-xs font-bold text-slate-600">Payment method<select className={fieldClass + ' mt-1'} value={paymentMethod} onChange={e => setPaymentMethod(e.target.value as FinancialPaymentMethod)}>{['cash','bank_transfer','mobile_money','card','cheque','other'].map(value => <option key={value} value={value}>{value.replace('_',' ')}</option>)}</select></label>
               <label className="text-xs font-bold text-slate-600">Financial account<select required className={fieldClass + ' mt-1'} value={financialAccountId} onChange={e => setFinancialAccountId(e.target.value)}><option value="">Select account</option>{availableFinancialAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.currency_code}</option>)}</select></label>
               <label className="text-xs font-bold text-slate-600">Approved expense line<select required className={fieldClass + ' mt-1'} value={categoryAccountId} onChange={e => { setCategoryAccountId(e.target.value); const line = paymentBudget.lines?.find((item: any) => item.account_id === e.target.value); setFundId(line?.fund_id || ''); }}><option value="">Select budget line</option>{(paymentBudget.lines || []).map((line: any) => <option key={line.id} value={line.account_id}>{line.description || line.account_id} · {line.allocated_amount}</option>)}</select></label>
-              <label className="text-xs font-bold text-slate-600">Fund<select className={fieldClass + ' mt-1'} value={fundId} onChange={e => setFundId(e.target.value)}><option value="">No fund</option>{(configuration?.funds || []).filter(fund => fund.is_active).map(fund => <option key={fund.id} value={fund.id}>{fund.code} · {fund.name}</option>)}</select></label>
+              <label className="text-xs font-bold text-slate-600">Fund<select className={fieldClass + ' mt-1'} value={fundId} onChange={e => setFundId(e.target.value)}><option value="">No fund</option>{(activePaymentConfiguration?.funds || []).filter(fund => fund.is_active).map(fund => <option key={fund.id} value={fund.id}>{fund.code} · {fund.name}</option>)}</select></label>
               <label className="text-xs font-bold text-slate-600">External reference<input className={fieldClass + ' mt-1'} value={reference} onChange={e => setReference(e.target.value)} /></label>
             </div>
             <label className="block text-xs font-bold text-slate-600">Description<textarea required className={fieldClass + ' mt-1'} value={description} onChange={e => setDescription(e.target.value)} /></label>
