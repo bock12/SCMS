@@ -19,6 +19,7 @@ import { getScopedFinanceWorkflowDocuments, type FinanceWorkflowDocument } from 
 import { FinanceJournalWorkspace } from './FinanceJournalWorkspace';
 import { FinanceTransactionEntryWorkspace, type RejectedTransactionPrefillDraft } from './FinanceTransactionEntryWorkspace';
 import { FinanceTransferWorkspace } from './FinanceTransferWorkspace';
+import { FinanceTransferReconciliationWorkspace } from './FinanceTransferReconciliationWorkspace';
 import { DepartmentRequisitionWorkspace } from './DepartmentRequisitionWorkspace';
 import { PaymentChannelsWorkspace } from './PaymentChannelsWorkspace';
 import { 
@@ -1340,6 +1341,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
               branchOptions={availableFinanceScopes}
               canCreate={canCreateScopedTransactions}
             />
+            <FinanceTransferReconciliationWorkspace scope={selectedFinanceScope} />
           ) : (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span>
