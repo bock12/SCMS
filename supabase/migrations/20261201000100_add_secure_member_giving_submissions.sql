@@ -88,6 +88,12 @@ begin
   if v_profile.branch_id is null then
     raise exception 'A branch assignment is required before submitting giving';
   end if;
+  if not exists (
+    select 1 from public.church_branches b
+    where b.id = v_profile.branch_id and b.status = 'active'
+  ) then
+    raise exception 'Giving can only be submitted for an active church branch';
+  end if;
   if p_idempotency_key is null then
     raise exception 'A submission idempotency key is required';
   end if;
