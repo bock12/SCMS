@@ -100,6 +100,13 @@ begin
      or length(trim(coalesce(p_member_note,''))) > 1000 then
     raise exception 'Giving details are invalid';
   end if;
+  if p_payment_method = 'card' then
+    raise exception 'Card giving submissions require a connected payment provider and cannot be manually submitted';
+  end if;
+  if p_payment_method in ('bank_transfer','mobile_money','cheque')
+     and nullif(trim(coalesce(p_payment_reference,'')), '') is null then
+    raise exception 'A payment reference is required for this payment method';
+  end if;
   if p_fund_id is not null and not exists (
     select 1 from public.funds f
     where f.id = p_fund_id and f.is_active
@@ -123,7 +130,8 @@ begin
       or v_submission.currency_code is distinct from p_currency_code
       or v_submission.payment_method is distinct from p_payment_method
       or v_submission.payment_reference is distinct from nullif(trim(coalesce(p_payment_reference,'')),'')
-      or v_submission.fund_id is distinct from p_fund_id then
+      or v_submission.fund_id is distinct from p_fund_id
+      or v_submission.member_note is distinct from nullif(trim(coalesce(p_member_note,'')), '') then
       raise exception 'This submission key was already used with different giving details';
     end if;
     return jsonb_build_object(
