@@ -459,7 +459,7 @@ test.describe('SCMS finance browser smoke', () => {
     await page.getByPlaceholder('Fund code').fill('PWGEN');
     await page.getByRole('button', { name: 'Add fund', exact: true }).click();
     await expect(page.getByText('PWGEN — Browser Acceptance General Fund')).toBeVisible();
-    await page.getByRole('button', { name: 'Save configuration', exact: true }).click();
+    await page.getByRole('region', { name: 'Unsaved accounting' }).getByRole('button', { name: 'Save configuration', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: /saved/i })).toBeVisible();
     const savedConfiguration = await page.evaluate(() => JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}'));
     expect(savedConfiguration.funds.some((fund: any) =>
