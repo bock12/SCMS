@@ -203,6 +203,18 @@ describe('mock member giving submission workflow', () => {
 
   test('rejects unlinked portal members and prevents unverified submissions from being reviewed twice', async () => {
     const ctx = fixture();
+    const cardAttempt = await ctx.rpc.rpc('submit_member_giving', {
+      p_giving_type: 'offering', p_amount: 10, p_currency_code: 'SLL',
+      p_payment_method: 'card', p_payment_reference: 'CARD-REF',
+      p_idempotency_key: 'giving-card-disabled'
+    });
+    expect(cardAttempt.error?.message).toContain('connected payment provider');
+    const missingReference = await ctx.rpc.rpc('submit_member_giving', {
+      p_giving_type: 'offering', p_amount: 10, p_currency_code: 'SLL',
+      p_payment_method: 'mobile_money', p_idempotency_key: 'giving-no-reference'
+    });
+    expect(missingReference.error?.message).toContain('payment reference is required');
+
     const state = ctx.read();
     state.profiles.find(p => p.id === 'member')!.portal_access_status = 'not_invited';
     ctx.write(state);
