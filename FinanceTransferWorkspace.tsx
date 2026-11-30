@@ -252,8 +252,8 @@ export const FinanceTransferWorkspace: React.FC<FinanceTransferWorkspaceProps> =
             </select>
           </div>
           <div>
-            <label className={labelClass}>Source account</label>
-            <select className={inputClass} value={sourceAccountId} onChange={event => {
+            <label className={labelClass} htmlFor="finance-transfer-source-account">Source account</label>
+            <select id="finance-transfer-source-account" className={inputClass} value={sourceAccountId} onChange={event => {
               setSourceAccountId(event.target.value);
               setDestinationAccountId('');
               setIdempotencyKey(makeKey());
@@ -263,8 +263,8 @@ export const FinanceTransferWorkspace: React.FC<FinanceTransferWorkspaceProps> =
             </select>
           </div>
           <div>
-            <label className={labelClass}>Destination account</label>
-            <select className={inputClass} value={destinationAccountId} onChange={event => {
+            <label className={labelClass} htmlFor="finance-transfer-destination-account">Destination account</label>
+            <select id="finance-transfer-destination-account" className={inputClass} value={destinationAccountId} onChange={event => {
               setDestinationAccountId(event.target.value);
               setIdempotencyKey(makeKey());
             }} disabled={loadingAccounts || destinationAccounts.length === 0}>
@@ -273,16 +273,16 @@ export const FinanceTransferWorkspace: React.FC<FinanceTransferWorkspaceProps> =
             </select>
           </div>
           <div>
-            <label className={labelClass}>Transfer date</label>
-            <input className={inputClass} type="date" value={transactionDate} onChange={event => setTransactionDate(event.target.value)} required />
+            <label className={labelClass} htmlFor="finance-transfer-date">Transfer date</label>
+            <input id="finance-transfer-date" className={inputClass} type="date" value={transactionDate} onChange={event => setTransactionDate(event.target.value)} required />
           </div>
           <div>
-            <label className={labelClass}>Amount ({sourceAccount?.currency_code || 'account currency'})</label>
-            <input className={inputClass} type="number" min="0.0001" step="0.0001" value={amount} onChange={event => setAmount(event.target.value)} required />
+            <label className={labelClass} htmlFor="finance-transfer-amount">Amount ({sourceAccount?.currency_code || 'account currency'})</label>
+            <input id="finance-transfer-amount" className={inputClass} type="number" min="0.0001" step="0.0001" value={amount} onChange={event => setAmount(event.target.value)} required />
           </div>
           <div>
-            <label className={labelClass}>Exchange rate to church base currency</label>
-            <input className={inputClass} type="number" min="0.00000001" step="0.00000001" value={exchangeRate} onChange={event => setExchangeRate(event.target.value)} required />
+            <label className={labelClass} htmlFor="finance-transfer-exchange-rate">Exchange rate to church base currency</label>
+            <input id="finance-transfer-exchange-rate" className={inputClass} type="number" min="0.00000001" step="0.00000001" value={exchangeRate} onChange={event => setExchangeRate(event.target.value)} required />
           </div>
           <div>
             <label className={labelClass}>External reference (optional)</label>
