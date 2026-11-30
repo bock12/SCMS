@@ -1361,6 +1361,7 @@ export function createMockFinanceRpc(
          hasPermission(state, actor.id, 'approve_finances', budget.branch_id));
     });
     return success({ budgets: visible.map(budget => {
+      const branch = state.branches.find(item => item.id === budget.branch_id);
       const lines = state.budgetLines.filter(line => line.budget_id === budget.id).map(clone);
       const document = state.documents.find(item => item.source_budget_id === budget.id);
       const journal = document?.journal_entry_id
