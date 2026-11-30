@@ -390,7 +390,7 @@ test.describe('SCMS finance browser smoke', () => {
 
     const trialBalanceTable = page.getByRole('table', { name: 'Posted trial balance' });
     await expect(page.getByText('Cumulative posted trial balance')).toBeVisible();
-    await expect(trialBalanceTable.getByText('Browser Test Cash')).toBeVisible();
+    await expect(trialBalanceTable.getByText('Cash', { exact: true })).toBeVisible();
     await expect(trialBalanceTable.getByText('Offering Income')).toBeVisible();
     await expect(page.getByText('Balanced', { exact: true }).first()).toBeVisible();
 
