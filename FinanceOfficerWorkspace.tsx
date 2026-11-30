@@ -23,11 +23,12 @@ import { FinanceTransferReconciliationWorkspace } from './FinanceTransferReconci
 import { DepartmentRequisitionWorkspace } from './DepartmentRequisitionWorkspace';
 import { PaymentChannelsWorkspace } from './PaymentChannelsWorkspace';
 import { ChurchWelfareWorkspace } from './ChurchWelfareWorkspace';
+import { MemberGivingReviewWorkspace } from './MemberGivingReviewWorkspace';
 import { 
   DollarSign, Sliders, Clock, Check, X, Printer, Filter, 
   Search, Landmark, Smartphone, RefreshCw, Layers, ShieldCheck, 
   Trash2, Edit, AlertCircle, FileText, CheckCircle2, ArrowRightLeft,
-  ArrowUpRight, ArrowDownRight, PieChart, Calendar, ShoppingCart, Send, FileCode, CheckSquare, Shield, Upload, Bell, CheckCircle, MoreHorizontal, HeartHandshake
+  ArrowUpRight, ArrowDownRight, PieChart, Calendar, ShoppingCart, Send, FileCode, CheckSquare, Shield, Upload, Bell, CheckCircle, MoreHorizontal, HeartHandshake, Gift
 } from 'lucide-react';
 
 interface FinanceOfficerWorkspaceProps {
@@ -38,9 +39,9 @@ interface FinanceOfficerWorkspaceProps {
   financeScope?: FinanceOwnershipScope;
 }
 
-type FinanceWorkspaceTab = 'ledger' | 'documents' | 'transfers' | 'requisitions' | 'event_budgets' | 'welfare' | 'gateways' | 'setup';
+type FinanceWorkspaceTab = 'ledger' | 'documents' | 'giving' | 'transfers' | 'requisitions' | 'event_budgets' | 'welfare' | 'gateways' | 'setup';
 
-const VALID_FINANCE_TABS: FinanceWorkspaceTab[] = ['ledger', 'documents', 'transfers', 'requisitions', 'event_budgets', 'welfare', 'gateways', 'setup'];
+const VALID_FINANCE_TABS: FinanceWorkspaceTab[] = ['ledger', 'documents', 'giving', 'transfers', 'requisitions', 'event_budgets', 'welfare', 'gateways', 'setup'];
 
 const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = ({ profile, databaseBranchId, databaseProfileId, financeScope }) => {
   const financeBranchId = databaseBranchId ?? profile?.branch_id ?? null;
@@ -859,6 +860,18 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
             </button>
 
             <button
+              onClick={() => setWorkspaceTab('giving')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-[40px] ${
+                workspaceTab === 'giving'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Gift size={15} />
+              <span>Member Giving</span>
+            </button>
+
+            <button
               onClick={() => setWorkspaceTab('transfers')}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-[40px] ${
                 workspaceTab === 'transfers'
@@ -966,7 +979,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
         )}
       </div>
 
-      {(workspaceTab === 'ledger' || workspaceTab === 'documents' || workspaceTab === 'setup' || workspaceTab === 'transfers' || workspaceTab === 'gateways' || workspaceTab === 'event_budgets') && (
+      {(workspaceTab === 'ledger' || workspaceTab === 'documents' || workspaceTab === 'giving' || workspaceTab === 'setup' || workspaceTab === 'transfers' || workspaceTab === 'gateways' || workspaceTab === 'event_budgets') && (
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -1060,6 +1073,22 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
           ) : !financeScopeLoading ? (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">
               Canonical financial documents and approvals are unavailable until an authorized organizational scope is confirmed by Supabase.
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {/* --- WORKSPACE TAB: MEMBER GIVING VERIFICATION --- */}
+      {workspaceTab === 'giving' && (
+        <div className="space-y-6">
+          {selectedFinanceScope ? (
+            <MemberGivingReviewWorkspace
+              scope={selectedFinanceScope}
+              canReview={canCreateScopedTransactions}
+            />
+          ) : !financeScopeLoading ? (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">
+              Member giving submissions are unavailable until an authorized finance scope is confirmed.
             </div>
           ) : null}
         </div>
