@@ -177,7 +177,7 @@ async function switchUserAndOpenTransfers(page: any, authUserId: string, branchI
   }, authUserId);
   await page.reload();
   await page.goto('/#/portal/finance?tab=transfers');
-  const scope = page.getByLabel('Finance organizational scope');
+  const scope = page.getByLabel('Finance configuration scope');
   await expect(scope).toBeVisible();
   await scope.selectOption(`branch:${branchId}`);
   await expect(page.getByText('Internal financial transfers')).toBeVisible();
@@ -188,7 +188,7 @@ test('cross-branch transfer requires both branch approvals and posts both journa
   await page.goto('/#/portal/finance?tab=transfers');
   await expect(page.getByText('Internal financial transfers')).toBeVisible();
 
-  await page.getByLabel('Finance organizational scope').selectOption(`branch:${ids.sourceBranchId}`);
+  await page.getByLabel('Finance configuration scope').selectOption(`branch:${ids.sourceBranchId}`);
   await page.getByLabel('Receiving branch').selectOption(ids.destinationBranchId);
   await page.getByLabel('Source account').selectOption('pw-transfer-source-account');
   await page.getByLabel('Destination account').selectOption('pw-transfer-destination-account');
