@@ -828,7 +828,7 @@ BEGIN
     RAISE EXCEPTION 'FIN_INT_EXPECTED_REVOKED_GIVING_HISTORY_DENIAL';
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM = 'FIN_INT_EXPECTED_REVOKED_GIVING_HISTORY_DENIAL' THEN RAISE; END IF;
-    IF position('active member portal' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
+    IF position('member profile' in lower(SQLERRM)) = 0 AND position('active member portal' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
   END;
   BEGIN
     PERFORM public.get_finance_giving_submissions('branch', v_branch_id);
