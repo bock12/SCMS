@@ -440,6 +440,10 @@ export function createMockFinanceRpc(
         (reference && reference.length > 160) || (note && note.length > 1000)) {
       return fail('Giving details are invalid');
     }
+    if (method === 'card') return fail('Card giving submissions require a connected payment provider and cannot be manually submitted');
+    if (['bank_transfer', 'mobile_money', 'cheque'].includes(method) && !reference) {
+      return fail('A payment reference is required for this payment method');
+    }
     if (args.p_fund_id && !state.funds.some(fund => fund.id === args.p_fund_id && fund.is_active &&
       matchesHierarchicalScope(fund, 'branch', member.branch_id ?? null,
         state.branches.find(branch => branch.id === member.branch_id)?.district_id ?? null))) {
@@ -450,7 +454,8 @@ export function createMockFinanceRpc(
     if (prior) {
       if (prior.giving_type !== givingType || Number(prior.amount) !== amount ||
           prior.currency_code !== currency || prior.payment_method !== method ||
-          prior.payment_reference !== reference || (prior.fund_id ?? null) !== (args.p_fund_id ?? null)) {
+          prior.payment_reference !== reference || (prior.fund_id ?? null) !== (args.p_fund_id ?? null) ||
+          (prior.member_note ?? null) !== note) {
         return fail('This submission key was already used with different giving details');
       }
       return success({ submission_id: prior.id, status: prior.status, submitted_at: prior.submitted_at, idempotent_replay: true });
