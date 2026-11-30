@@ -453,7 +453,7 @@ test.describe('SCMS finance browser smoke', () => {
 
     // Exercise Accounting Setup through the canonical mock RPC boundary:
     // create a scoped fund, save it, reload, and verify persistence.
-    await page.getByRole('button', { name: 'Setup', exact: true }).click();
+    await page.getByRole('button', { name: 'Accounting Setup', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Accounting configuration' })).toBeVisible();
     await page.getByPlaceholder('Fund name').fill('Browser Acceptance General Fund');
     await page.getByPlaceholder('Fund code').fill('PWGEN');
