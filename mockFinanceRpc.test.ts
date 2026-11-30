@@ -8,7 +8,7 @@ function fixture(options: { churchFinance?: boolean; districtFinance?: boolean; 
       { id: 'creator', auth_user_id: 'user-creator', branch_id: 'branch-a', first_name: 'Test', last_name: 'Submitter', membership_status: 'active', record_status: 'active' },
       { id: 'approver-1', auth_user_id: 'user-approver-1', branch_id: 'branch-a', membership_status: 'active', record_status: 'active' },
       { id: 'approver-2', auth_user_id: 'user-approver-2', branch_id: 'branch-a', membership_status: 'active', record_status: 'active' },
-      { id: 'member', auth_user_id: 'user-member', branch_id: 'branch-a', membership_status: 'active', record_status: 'active' }
+      { id: 'member', auth_user_id: 'user-member', branch_id: 'branch-a', membership_status: 'active', record_status: 'active', portal_access_status: 'active' }
     ],
     permissions: [
       { profile_id: 'creator', permission: 'manage_finances', branch_id: 'branch-a' },
@@ -149,6 +149,90 @@ describe('mock finance permission scope bridge', () => {
     expect(permissions).toContainEqual({ profile_id: 'staff-1', permission: 'post_journals', branch_id: 'branch-a' });
     expect(permissions).toContainEqual({ profile_id: 'staff-1', permission: 'manage_events', branch_id: 'branch-a' });
     expect(permissions).toContainEqual({ profile_id: 'staff-1', permission: 'submit_event_budgets', branch_id: null });
+  });
+});
+
+describe('mock member giving submission workflow', () => {
+  test('keeps member submissions outside accounting until finance verification', async () => {
+    const ctx = fixture();
+    ctx.setUser('user-member');
+    const payload = {
+      p_giving_type: 'offering', p_amount: 35, p_currency_code: 'SLL',
+      p_payment_method: 'mobile_money', p_payment_reference: 'MM-REF-001',
+      p_fund_id: 'fund-a', p_member_note: 'Sunday offering',
+      p_idempotency_key: 'giving-key-001'
+    };
+    const submitted = await ctx.rpc.rpc('submit_member_giving', payload);
+    const replay = await ctx.rpc.rpc('submit_member_giving', payload);
+    expect(submitted.error).toBeNull();
+    expect(submitted.data.status).toBe('pending_verification');
+    expect(replay.data.submission_id).toBe(submitted.data.submission_id);
+    expect(replay.data.idempotent_replay).toBe(true);
+    expect(ctx.read().documents).toHaveLength(0);
+    expect(ctx.read().journals).toHaveLength(0);
+
+    const history = await ctx.rpc.rpc('get_my_giving_submissions');
+    expect(history.data.submissions).toHaveLength(1);
+    expect(history.data.submissions[0].payment_reference).toBe('MM-REF-001');
+
+    ctx.setUser('user-creator');
+    const queue = await ctx.rpc.rpc('get_finance_giving_submissions', {
+      p_scope_type: 'branch', p_scope_id: 'branch-a'
+    });
+    expect(queue.error).toBeNull();
+    expect(queue.data.submissions).toHaveLength(1);
+
+    const verified = await ctx.rpc.rpc('review_member_giving_submission', {
+      p_submission_id: submitted.data.submission_id, p_decision: 'verified',
+      p_review_note: 'Reference confirmed', p_financial_account_id: 'cash-account',
+      p_income_account_id: 'income-chart', p_exchange_rate_to_base: 1,
+      p_idempotency_key: 'giving-receipt-key-001'
+    });
+    expect(verified.error).toBeNull();
+    expect(verified.data.status).toBe('verified');
+    expect(ctx.read().documents).toHaveLength(1);
+    expect(ctx.read().journals).toHaveLength(1);
+    expect(ctx.read().givingRecords).toHaveLength(1);
+    expect(ctx.read().givingSubmissions[0].financial_document_id).toBe(verified.data.financial_document_id);
+
+    ctx.setUser('user-member');
+    const finalHistory = await ctx.rpc.rpc('get_my_giving_submissions');
+    expect(finalHistory.data.submissions[0].status).toBe('verified');
+    expect(finalHistory.data.submissions[0].document_number).toBe(1);
+  });
+
+  test('rejects unlinked portal members and prevents unverified submissions from being reviewed twice', async () => {
+    const ctx = fixture();
+    const state = ctx.read();
+    state.profiles.find(p => p.id === 'member')!.portal_access_status = 'not_invited';
+    ctx.write(state);
+    ctx.setUser('user-member');
+    const denied = await ctx.rpc.rpc('submit_member_giving', {
+      p_giving_type: 'tithe', p_amount: 10, p_currency_code: 'SLL',
+      p_payment_method: 'cash', p_idempotency_key: 'giving-denied'
+    });
+    expect(denied.error?.code).toBe('42501');
+    expect(ctx.read().givingSubmissions).toHaveLength(0);
+  });
+
+  test('rejected giving remains outside the canonical financial document and journal collections', async () => {
+    const ctx = fixture();
+    ctx.setUser('user-member');
+    const submitted = await ctx.rpc.rpc('submit_member_giving', {
+      p_giving_type: 'tithe', p_amount: 10, p_currency_code: 'SLL',
+      p_payment_method: 'cash', p_payment_reference: 'CASH-REF',
+      p_idempotency_key: 'giving-reject-key'
+    });
+    ctx.setUser('user-creator');
+    const rejected = await ctx.rpc.rpc('review_member_giving_submission', {
+      p_submission_id: submitted.data.submission_id, p_decision: 'rejected',
+      p_review_note: 'Could not confirm payment'
+    });
+    expect(rejected.error).toBeNull();
+    expect(rejected.data.status).toBe('rejected');
+    expect(ctx.read().documents).toHaveLength(0);
+    expect(ctx.read().journals).toHaveLength(0);
+    expect(ctx.read().givingRecords).toHaveLength(0);
   });
 });
 
