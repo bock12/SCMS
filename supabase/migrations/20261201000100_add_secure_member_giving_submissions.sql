@@ -80,8 +80,7 @@ begin
   from public.profiles
   where auth_user_id = (select auth.uid())
   for update;
-  if not found or v_profile.status in ('suspended','archived')
-     or v_profile.portal_access_status <> 'active'
+  if not found or v_profile.portal_access_status <> 'active'
      or v_profile.membership_status <> 'active'
      or v_profile.record_status <> 'active' then
     raise exception 'An active member portal and membership record are required';
@@ -309,7 +308,7 @@ begin
   -- balanced pending journal atomically. Its authorization, scope, account,
   -- period and currency validations remain authoritative.
   v_result := public.create_finance_scope_document_transaction(
-    'branch', v_submission.branch_id, 'receipt', current_date,
+    'branch', v_submission.branch_id, 'receipt', v_submission.submitted_at::date,
     v_submission.member_profile_id,
     (select trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')) from public.profiles where id = v_submission.member_profile_id),
     v_submission.amount, v_submission.currency_code, v_submission.payment_method,
