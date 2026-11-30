@@ -749,7 +749,7 @@ export const FinanceJournalWorkspace: React.FC<Props> = ({
         )}
       </div>
 
-      {/* 2. Consolidated Financial Position */}
+      {/* 3. Consolidated Financial Position */}
       <div id="ledger-consolidated-position" className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
         <div>
           <h4 className="text-sm font-black text-slate-900">Consolidated financial position</h4>
@@ -854,7 +854,7 @@ export const FinanceJournalWorkspace: React.FC<Props> = ({
         )}
       </div>
 
-      {/* 3. Official Financial Reports & Transfer Reconciliation */}
+      {/* 4. Official Financial Reports & Transfer Reconciliation */}
       <div id="official-financial-reports" className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
@@ -1331,7 +1331,7 @@ export const FinanceJournalWorkspace: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* 4. Posted Account Balances */}
+      {/* 5. Posted Account Balances */}
       <div id="ledger-account-balances" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-black text-slate-900">Posted account balances</h4>
@@ -1378,7 +1378,7 @@ export const FinanceJournalWorkspace: React.FC<Props> = ({
         )}
       </div>
 
-      {/* 5. Journal Entries Register */}
+      {/* 6. Journal Entries Register */}
       <div id="ledger-journal-entries" className="space-y-3 border-t border-slate-200 pt-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
