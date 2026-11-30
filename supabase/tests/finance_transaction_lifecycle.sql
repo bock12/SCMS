@@ -837,6 +837,8 @@ BEGIN
     IF SQLERRM = 'FIN_INT_EXPECTED_REVOKED_GIVING_QUEUE_DENIAL' THEN RAISE; END IF;
     IF position('member profile' in lower(SQLERRM)) = 0 AND position('active member portal' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
   END;
+  -- Restore the shared lifecycle fixture for the following finance listing tests.
+  UPDATE public.profiles SET portal_access_status = 'active' WHERE id = v_profile_id;
 
   IF has_table_privilege('authenticated', 'public.member_giving_submissions', 'SELECT')
      OR has_table_privilege('authenticated', 'public.member_giving_submissions', 'INSERT')
