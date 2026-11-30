@@ -3,22 +3,23 @@ import { AlertCircle, CheckCircle2, RefreshCw, Wallet, ShieldCheck, Plus } from 
 import { financeSupabase } from './financeSupabaseClient';
 import {
   createEventBudgetPayment,
+  getFinanceScopeEventBudgets,
   decideEventBudgetApproval,
   getEventBudgets,
   submitEventBudgetForApproval,
   getEventBudgetSubmissionOptions,
   getMyEventBudgets
 } from './eventBudgetFinanceService';
-import { getFinanceConfiguration, type FinanceConfiguration } from './financeConfigurationService';
+import { getFinanceConfiguration, getFinanceScopeTransactionOptions, type FinanceConfiguration, type FinanceOwnershipScope, type FinanceScopeOption } from './financeConfigurationService';
 import type { FinancialPaymentMethod } from './financeTransactionService';
 
-interface Props { branchId: string | null; profileId: string | null; fixedEvent?: { id: string; title: string; finance_event_id?: string; branch_id?: string }; submissionOnly?: boolean; }
+interface Props { branchId: string | null; profileId: string | null; scope?: FinanceOwnershipScope; scopeOptions?: FinanceScopeOption[]; fixedEvent?: { id: string; title: string; finance_event_id?: string; branch_id?: string }; submissionOnly?: boolean; }
 type BudgetRecord = Record<string, any>;
 type WorkspaceConfiguration = Pick<FinanceConfiguration, 'currencies' | 'baseCurrencyCode' | 'chartAccounts' | 'funds' | 'periods'> & { financialAccounts?: FinanceConfiguration['financialAccounts'] };
 const fieldClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50';
 
-export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profileId, fixedEvent, submissionOnly = false }) => {
+export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profileId, scope, scopeOptions = [], fixedEvent, submissionOnly = false }) => {
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [events, setEvents] = useState<Array<{ id: string; title: string; finance_event_id?: string; branch_id?: string }>>(fixedEvent ? [fixedEvent] : []);
   const [showSubmit, setShowSubmit] = useState(false);
@@ -51,10 +52,14 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
     setLoading(true); setError(null);
     const budgetRequest = submissionOnly && fixedEvent
       ? getMyEventBudgets(fixedEvent)
-      : getEventBudgets(branchId);
+      : scope
+        ? getFinanceScopeEventBudgets(scope)
+        : getEventBudgets(branchId);
     const configurationRequest = submissionOnly && fixedEvent
       ? getEventBudgetSubmissionOptions(fixedEvent)
-      : getFinanceConfiguration();
+      : scope
+        ? getFinanceScopeTransactionOptions(scope)
+        : getFinanceConfiguration(branchId);
     const eventRequest = fixedEvent
       ? Promise.resolve({ data: null, error: null })
       : financeSupabase.from('events').select('*').order('title', { ascending: true });
@@ -67,8 +72,23 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
     else setConfiguration(configResult.data);
     if (fixedEvent) setEvents([fixedEvent]);
     else if (eventResult.error) setError(current => current || eventResult.error.message);
-    else setEvents((eventResult.data || []).filter((event: any) => !branchId || event.branch_id === branchId)
-      .map((event: any) => ({ id: event.id, title: event.title || event.name || 'Church event', finance_event_id: event.finance_event_id, branch_id: event.branch_id })));
+    else {
+      const districtBranchIds = scope?.type === 'district'
+        ? scopeOptions.filter(item => item.scope_type === 'branch' && item.district_id === scope.id).map(item => item.scope_id)
+        : [];
+      const visibleEvents = (eventResult.data || []).filter((event: any) => {
+        if (scope?.type === 'church') return true;
+        if (scope?.type === 'district') return districtBranchIds.includes(event.branch_id);
+        if (scope?.type === 'branch') return event.branch_id === scope.id;
+        return !branchId || event.branch_id === branchId;
+      });
+      setEvents(visibleEvents.map((event: any) => ({
+        id: event.id,
+        title: event.title || event.name || 'Church event',
+        finance_event_id: event.finance_event_id,
+        branch_id: event.branch_id
+      })));
+    }
     setLoading(false);
   };
 
