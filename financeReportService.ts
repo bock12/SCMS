@@ -130,12 +130,14 @@ export function buildPostedFinanceReport(
       });
 
       const key = `${line.account_id}:${journal.base_currency_code}`;
+      const normalBalance = line.normal_balance ??
+        (['liability', 'equity', 'income'].includes(line.account_type || '') ? 'credit' : 'debit');
       const balance = balances.get(key) ?? {
         account_id: line.account_id,
         account_code: line.account_code ?? '',
         account_name: line.account_name,
         account_type: line.account_type ?? 'unknown',
-        normal_balance: line.normal_balance,
+        normal_balance: normalBalance,
         base_currency_code: journal.base_currency_code,
         debit_total: 0,
         credit_total: 0,
@@ -199,12 +201,13 @@ export function buildFinanceTrialBalance(
   tolerance = 0.01
 ): FinanceTrialBalanceReport {
   const rows = accountBalances.map(account => {
-    const balance = Number(account.balance || 0);
     const normalSide = account.normal_balance === 'credit' ||
       (!account.normal_balance && ['liability', 'equity', 'income'].includes(account.account_type))
       ? 'credit'
       : 'debit';
-    const signedNormalBalance = normalSide === 'credit' ? balance : balance;
+    const signedNormalBalance = normalSide === 'credit'
+      ? Number(account.credit_total || 0) - Number(account.debit_total || 0)
+      : Number(account.debit_total || 0) - Number(account.credit_total || 0);
     const debit_balance = normalSide === 'credit'
       ? Math.max(0, -signedNormalBalance)
       : Math.max(0, signedNormalBalance);
