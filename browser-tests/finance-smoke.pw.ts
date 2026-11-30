@@ -371,7 +371,7 @@ test.describe('SCMS finance browser smoke', () => {
 
     // Post only the receipt journal (target its row directly via Post journal)
     const receiptJournalRow = page.locator('article, tr, div').filter({ hasText: 'Browser smoke test receipt' }).filter({ has: page.getByRole('button', { name: 'Post journal', exact: true }) }).first();
-    const postJournalButton = receiptJournalRow.getByRole('button', { name: 'Post journal', exact: true });
+    const postJournalButton = receiptJournalRow.getByRole('button', { name: 'Post journal', exact: true }).first();
     await expect(postJournalButton).toBeVisible();
 
     // Posting is a separate authorized action. Only after this click should
