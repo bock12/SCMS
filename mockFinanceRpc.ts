@@ -2,7 +2,7 @@ export type MockFinanceDocumentType = 'receipt' | 'payment';
 export type MockFinanceDecision = 'approved' | 'rejected';
 
 export interface MockFinanceState {
-  profiles: Array<{ id: string; auth_user_id: string | null; status?: string; branch_id?: string | null; first_name?: string; last_name?: string; membership_status?: string; record_status?: string }>;
+  profiles: Array<{ id: string; auth_user_id: string | null; status?: string; branch_id?: string | null; first_name?: string; last_name?: string; membership_status?: string; record_status?: string; portal_access_status?: string }>;
   ministries: Array<{ id: string; branch_id: string | null; name: string; entity_type: string; status: string }>;
   requisitions: Array<Record<string, any>>;
   requisitionItems: Array<Record<string, any>>;
@@ -15,6 +15,8 @@ export interface MockFinanceState {
   chartAccounts: Array<{ id: string; is_active: boolean; account_type: string; is_control_account?: boolean; [key: string]: any }>;
   funds: Array<{ id: string; is_active: boolean; branch_id?: string | null; district_id?: string | null; [key: string]: any }>;
   paymentChannels: Array<Record<string, any>>;
+  givingSubmissions: Array<Record<string, any>>;
+  givingRecords: Array<Record<string, any>>;
   periods: Array<{ id: string; start_date: string; end_date: string; status: string; year_status: string; [key: string]: any }>;
   financialYears: Array<Record<string, any>>;
   approvalPolicyBands: Array<Record<string, any>>;
@@ -83,6 +85,8 @@ export function createBrowserMockFinanceStorage(
       parsed.budgets = Array.isArray(parsed.budgets) ? parsed.budgets : [];
       parsed.budgetLines = Array.isArray(parsed.budgetLines) ? parsed.budgetLines : [];
       parsed.paymentChannels = Array.isArray(parsed.paymentChannels) ? parsed.paymentChannels : [];
+      parsed.givingSubmissions = Array.isArray(parsed.givingSubmissions) ? parsed.givingSubmissions : [];
+      parsed.givingRecords = Array.isArray(parsed.givingRecords) ? parsed.givingRecords : [];
       return parsed;
     },
     save(state) { storage.setItem(key, JSON.stringify(state)); }
@@ -408,6 +412,166 @@ export function createMockFinanceRpc(
 
   function createFinanceScopeDocumentTransaction(args: Record<string, any>) {
     return createScopedTransaction(args, true);
+  }
+
+  function submitMemberGiving(args: Record<string, any>) {
+    const state = clone(storage.load());
+    const auth = getAuth();
+    if (!auth.userId) return fail('Authentication required', '42501');
+    const member = state.profiles.find(p => p.auth_user_id === auth.userId &&
+      p.status !== 'suspended' && p.status !== 'archived' && p.record_status !== 'archived');
+    if (!member || member.portal_access_status !== 'active' || member.membership_status !== 'active') {
+      return fail('An active member portal and membership record are required', '42501');
+    }
+    if (!member.branch_id) return fail('A branch assignment is required before submitting giving');
+    const givingType = String(args.p_giving_type || '');
+    const amount = Number(args.p_amount);
+    const currency = String(args.p_currency_code || '').trim().toUpperCase();
+    const method = String(args.p_payment_method || '');
+    const reference = String(args.p_payment_reference || '').trim() || null;
+    const note = String(args.p_member_note || '').trim() || null;
+    const key = String(args.p_idempotency_key || '').trim();
+    if (!key) return fail('A submission idempotency key is required');
+    if (!['tithe', 'offering', 'donation', 'pledge', 'other'].includes(givingType) ||
+        !Number.isFinite(amount) || amount <= 0 || !state.currencies.includes(currency) ||
+        !['cash', 'bank_transfer', 'mobile_money', 'card', 'cheque', 'other'].includes(method) ||
+        (reference && reference.length > 160) || (note && note.length > 1000)) {
+      return fail('Giving details are invalid');
+    }
+    if (args.p_fund_id && !state.funds.some(fund => fund.id === args.p_fund_id && fund.is_active &&
+      matchesHierarchicalScope(fund, 'branch', member.branch_id ?? null,
+        state.branches.find(branch => branch.id === member.branch_id)?.district_id ?? null))) {
+      return fail('Selected giving fund is inactive or outside the member branch scope');
+    }
+    const prior = state.givingSubmissions.find(item =>
+      item.member_profile_id === member.id && item.idempotency_key === key);
+    if (prior) {
+      if (prior.giving_type !== givingType || Number(prior.amount) !== amount ||
+          prior.currency_code !== currency || prior.payment_method !== method ||
+          prior.payment_reference !== reference || (prior.fund_id ?? null) !== (args.p_fund_id ?? null)) {
+        return fail('This submission key was already used with different giving details');
+      }
+      return success({ submission_id: prior.id, status: prior.status, submitted_at: prior.submitted_at, idempotent_replay: true });
+    }
+    const submission = {
+      id: id(state, 'giving'), member_profile_id: member.id, branch_id: member.branch_id,
+      giving_type: givingType, amount, currency_code: currency, payment_method: method,
+      payment_reference: reference, fund_id: args.p_fund_id ?? null, member_note: note,
+      status: 'pending_verification', submitted_at: new Date().toISOString(),
+      reviewed_at: null, reviewed_by_profile_id: null, review_note: null,
+      financial_document_id: null, idempotency_key: key
+    };
+    state.givingSubmissions.push(submission);
+    storage.save(state);
+    return success({ submission_id: submission.id, status: submission.status, submitted_at: submission.submitted_at, idempotent_replay: false });
+  }
+
+  function getMyGivingSubmissions() {
+    const state = storage.load();
+    const auth = getAuth();
+    if (!auth.userId) return fail('Authentication required', '42501');
+    const member = state.profiles.find(p => p.auth_user_id === auth.userId);
+    if (!member) return fail('No member profile is linked to this account', '42501');
+    return success({ submissions: state.givingSubmissions
+      .filter(item => item.member_profile_id === member.id)
+      .sort((a,b) => String(b.submitted_at).localeCompare(String(a.submitted_at)))
+      .map(item => {
+        const document = state.documents.find(doc => doc.id === item.financial_document_id);
+        return { ...clone(item), document_number: document?.document_number ?? null };
+      }) });
+  }
+
+  function getFinanceGivingSubmissions(args: Record<string, any>) {
+    const state = storage.load();
+    const auth = getAuth();
+    if (!auth.userId) return fail('Authentication required', '42501');
+    const actor = state.profiles.find(p => p.auth_user_id === auth.userId &&
+      p.status !== 'suspended' && p.status !== 'archived' && p.record_status !== 'archived');
+    if (!actor) return fail('No active member profile is linked to this account', '42501');
+    const scopeType = String(args.p_scope_type || '');
+    const scopeId = args.p_scope_id ?? null;
+    if (!['church','district','branch'].includes(scopeType)) return fail('Invalid finance scope');
+    let branchId: string | null = null, districtId: string | null = null;
+    if (scopeType === 'branch') {
+      const branch = state.branches.find(item => item.id === scopeId);
+      if (!branch) return fail('Finance branch does not exist');
+      branchId = branch.id; districtId = branch.district_id ?? null;
+    } else if (scopeType === 'district') {
+      if (!scopeId || !state.districts.some(item => item.id === scopeId)) return fail('Finance district does not exist');
+      districtId = scopeId;
+    } else if (scopeId !== null) return fail('Church-wide finance scope must not include a scope ID');
+    if (!hasScopePermission(state, actor.id, 'view_finances', branchId, districtId) &&
+        !hasScopePermission(state, actor.id, 'manage_finances', branchId, districtId) &&
+        !hasScopePermission(state, actor.id, 'approve_finances', branchId, districtId)) {
+      return fail('Insufficient permission to view giving submissions in this scope', '42501');
+    }
+    const rows = state.givingSubmissions.filter(item =>
+      (item.status === 'pending_verification' || (item.reviewed_at &&
+        Date.now() - new Date(item.reviewed_at).getTime() <= 30 * 86400000)) &&
+      (scopeType === 'church' ||
+       (scopeType === 'branch' && item.branch_id === branchId) ||
+       (scopeType === 'district' && state.branches.some(branch => branch.id === item.branch_id && branch.district_id === districtId))))
+      .sort((a,b) => String(a.submitted_at).localeCompare(String(b.submitted_at)))
+      .map(item => {
+        const member = state.profiles.find(p => p.id === item.member_profile_id);
+        return { ...clone(item), member_name: [member?.first_name, member?.last_name].filter(Boolean).join(' ') };
+      });
+    return success({ submissions: rows });
+  }
+
+  function reviewMemberGivingSubmission(args: Record<string, any>) {
+    const state = clone(storage.load());
+    const auth = getAuth();
+    if (!auth.userId) return fail('Authentication required', '42501');
+    const actor = state.profiles.find(p => p.auth_user_id === auth.userId &&
+      p.status !== 'suspended' && p.status !== 'archived' && p.record_status !== 'archived');
+    if (!actor) return fail('No active member profile is linked to this account', '42501');
+    const submission = state.givingSubmissions.find(item => item.id === args.p_submission_id);
+    if (!submission) return fail('Giving submission not found');
+    if (!hasPermission(state, actor.id, 'manage_finances', submission.branch_id)) {
+      return fail('Insufficient permission to review giving submissions in this branch', '42501');
+    }
+    if (submission.status !== 'pending_verification') return fail('Only pending giving submissions can be reviewed');
+    if (!['verified','rejected'].includes(args.p_decision)) return fail('Decision must be verified or rejected');
+    const note = String(args.p_review_note || '').trim();
+    if (note.length > 1000) return fail('Review note is too long');
+    if (args.p_decision === 'rejected') {
+      Object.assign(submission, { status: 'rejected', reviewed_at: new Date().toISOString(),
+        reviewed_by_profile_id: actor.id, review_note: note || null });
+      storage.save(state);
+      return success({ submission_id: submission.id, status: 'rejected' });
+    }
+    if (!args.p_financial_account_id || !args.p_income_account_id || !args.p_idempotency_key) {
+      return fail('Financial account, income account and idempotency key are required to verify giving');
+    }
+    const member = state.profiles.find(p => p.id === submission.member_profile_id);
+    const transaction = createScopedTransaction({
+      p_scope_type: 'branch', p_scope_id: submission.branch_id, p_document_type: 'receipt',
+      p_transaction_date: String(submission.submitted_at).slice(0,10),
+      p_profile_id: submission.member_profile_id,
+      p_party_name: [member?.first_name, member?.last_name].filter(Boolean).join(' '),
+      p_amount: submission.amount, p_currency_code: submission.currency_code,
+      p_payment_method: submission.payment_method, p_financial_account_id: args.p_financial_account_id,
+      p_category_account_id: args.p_income_account_id, p_fund_id: submission.fund_id,
+      p_external_reference: submission.payment_reference,
+      p_description: 'Verified member giving submission: ' + submission.giving_type,
+      p_exchange_rate_to_base: args.p_exchange_rate_to_base ?? 1,
+      p_idempotency_key: args.p_idempotency_key
+    }, true, state, false);
+    if (transaction.error) return transaction;
+    const documentId = transaction.data.document_id;
+    if (!documentId) return fail('Canonical receipt creation did not return a document');
+    submission.status = 'verified';
+    submission.reviewed_at = new Date().toISOString();
+    submission.reviewed_by_profile_id = actor.id;
+    submission.review_note = note || null;
+    submission.financial_document_id = documentId;
+    state.givingRecords.push({ financial_document_id: documentId, giver_profile_id: member?.id ?? null,
+      giver_name: [member?.first_name, member?.last_name].filter(Boolean).join(' '),
+      giving_type: submission.giving_type, fund_id: submission.fund_id });
+    storage.save(state);
+    return success({ submission_id: submission.id, status: 'verified', financial_document_id: documentId,
+      document_number: transaction.data.document_number, receipt_status: transaction.data.status });
   }
 
 
@@ -3495,6 +3659,10 @@ export function createMockFinanceRpc(
         if (name === 'set_payment_channel_status') return setPaymentChannelStatus(args);
         if (name === 'delete_payment_channel') return deletePaymentChannel(args);
         if (name === 'get_member_giving_channels') return getMemberGivingChannels(args);
+        if (name === 'submit_member_giving') return submitMemberGiving(args);
+        if (name === 'get_my_giving_submissions') return getMyGivingSubmissions();
+        if (name === 'get_finance_giving_submissions') return getFinanceGivingSubmissions(args);
+        if (name === 'review_member_giving_submission') return reviewMemberGivingSubmission(args);
         if (name === 'get_requisition_approval_configuration') return getRequisitionApprovalConfiguration(args);
         if (name === 'get_department_requisitions') return getDepartmentRequisitions(args);
         if (name === 'get_department_requisition_submission_options') return getDepartmentRequisitionSubmissionOptions(args);
