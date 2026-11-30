@@ -388,6 +388,24 @@ test.describe('SCMS finance browser smoke', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Journal posted successfully' })).toBeVisible();
     await expect(page.getByText('SLL 125.00').filter({ visible: true }).first()).toBeVisible();
 
+    const trialBalanceTable = page.getByRole('table', { name: 'Posted trial balance' });
+    await expect(page.getByText('Cumulative posted trial balance')).toBeVisible();
+    await expect(trialBalanceTable.getByText('Browser Test Cash')).toBeVisible();
+    await expect(trialBalanceTable.getByText('Offering Income')).toBeVisible();
+    await expect(page.getByText('Balanced', { exact: true }).first()).toBeVisible();
+
+    const trialBalanceDownloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export trial balance CSV', exact: true }).click();
+    const trialBalanceDownload = await trialBalanceDownloadPromise;
+    expect(trialBalanceDownload.suggestedFilename()).toMatch(/scms_trial_balance_cumulative_posted_.*\\.csv/);
+
+    await page.getByRole('button', { name: 'Print / PDF', exact: true }).click();
+    const reportPreview = page.getByRole('dialog', { name: 'Consolidated posted finance report preview' });
+    await expect(reportPreview).toBeVisible();
+    await expect(reportPreview.getByText('Cumulative posted trial balance')).toBeVisible();
+    await expect(reportPreview.getByText(/SLL totals — Debits 125\\.00 · Credits 125\\.00 · Balanced/)).toBeVisible();
+    await reportPreview.getByRole('button', { name: 'Close report preview' }).click();
+
     const postedState = await page.evaluate(() => JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}'));
     const postedReceipt = postedState.documents.find((document: any) => document.payee_or_payer_name === 'Browser Test Offering');
     const postedReceiptJournal = postedState.journals.find((journal: any) => journal.id === postedReceipt.journal_entry_id);
