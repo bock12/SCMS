@@ -399,6 +399,21 @@ test.describe('SCMS finance browser smoke', () => {
     const trialBalanceDownload = await trialBalanceDownloadPromise;
     expect(trialBalanceDownload.suggestedFilename()).toMatch(/scms_trial_balance_cumulative_posted_.*\.csv/);
 
+    const postedReportDownloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export posted CSV', exact: true }).click();
+    const postedReportDownload = await postedReportDownloadPromise;
+    expect(postedReportDownload.suggestedFilename()).toMatch(/scms_posted_finance_report_all_.*\.csv/);
+
+    const positionDownloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export financial position CSV', exact: true }).click();
+    const positionDownload = await positionDownloadPromise;
+    expect(positionDownload.suggestedFilename()).toMatch(/scms_consolidated_financial_position_as_of_latest_posting_.*\.csv/);
+
+    const performanceDownloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export branch \/ district CSV', exact: true }).click();
+    const performanceDownload = await performanceDownloadPromise;
+    expect(performanceDownload.suggestedFilename()).toMatch(/scms_branch_district_performance_all_.*\.csv/);
+
     await page.getByRole('button', { name: 'Print / PDF', exact: true }).click();
     const reportPreview = page.getByRole('dialog', { name: 'Consolidated posted finance report preview' });
     await expect(reportPreview).toBeVisible();
