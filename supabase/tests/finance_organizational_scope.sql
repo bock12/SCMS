@@ -673,6 +673,7 @@ DECLARE
   v_church_tx jsonb;
   v_church_docs jsonb;
   v_church_journals jsonb;
+  v_church_event_budgets jsonb;
   v_church_step_id uuid;
   v_idem_church uuid := '97910000-0000-4000-8000-000000000003';
 BEGIN
@@ -900,6 +901,10 @@ BEGIN
   -- Church-wide receipt lifecycle
   IF v_church_cash_id IS NOT NULL THEN
     PERFORM set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000004', true);
+    v_church_event_budgets := public.get_finance_scope_event_budgets('church', NULL);
+    IF jsonb_typeof(v_church_event_budgets->'budgets') <> 'array' THEN
+      RAISE EXCEPTION 'Church-wide event-budget listing did not return a budgets array';
+    END IF;
     v_church_tx := public.create_finance_scope_document_transaction(
       'church', NULL, 'receipt', v_tx_date, NULL, 'National Synod Offering', 250, 'SLE',
       'bank_transfer', v_church_cash_id, v_income_id, NULL, 'HQ-RCPT-1', 'Church-wide income', 1, v_idem_church
