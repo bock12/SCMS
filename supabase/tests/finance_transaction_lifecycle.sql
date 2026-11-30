@@ -775,6 +775,29 @@ BEGIN
     RAISE EXCEPTION 'Verified member giving was not linked to its canonical receipt and giving record';
   END IF;
 
+  -- Unsupported card submissions and reference-free transfer claims fail closed.
+  BEGIN
+    PERFORM public.submit_member_giving(
+      'offering', 10, 'SLE', 'card', 'CARD-UNPROCESSED',
+      NULL, NULL, '97000000-0000-4000-8000-000000000034'
+    );
+    RAISE EXCEPTION 'FIN_INT_EXPECTED_CARD_PROVIDER_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_INT_EXPECTED_CARD_PROVIDER_DENIAL' THEN RAISE; END IF;
+    IF position('connected payment provider' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    PERFORM public.submit_member_giving(
+      'offering', 10, 'SLE', 'mobile_money', NULL,
+      NULL, NULL, '97000000-0000-4000-8000-000000000035'
+    );
+    RAISE EXCEPTION 'FIN_INT_EXPECTED_PAYMENT_REFERENCE_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_INT_EXPECTED_PAYMENT_REFERENCE_DENIAL' THEN RAISE; END IF;
+    IF position('payment reference is required' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
+  END;
+
   -- Rejected submissions must never create a receipt.
   v_giving := public.submit_member_giving(
     'tithe', 20, 'SLE', 'cash', 'CASH-TEST-REJECT',
