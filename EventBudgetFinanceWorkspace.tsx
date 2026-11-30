@@ -92,7 +92,7 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
     setLoading(false);
   };
 
-  useEffect(() => { void reload(); }, [branchId, scope?.type, scope?.id, scopeOptions, fixedEvent?.id, fixedEvent?.finance_event_id, submissionOnly]);
+  useEffect(() => { void reload(); }, [branchId, scope?.type, scope?.id, fixedEvent?.id, fixedEvent?.finance_event_id, submissionOnly]);
 
   const expenseAccounts = useMemo(() => (configuration?.chartAccounts || []).filter(account =>
     account.is_active && account.account_type === 'expense' && !account.is_control_account), [configuration]);
