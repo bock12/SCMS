@@ -38,10 +38,6 @@ function fixture() {
       { id: eventUuid, branch_id: 'branch-a', title: 'Annual Conference' },
       { id: '8b2b7e68-7b14-4b93-9f17-2e5c5b18b49a', branch_id: 'branch-b', title: 'Other Branch Event' }
     ],
-    budgets: [
-      { id: 'budget-a', budget_type: 'event', branch_id: 'branch-a', event_id: eventUuid, name: 'Branch A Budget', status: 'pending_approval', submitted_by_profile_id: 'creator' },
-      { id: 'budget-b', budget_type: 'event', branch_id: 'branch-b', event_id: '8b2b7e68-7b14-4b93-9f17-2e5c5b18b49a', name: 'Branch B Budget', status: 'pending_approval', submitted_by_profile_id: 'creator' }
-    ],
     currencies: ['SLL', 'USD'],
     baseCurrencyCode: 'SLL',
     chartAccounts: [
@@ -90,7 +86,12 @@ function fixture() {
   return {
     rpc,
     setUser: (userId: string | null) => { authUserId = userId; },
-    read: () => structuredClone(current)
+    read: () => structuredClone(current),
+    seed: (mutate: (next: MockFinanceState) => void) => {
+      const next = structuredClone(current);
+      mutate(next);
+      current = next;
+    }
   };
 }
 
@@ -216,6 +217,12 @@ describe('event budget mock finance RPC lifecycle', () => {
 
   test('lists event budgets at the authorized church, district and branch scope only', async () => {
     const ctx = fixture();
+    ctx.seed(state => {
+      state.budgets = [
+        { id: 'budget-a', budget_type: 'event', branch_id: 'branch-a', event_id: eventUuid, name: 'Branch A Budget', status: 'pending_approval', submitted_by_profile_id: 'creator' },
+        { id: 'budget-b', budget_type: 'event', branch_id: 'branch-b', event_id: '8b2b7e68-7b14-4b93-9f17-2e5c5b18b49a', name: 'Branch B Budget', status: 'pending_approval', submitted_by_profile_id: 'creator' }
+      ];
+    });
 
     const branch = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
       p_scope_type: 'branch', p_scope_id: 'branch-a'
