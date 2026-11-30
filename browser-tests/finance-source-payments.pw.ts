@@ -538,6 +538,32 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
 
   test('branch-scoped Finance Officer sees only the assigned branch as an available finance scope', async ({ page }) => {
     const identities = await signInAndSeed(page);
+    await page.evaluate(({ profileId, branchId }: any) => {
+      const key = 'faithconnect_db_v2';
+      const database = JSON.parse(localStorage.getItem(key) || '{}');
+      const actor = (database.profiles || []).find((profile: any) => profile.id === profileId);
+      const financeRole = (database.roles || []).find((role: any) => role.name === 'finance_officer' && role.is_active);
+      if (!actor || !financeRole || actor.branch_id !== branchId) {
+        throw new Error('Could not establish the branch-scoped Finance Officer fixture.');
+      }
+      database.profile_role_assignments = (database.profile_role_assignments || [])
+        .filter((assignment: any) => assignment.profile_id !== profileId);
+      database.profile_role_assignments.push({
+        id: 'pw-branch-only-finance-assignment',
+        profile_id: profileId,
+        role_id: financeRole.id,
+        scope_type: 'branch',
+        branch_id: branchId,
+        district_id: null,
+        assigned_by_profile_id: profileId,
+        assigned_at: new Date(Date.now() - 1000).toISOString(),
+        expires_at: null,
+        is_active: true
+      });
+      localStorage.setItem(key, JSON.stringify(database));
+    }, { profileId: identities.submitter.profileId, branchId: identities.submitter.branchId });
+
+    await page.reload();
     await page.goto('/#/portal/finance?tab=ledger');
 
     const scopeSelector = page.getByLabel('Finance configuration scope');
