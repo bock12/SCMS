@@ -87,6 +87,8 @@ export function createBrowserMockFinanceStorage(
       parsed.paymentChannels = Array.isArray(parsed.paymentChannels) ? parsed.paymentChannels : [];
       parsed.givingSubmissions = Array.isArray(parsed.givingSubmissions) ? parsed.givingSubmissions : [];
       parsed.givingRecords = Array.isArray(parsed.givingRecords) ? parsed.givingRecords : [];
+      parsed.givingSubmissions = Array.isArray(parsed.givingSubmissions) ? parsed.givingSubmissions : [];
+      parsed.givingRecords = Array.isArray(parsed.givingRecords) ? parsed.givingRecords : [];
       return parsed;
     },
     save(state) { storage.setItem(key, JSON.stringify(state)); }
@@ -122,7 +124,7 @@ export function expandMockFinancePermissions(
 export function createEmptyMockFinanceState(): MockFinanceState {
   return {
     profiles: [], permissions: [], branches: [], districts: [], ministries: [], requisitions: [], requisitionItems: [], currencies: [], baseCurrencyCode: null,
-    financialAccounts: [], chartAccounts: [], funds: [], paymentChannels: [], periods: [], financialYears: [],
+    financialAccounts: [], chartAccounts: [], funds: [], paymentChannels: [], givingSubmissions: [], givingRecords: [], periods: [], financialYears: [],
     approvalPolicyBands: [], approvalPolicySteps: [], approvalPolicies: [], events: [], budgets: [], budgetLines: [],
     documents: [], transfers: [], branchClearingAccounts: [], journals: [], journalLines: [], approvalRequests: [], approvalSteps: [], approvalDecisions: [], nextId: 1
   };
