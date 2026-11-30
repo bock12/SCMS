@@ -431,6 +431,19 @@ test.describe('SCMS finance browser smoke', () => {
     await page.getByRole('button', { name: 'Internal Transfers', exact: true }).click();
     await expect(page.getByText('Internal financial transfers')).toBeVisible();
     await expect(page.getByText('Record a transfer')).toBeVisible();
+    await page.evaluate(() => {
+      const key = 'scms_mock_finance_v2';
+      const state = JSON.parse(localStorage.getItem(key) || '{}');
+      state.branches = [{ id: 'branch-1', district_id: null, name: 'Main Branch', status: 'active' }];
+      const policy = (state.approvalPolicies || []).find((item: any) => item.transaction_type === 'financial_transfer');
+      if (policy) {
+        policy.branch_id = 'branch-1';
+        policy.district_id = null;
+        policy.is_active = true;
+        policy.effective_from = '2026-01-01';
+      }
+      localStorage.setItem(key, JSON.stringify(state));
+    });
     await page.getByRole('spinbutton').first().fill('75');
     await page.getByPlaceholder('Reason for the internal transfer').fill('Move cash into the bank account');
     await expect(page.getByRole('button', { name: 'Submit transfer', exact: true })).toBeEnabled();
