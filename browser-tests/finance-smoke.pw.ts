@@ -252,14 +252,6 @@ test.describe('SCMS finance browser smoke', () => {
       if (candidates.length < 2) throw new Error('Two additional active profiles in the submitter branch are required for browser approval coverage.');
 
       const financeState = JSON.parse(localStorage.getItem(financeKey) || '{}');
-      const transferPolicy = (financeState.approvalPolicies || []).find((policy: any) =>
-        policy.transaction_type === 'financial_transfer'
-      );
-      if (transferPolicy) {
-        transferPolicy.branch_id = submitter.branch_id;
-        transferPolicy.district_id = null;
-        transferPolicy.is_active = true;
-      }
       financeState.profiles = (database.profiles || []).map((profile: any) => ({
         id: profile.id, auth_user_id: profile.auth_user_id || null,
         status: profile.status, branch_id: profile.branch_id,
@@ -434,49 +426,11 @@ test.describe('SCMS finance browser smoke', () => {
     await page.getByRole('button', { name: 'Internal Transfers', exact: true }).click();
     await expect(page.getByText('Internal financial transfers')).toBeVisible();
     await expect(page.getByText('Record a transfer')).toBeVisible();
-    await page.evaluate(() => {
-      const key = 'scms_mock_finance_v2';
-      const state = JSON.parse(localStorage.getItem(key) || '{}');
-      state.approvalPolicies = (state.approvalPolicies || []).filter((item: any) =>
-        item.transaction_type !== 'financial_transfer'
-      );
-      state.approvalPolicies.push({
-        id: 'pw-transfer-policy', name: 'Browser Test Transfer Approval',
-        transaction_type: 'financial_transfer', branch_id: 'branch-1', district_id: null,
-        version: 1, effective_from: '2026-01-01', is_active: true
-      });
-      state.approvalPolicyBands = (state.approvalPolicyBands || []).filter((item: any) =>
-        item.policy_id !== 'pw-transfer-policy'
-      );
-      state.approvalPolicyBands.push({
-        id: 'pw-transfer-band', policy_id: 'pw-transfer-policy',
-        min_amount_base: 0, max_amount_base: null
-      });
-      state.approvalPolicySteps = (state.approvalPolicySteps || []).filter((item: any) =>
-        item.band_id !== 'pw-transfer-band'
-      );
-      localStorage.setItem(key, JSON.stringify(state));
-    });
     await page.getByRole('spinbutton').first().fill('75');
     await page.getByPlaceholder('Reason for the internal transfer').fill('Move cash into the bank account');
     await expect(page.getByRole('button', { name: 'Submit transfer', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: 'Submit transfer', exact: true }).click();
     await page.waitForTimeout(300);
-    console.log('FINANCE_TRANSFER_SUBMIT_DEBUG:', await page.evaluate(() => ({
-      alerts: Array.from(document.querySelectorAll('[role="alert"]')).map(item => item.textContent),
-      statuses: Array.from(document.querySelectorAll('[role="status"]')).map(item => item.textContent),
-      finance: (() => {
-        const state = JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}');
-        return {
-          branches: JSON.stringify(state.branches || []),
-          policies: JSON.stringify(state.approvalPolicies || []),
-          bands: JSON.stringify(state.approvalPolicyBands || []),
-          steps: JSON.stringify(state.approvalPolicySteps || []),
-          transfers: state.transfers || []
-        };
-      })(),
-      destinationBranch: (document.querySelector('#finance-transfer-receiving-branch') as HTMLSelectElement | null)?.value
-    })));
     await expect(page.getByRole('status').filter({ hasText: 'Transfer created and approved' })).toBeVisible();
 
     const transferDraftState = await page.evaluate(() => JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}'));
