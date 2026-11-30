@@ -426,7 +426,17 @@ test.describe('SCMS finance browser smoke', () => {
     console.log('FINANCE_TRANSFER_SUBMIT_DEBUG:', await page.evaluate(() => ({
       alerts: Array.from(document.querySelectorAll('[role="alert"]')).map(item => item.textContent),
       statuses: Array.from(document.querySelectorAll('[role="status"]')).map(item => item.textContent),
-      transfers: JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}').transfers || []
+      finance: (() => {
+        const state = JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}');
+        return {
+          branches: state.branches || [],
+          policies: state.approvalPolicies || [],
+          bands: state.approvalPolicyBands || [],
+          steps: state.approvalPolicySteps || [],
+          transfers: state.transfers || []
+        };
+      })(),
+      destinationBranch: (document.querySelector('#finance-transfer-receiving-branch') as HTMLSelectElement | null)?.value
     })));
     await expect(page.getByRole('status').filter({ hasText: 'Transfer created and approved' })).toBeVisible();
 
