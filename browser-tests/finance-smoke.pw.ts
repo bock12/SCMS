@@ -387,6 +387,9 @@ test.describe('SCMS finance browser smoke', () => {
     await postJournalButton.click();
     await expect(page.getByRole('status').filter({ hasText: 'Journal posted successfully' })).toBeVisible();
     await expect(page.getByText('SLL 125.00').filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByText('SLL revenue', { exact: true })).toBeVisible();
+    await expect(page.getByText('SLL expenses', { exact: true })).toBeVisible();
+    await expect(page.getByText('SLL net operating position', { exact: true })).toBeVisible();
 
     const trialBalanceTable = page.getByRole('table', { name: 'Posted trial balance' });
     await expect(page.getByText('Cumulative posted trial balance')).toBeVisible();
