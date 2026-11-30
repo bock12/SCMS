@@ -426,6 +426,9 @@ export function createMockFinanceRpc(
       return fail('An active member portal and membership record are required', '42501');
     }
     if (!member.branch_id) return fail('A branch assignment is required before submitting giving');
+    if (!state.branches.some(branch => branch.id === member.branch_id && branch.status === 'active')) {
+      return fail('Giving can only be submitted for an active church branch');
+    }
     const givingType = String(args.p_giving_type || '');
     const amount = Number(args.p_amount);
     const currency = String(args.p_currency_code || '').trim().toUpperCase();
