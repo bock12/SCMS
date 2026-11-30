@@ -451,6 +451,27 @@ test.describe('SCMS finance browser smoke', () => {
     await expect(page.getByText('Transfer-to-journal trace')).toBeVisible();
     await expect(page.getByRole('table', { name: 'Internal transfer' }).getByText('not required', { exact: true })).toBeVisible();
 
+    // Exercise Accounting Setup through the canonical mock RPC boundary:
+    // create a scoped fund, save it, reload, and verify persistence.
+    await page.getByRole('button', { name: 'Setup', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accounting configuration' })).toBeVisible();
+    await page.getByPlaceholder('Fund name').fill('Browser Acceptance General Fund');
+    await page.getByPlaceholder('Fund code').fill('PWGEN');
+    await page.getByRole('button', { name: 'Add fund', exact: true }).click();
+    await expect(page.getByText('PWGEN — Browser Acceptance General Fund')).toBeVisible();
+    await page.getByRole('button', { name: 'Save configuration', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: /saved/i })).toBeVisible();
+    const savedConfiguration = await page.evaluate(() => JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}'));
+    expect(savedConfiguration.funds.some((fund: any) =>
+      fund.code === 'PWGEN' && fund.name === 'Browser Acceptance General Fund'
+    )).toBe(true);
+
+    await page.reload();
+    await page.goto('/#/portal/finance?tab=setup');
+    await expect(page.getByRole('heading', { name: 'Accounting configuration' })).toBeVisible();
+    await expect(page.getByText('PWGEN — Browser Acceptance General Fund')).toBeVisible();
+
+
 
   });
 });
