@@ -8,7 +8,7 @@ import { usePermissionResolution } from './usePermissionResolution';
 import { Profile, FinancialRecord, GivingConfig, MobileMoneyGateway, GivingFund, DepartmentRequisition, EventBudgetApproval } from './types';
 import { getGivingConfig, saveGivingConfig } from './givingConfig';
 import { getDatabaseRequisitions } from './requisitionService';
-import { getEventBudgets } from './eventBudgetFinanceService';
+import { getFinanceScopeEventBudgets } from './eventBudgetFinanceService';
 import { getEventBudgetApprovals } from './eventBudgetService';
 import { getChurchProfile } from './churchProfileService';
 import { FinanceConfigurationWorkspace } from './FinanceConfigurationWorkspace';
@@ -188,16 +188,20 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
   // do not need event-budget data or finance-ledger access.
   const reloadRequisitions = async () => {
     setRequisitionError(null);
-    if (!financeBranchId || (!canViewFinance && !canApproveRequisitions)) {
+    if (!selectedFinanceScope || (!canViewFinance && !canApproveRequisitions)) {
       setRequisitions([]);
       setEventBudgets([]);
       return;
     }
+    const requisitionRequest = financeBranchId && (canViewFinance || canApproveRequisitions)
+      ? getDatabaseRequisitions(financeBranchId)
+      : Promise.resolve({ data: [], error: null });
+    const eventBudgetRequest = canViewFinance
+      ? getFinanceScopeEventBudgets(selectedFinanceScope)
+      : Promise.resolve({ data: { budgets: [] }, error: null });
     const [requisitionResult, eventBudgetResult] = await Promise.all([
-      getDatabaseRequisitions(financeBranchId),
-      canViewFinance
-        ? getEventBudgets(financeBranchId)
-        : Promise.resolve({ data: { budgets: [] }, error: null })
+      requisitionRequest,
+      eventBudgetRequest
     ]);
     if (requisitionResult.error) {
       setRequisitionError(requisitionResult.error.message);
@@ -218,7 +222,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
       window.removeEventListener('requisitions_updated', handleUpdate);
       window.removeEventListener('event_budgets_updated', handleUpdate);
     };
-  }, [financeBranchId, financePermissionsLoading, canViewFinance, canApproveRequisitions]);
+  }, [financeBranchId, selectedFinanceScope?.type, selectedFinanceScope?.id, financePermissionsLoading, canViewFinance, canApproveRequisitions]);
 
   // Ledger Filters
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
@@ -1422,8 +1426,13 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
         </section>
       )}
 
-      {canViewFinance && workspaceTab === 'event_budgets' && (
-        <EventBudgetFinanceWorkspace branchId={financeBranchId} profileId={databaseProfileId || null} />
+      {canViewFinance && workspaceTab === 'event_budgets' && selectedFinanceScope && (
+        <EventBudgetFinanceWorkspace
+          branchId={selectedFinanceScope.type === 'branch' ? selectedFinanceScope.id : null}
+          scope={selectedFinanceScope}
+          scopeOptions={availableFinanceScopes}
+          profileId={databaseProfileId || null}
+        />
       )}
 
       {/* MOBILE & TABLET MORE DRAWER (Overflow tabs + quick actions) */}
