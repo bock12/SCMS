@@ -138,8 +138,10 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
     setSelectedFinanceScope(nextScope);
   };
   useEffect(() => {
-    if (canApproveRequisitions && !canViewFinance) setWorkspaceTabState('requisitions');
-  }, [canApproveRequisitions, canViewFinance]);
+    if (canApproveRequisitions && !canViewFinance && workspaceTab !== 'requisitions') {
+      setWorkspaceTabState('requisitions');
+    }
+  }, [canApproveRequisitions, canViewFinance, workspaceTab]);
 
   const [records, setRecords] = useState<FinancialRecord[]>([]);
   const [loading, setLoading] = useState(true);
