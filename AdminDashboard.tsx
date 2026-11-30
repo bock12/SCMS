@@ -15,6 +15,7 @@ import { ResourcesAdminTab } from './ResourcesAdminTab';
 import { EventSurveysAdminTab } from './EventSurveysAdminTab';
 import { BranchesAndDistrictsTab } from './BranchesAndDistrictsTab';
 import { AuditLogsAdminTab } from './AuditLogsAdminTab';
+import { ChurchWelfareWorkspace } from './ChurchWelfareWorkspace';
 import { getCustomRoles, getRoleAssignments } from './roleService';
 import { hasEffectivePermission, hasAnyEffectivePermission, ADMIN_DASHBOARD_PERMISSION_KEYS, PERMISSION_LABELS, type PermissionResolution } from './permissionResolutionService';
 import { usePermissionResolution } from './usePermissionResolution';
@@ -162,8 +163,15 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
     setShowMobileMoreMenu(false);
   };
 
-  const allTabs = [
-    { id: 'overview', label: 'Church Overview', icon: Activity, shortLabel: 'Overview', permission: null as string | null },
+  const allTabs: Array<{
+    id: string;
+    label: string;
+    icon: any;
+    shortLabel: string;
+    permission?: string | null;
+    permissions?: string[];
+  }> = [
+    { id: 'overview', label: 'Church Overview', icon: Activity, shortLabel: 'Overview', permission: null },
     { id: 'events', label: 'Events & Calendar', icon: CalendarIcon, shortLabel: 'Events', permission: 'manage_events' },
     { id: 'resources', label: 'Church Resources', icon: FileText, shortLabel: 'Resources', permission: 'manage_resources' },
     { id: 'surveys', label: 'Post-Event Surveys', icon: ClipboardList, shortLabel: 'Surveys', permission: 'manage_surveys' },
@@ -171,6 +179,13 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
     { id: 'transfers', label: 'Member Transfers', icon: ArrowRightLeft, shortLabel: 'Transfers', permission: 'manage_member_transfers' },
     { id: 'roles', label: 'Roles & Governance', icon: ShieldCheck, shortLabel: 'Roles', permission: 'manage_roles' },
     { id: 'ministries', label: 'Ministries & Teams', icon: Building2, shortLabel: 'Ministries', permission: 'manage_ministries' },
+    {
+      id: 'welfare',
+      label: 'Church Welfare & Quotas',
+      icon: Heart,
+      shortLabel: 'Welfare',
+      permissions: ['manage_welfare', 'manage_finances', 'view_finances']
+    },
     { id: 'financials', label: 'Tithes & Giving', icon: DollarSign, shortLabel: 'Giving', permission: 'manage_finances' },
     { id: 'streaming', label: 'Live Broadcasts', icon: Video, shortLabel: 'Streams', permission: 'manage_streams' },
     { id: 'multitenant', label: 'Branches & Districts', icon: Layers, shortLabel: 'Branches', permission: 'manage_branches' },
@@ -178,7 +193,9 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
     { id: 'settings', label: 'Church Settings', icon: Settings, shortLabel: 'Settings', permission: 'manage_branches' }
   ];
 
-  const tabs = allTabs.filter(t => !t.permission || can(t.permission));
+  const tabs = allTabs.filter(t =>
+    t.permissions ? t.permissions.some(p => can(p)) : !t.permission || can(t.permission)
+  );
 
   // Primary bottom mobile tabs (Expanded by 2 to include Roles & Ministries)
   const primaryMobileTabs = ['overview', 'events', 'users', 'financials', 'roles', 'ministries'];
@@ -264,6 +281,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
             can('manage_ministries') 
               ? <MinistriesAdminTab profile={profile} /> 
               : <PermissionRestrictedCard requiredPermission="manage_ministries" profile={profile} resolution={resolution} />
+          )}
+          {currentTab === 'welfare' && (
+            can('manage_welfare') || can('manage_finances') || can('view_finances')
+              ? <ChurchWelfareWorkspace profile={profile} />
+              : <PermissionRestrictedCard requiredPermission="manage_welfare" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'financials' && (
             can('manage_finances') 

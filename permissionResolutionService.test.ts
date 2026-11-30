@@ -4,6 +4,8 @@ import {
   hasAnyEffectivePermission,
   resolveEffectivePermissions,
   resolveScopedApproverDirectory,
+  ADMIN_CONSOLE_PERMISSION_KEYS,
+  FINANCE_CONSOLE_PERMISSION_KEYS,
   LEADER_CONSOLE_PERMISSION_KEYS,
   type PermissionResolutionInput
 } from './permissionResolutionService';
@@ -261,5 +263,28 @@ describe('database-backed permission resolution', () => {
     expect(result.approve_finances).toEqual([{ id: 'profile-a', name: 'Sarah Johnson' }]);
     expect(result.approve_requisitions).toEqual([{ id: 'profile-b', name: 'David Cole' }]);
   });
+
+  test('finance_officer with manage_welfare unlocks Finance Console without unlocking Pastoral & Admin Console', () => {
+    const financeOfficerResolution = {
+      permissions: [
+        'view_finances',
+        'manage_finances',
+        'approve_finances',
+        'approve_requisitions',
+        'manage_welfare'
+      ],
+      assignmentIds: ['assignment-finance-officer']
+    };
+
+    expect(hasAnyEffectivePermission(financeOfficerResolution, FINANCE_CONSOLE_PERMISSION_KEYS)).toBe(true);
+    expect(hasAnyEffectivePermission(financeOfficerResolution, ADMIN_CONSOLE_PERMISSION_KEYS)).toBe(false);
+
+    const pastoralAdminResolution = {
+      permissions: ['manage_members', 'manage_events', 'manage_ministries', 'manage_welfare'],
+      assignmentIds: ['assignment-pastor']
+    };
+    expect(hasAnyEffectivePermission(pastoralAdminResolution, ADMIN_CONSOLE_PERMISSION_KEYS)).toBe(true);
+  });
 });
+
 

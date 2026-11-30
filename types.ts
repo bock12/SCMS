@@ -554,9 +554,83 @@ export interface DepartmentFinancialStanding {
   pending_receipts_count: number;
 }
 
-export type ContributionCategory = 'welfare' | 'monthly_dues' | 'special_support';
+export type ContributionCategory = 'welfare' | 'monthly_dues' | 'special_support' | 'pledge';
 
 export type WelfareReason = 'marriage' | 'burial_bereavement' | 'sickness_medical' | 'naming_ceremony' | 'emergency_hardship' | 'general_welfare';
+
+export type WelfareScopeType = 'church' | 'district' | 'branch';
+
+export type GeneralWelfareCampaignKind = 'welfare_drive' | 'pledge_drive' | 'general_contribution';
+
+export type GeneralWelfareTaskTargetScope = 'origin_scope_members' | 'all_assigned_branches' | 'pledge_optional';
+
+export interface WelfareBranchQuota {
+  id: string;
+  campaign_id: string;
+  branch_id: string;
+  branch_name: string;
+  district_id?: string | null;
+  quota_amount: number;
+  notes?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface GeneralWelfareCampaign {
+  id: string;
+  scope_type: WelfareScopeType;
+  branch_id: string | null;
+  district_id: string | null;
+  scope_name: string;
+  campaign_kind: GeneralWelfareCampaignKind;
+  reason?: WelfareReason | null;
+  beneficiary_member_id?: string | null;
+  beneficiary_member_name?: string | null;
+  title: string;
+  description?: string | null;
+  expected_amount_per_member: number;
+  target_total_amount: number;
+  currency_code: string;
+  deadline?: string | null;
+  status: 'draft' | 'active' | 'completed' | 'cancelled' | 'archived' | 'closed';
+  task_target_scope: GeneralWelfareTaskTargetScope;
+  branch_quotas: WelfareBranchQuota[];
+  created_by_profile_id?: string | null;
+  created_by_name?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface GeneralWelfarePassbookEntry {
+  id: string;
+  scope_type: WelfareScopeType;
+  branch_id: string | null;
+  district_id: string | null;
+  scope_name?: string;
+  campaign_id?: string | null;
+  quota_branch_id?: string | null;
+  quota_branch_name?: string | null;
+  member_id?: string | null;
+  member_name: string;
+  member_branch_id?: string | null;
+  welfare_card_number?: string | null;
+  entry_source: 'member_contribution' | 'branch_quota_remittance';
+  category: ContributionCategory;
+  welfare_reason?: WelfareReason | null;
+  special_support_purpose?: string | null;
+  period_month_year?: string | null;
+  pledged_amount?: number | null;
+  amount: number;
+  currency: string;
+  date: string;
+  payment_method: 'cash' | 'mobile_money' | 'bank_transfer' | 'card';
+  transaction_ref?: string | null;
+  financial_document_id?: string | null;
+  recorded_by: string;
+  recorded_by_profile_id?: string | null;
+  notes?: string | null;
+  created_at?: string;
+}
 
 export interface WelfareCampaignDrive {
   id: string;
@@ -585,6 +659,7 @@ export interface MemberContribution {
   welfare_reason?: WelfareReason;
   special_support_purpose?: string;
   period_month_year?: string;
+  pledged_amount?: number;
   amount: number;
   currency: string;
   date: string;
@@ -599,11 +674,14 @@ export interface MemberWelfareCard {
   member_id: string;
   member_name: string;
   department_name: string;
+  scope_type?: 'ministry' | WelfareScopeType;
+  scope_id?: string | null;
   issued_date: string;
   status: 'Good Standing' | 'Dues Pending' | 'Restricted Standing' | 'Exempted';
   total_welfare_paid: number;
   total_dues_paid: number;
   total_support_paid: number;
+  total_pledge_paid?: number;
   last_contribution_date?: string;
   currency?: string;
   current_cycle?: string;

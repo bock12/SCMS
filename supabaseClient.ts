@@ -70,16 +70,16 @@ const initialPermissions = [
 ];
 
 const initialRolePermissions = [
-  ['super_admin', ['view_members','manage_members','manage_member_transfers','manage_roles','manage_branches','manage_ministries','manage_events','manage_attendance','view_audit_logs']],
-  ['admin', ['view_members','manage_members','manage_member_transfers','manage_roles','manage_branches','manage_ministries','manage_events','manage_attendance','view_audit_logs']],
-  ['district_admin', ['view_members','manage_members','manage_member_transfers','manage_roles','manage_branches','manage_ministries','manage_events','manage_attendance']],
-  ['pastor', ['view_members','manage_ministries','manage_events','manage_attendance']],
+  ['super_admin', ['view_members','manage_members','manage_member_transfers','manage_roles','manage_branches','manage_ministries','manage_events','manage_attendance','manage_welfare','view_audit_logs']],
+  ['admin', ['view_members','manage_members','manage_member_transfers','manage_roles','manage_branches','manage_ministries','manage_events','manage_attendance','manage_welfare','view_audit_logs']],
+  ['district_admin', ['view_members','manage_members','manage_member_transfers','manage_roles','manage_branches','manage_ministries','manage_events','manage_attendance','manage_welfare']],
+  ['pastor', ['view_members','manage_ministries','manage_events','manage_attendance','manage_welfare']],
   ['leader', ['submit_requisitions']],
   ['pastor', ['submit_requisitions']],
   ['super_admin', ['approve_requisitions']],
   ['admin', ['approve_requisitions']],
   ['pastor', ['approve_requisitions']],
-  ['finance_officer', ['approve_requisitions']],
+  ['finance_officer', ['approve_requisitions','manage_welfare']],
   ['super_admin', ['submit_event_budgets']],
   ['admin', ['submit_event_budgets']],
   ['district_admin', ['submit_event_budgets']],
@@ -1144,6 +1144,9 @@ function loadLocalDatabase() {
       if (!Array.isArray(parsed.event_survey_questions)) parsed.event_survey_questions = [];
       if (!Array.isArray(parsed.event_survey_responses)) parsed.event_survey_responses = [];
       if (!Array.isArray(parsed.event_survey_answers)) parsed.event_survey_answers = [];
+      if (!Array.isArray(parsed.welfare_campaigns)) parsed.welfare_campaigns = [];
+      if (!Array.isArray(parsed.welfare_campaign_branch_quotas)) parsed.welfare_campaign_branch_quotas = [];
+      if (!Array.isArray(parsed.welfare_passbook_entries)) parsed.welfare_passbook_entries = [];
       if (!Array.isArray(parsed.roles)) parsed.roles = [];
       const existingRoleNames = new Set(parsed.roles.map((role: any) => role.name));
       parsed.roles = [
@@ -1244,6 +1247,9 @@ function loadLocalDatabase() {
     event_survey_questions: [],
     event_survey_responses: [],
     event_survey_answers: [],
+    welfare_campaigns: [],
+    welfare_campaign_branch_quotas: [],
+    welfare_passbook_entries: [],
     financial_records: initialFinancials,
     prayer_requests: initialPrayers,
     events: initialEvents.map(event => ({
@@ -2733,6 +2739,264 @@ export const supabase = {
       if (!document || document.status !== 'posted' || !['payment', 'adjustment'].includes(document.document_type) || (welfareCase.branch_id && document.branch_id !== welfareCase.branch_id)) return { data: null, error: { code: '23514', message: 'A posted payment or adjustment document in the case branch is required.' } };
       const created = { id: createMockUuid(), case_id: p_case_id, assistance_type: p_assistance_type, financial_document_id: p_financial_document_id, description: p_description || null, approved_by_profile_id: actor.id, provided_at: new Date().toISOString(), created_at: new Date().toISOString() };
       localDb.welfare_assistance = [...(localDb.welfare_assistance || []), created];
+      saveLocalDatabase(localDb);
+      return { data: created, error: null };
+    }
+
+    if (functionName === 'get_my_welfare_scopes') {
+      const writeAssignments = [
+        ...getActorAssignmentsForPermission('manage_welfare'),
+        ...getActorAssignmentsForPermission('manage_finances')
+      ];
+      const readAssignments = [
+        ...writeAssignments,
+        ...getActorAssignmentsForPermission('view_finances')
+      ];
+      const hasChurch = readAssignments.some((item: any) => item.scope_type === 'church');
+      const scopes: Array<{ scope_type: string; scope_id: string | null; scope_name: string; district_id: string | null; branch_id: string | null }> = [];
+      if (hasChurch) {
+        scopes.push({ scope_type: 'church', scope_id: null, scope_name: 'General Church (Church-wide)', district_id: null, branch_id: null });
+      }
+      for (const dist of (localDb.districts || []).filter((d: any) => !d.status || d.status === 'active')) {
+        if (hasChurch || readAssignments.some((item: any) => item.scope_type === 'district' && item.district_id === dist.id)) {
+          scopes.push({ scope_type: 'district', scope_id: dist.id, scope_name: dist.name, district_id: dist.id, branch_id: null });
+        }
+      }
+      for (const branch of (localDb.church_branches || []).filter((b: any) => !b.status || b.status === 'active')) {
+        if (
+          hasChurch ||
+          readAssignments.some((item: any) =>
+            (item.scope_type === 'branch' && item.branch_id === branch.id) ||
+            (item.scope_type === 'district' && Boolean(branch.district_id) && item.district_id === branch.district_id)
+          )
+        ) {
+          scopes.push({ scope_type: 'branch', scope_id: branch.id, scope_name: branch.name, district_id: branch.district_id || null, branch_id: branch.id });
+        }
+      }
+      return { data: scopes, error: null };
+    }
+
+    if (functionName === 'manage_general_welfare_campaign') {
+      const {
+        p_action, p_campaign_id, p_scope_type, p_scope_id, p_campaign_kind,
+        p_welfare_reason, p_campaign_name, p_beneficiary_member_id, p_beneficiary,
+        p_purpose, p_target_amount, p_expected_contribution, p_currency_code,
+        p_deadline, p_status, p_task_target_scope, p_branch_quotas
+      } = args;
+      const writeAssignments = [
+        ...getActorAssignmentsForPermission('manage_welfare'),
+        ...getActorAssignmentsForPermission('manage_finances')
+      ];
+      const canManageWelfareScope = (scopeType: string, scopeId: string | null | undefined) => {
+        if (scopeType === 'church') return writeAssignments.some((item: any) => item.scope_type === 'church');
+        if (scopeType === 'district') {
+          return writeAssignments.some((item: any) =>
+            item.scope_type === 'church' || (item.scope_type === 'district' && item.district_id === scopeId)
+          );
+        }
+        if (scopeType === 'branch') {
+          const branch = (localDb.church_branches || []).find((b: any) => b.id === scopeId);
+          return writeAssignments.some((item: any) =>
+            item.scope_type === 'church' ||
+            (item.scope_type === 'branch' && item.branch_id === scopeId) ||
+            (item.scope_type === 'district' && Boolean(branch?.district_id) && item.district_id === branch.district_id)
+          );
+        }
+        return false;
+      };
+
+      if (p_action === 'create') {
+        if (!['church', 'district', 'branch'].includes(p_scope_type)) {
+          return { data: null, error: { code: '22023', message: 'Invalid welfare organizational scope.' } };
+        }
+        if (!canManageWelfareScope(p_scope_type, p_scope_id)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to manage welfare campaigns in this scope.' } };
+        }
+        if (!String(p_campaign_name || '').trim() || Number(p_target_amount || 0) < 0 || Number(p_expected_contribution || 0) < 0) {
+          return { data: null, error: { code: '22023', message: 'Campaign title and non-negative target amounts are required.' } };
+        }
+        const branch = p_scope_type === 'branch' ? (localDb.church_branches || []).find((b: any) => b.id === p_scope_id && (!b.status || b.status === 'active')) : null;
+        if (p_scope_type === 'branch' && !branch) {
+          return { data: null, error: { code: '23503', message: 'The selected branch is unavailable.' } };
+        }
+        const district = p_scope_type === 'district' ? (localDb.districts || []).find((d: any) => d.id === p_scope_id && (!d.status || d.status === 'active')) : null;
+        if (p_scope_type === 'district' && !district) {
+          return { data: null, error: { code: '23503', message: 'The selected district is unavailable.' } };
+        }
+        const createdId = createMockUuid();
+        const createdCampaign = {
+          id: createdId,
+          scope_type: p_scope_type,
+          branch_id: p_scope_type === 'branch' ? branch.id : null,
+          district_id: p_scope_type === 'branch' ? (branch.district_id || null) : p_scope_type === 'district' ? district.id : null,
+          campaign_kind: p_campaign_kind || 'welfare_drive',
+          welfare_reason: p_welfare_reason || null,
+          campaign_name: String(p_campaign_name).trim(),
+          beneficiary_member_id: p_beneficiary_member_id || null,
+          beneficiary: p_beneficiary ? String(p_beneficiary).trim() : null,
+          purpose: p_purpose ? String(p_purpose).trim() : null,
+          target_amount: Number(p_target_amount || 0),
+          expected_contribution: Number(p_expected_contribution || 0),
+          currency_code: p_currency_code || 'SLE',
+          deadline: p_deadline || null,
+          status: p_status || 'active',
+          task_target_scope: p_task_target_scope || 'origin_scope_members',
+          created_by_profile_id: actor.id,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        };
+        localDb.welfare_campaigns = [createdCampaign, ...(localDb.welfare_campaigns || [])];
+
+        const quotasInput = Array.isArray(p_branch_quotas) ? p_branch_quotas : [];
+        const createdQuotas: any[] = [];
+        for (const q of quotasInput) {
+          const qBranch = (localDb.church_branches || []).find((b: any) => b.id === q.branch_id && (!b.status || b.status === 'active'));
+          if (!qBranch) {
+            return { data: null, error: { code: '23503', message: 'Assigned quota branch is unavailable.' } };
+          }
+          if (createdCampaign.scope_type === 'district' && qBranch.district_id !== createdCampaign.district_id) {
+            return { data: null, error: { code: '23514', message: 'District welfare quotas can only target branches inside the campaign district.' } };
+          }
+          createdQuotas.push({
+            id: createMockUuid(),
+            campaign_id: createdId,
+            branch_id: qBranch.id,
+            branch_name: qBranch.name,
+            district_id: qBranch.district_id || null,
+            quota_amount: Number(q.quota_amount || 0),
+            notes: q.notes || null,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          });
+        }
+        localDb.welfare_campaign_branch_quotas = [...createdQuotas, ...(localDb.welfare_campaign_branch_quotas || [])];
+        saveLocalDatabase(localDb);
+        return { data: { ...createdCampaign, branch_quotas: createdQuotas }, error: null };
+      }
+
+      const existing = (localDb.welfare_campaigns || []).find((item: any) => item.id === p_campaign_id);
+      if (!existing) return { data: null, error: { code: 'P0002', message: 'The welfare campaign could not be found.' } };
+      const existingScopeType = existing.scope_type || (existing.branch_id ? 'branch' : existing.district_id ? 'district' : 'church');
+      const existingScopeId = existingScopeType === 'branch' ? existing.branch_id : existingScopeType === 'district' ? existing.district_id : null;
+      if (!canManageWelfareScope(existingScopeType, existingScopeId)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to update this welfare campaign.' } };
+      }
+      const updated = {
+        ...existing,
+        campaign_name: p_campaign_name ? String(p_campaign_name).trim() : existing.campaign_name,
+        campaign_kind: p_campaign_kind || existing.campaign_kind,
+        welfare_reason: p_welfare_reason !== undefined ? p_welfare_reason : existing.welfare_reason,
+        beneficiary_member_id: p_beneficiary_member_id !== undefined ? p_beneficiary_member_id : existing.beneficiary_member_id,
+        beneficiary: p_beneficiary !== undefined ? p_beneficiary : existing.beneficiary,
+        purpose: p_purpose !== undefined ? p_purpose : existing.purpose,
+        target_amount: p_target_amount !== undefined && p_target_amount !== null ? Number(p_target_amount) : existing.target_amount,
+        expected_contribution: p_expected_contribution !== undefined && p_expected_contribution !== null ? Number(p_expected_contribution) : existing.expected_contribution,
+        deadline: p_deadline !== undefined ? p_deadline : existing.deadline,
+        status: p_status || existing.status,
+        task_target_scope: p_task_target_scope || existing.task_target_scope,
+        updated_at: new Date().toISOString()
+      };
+      localDb.welfare_campaigns = (localDb.welfare_campaigns || []).map((item: any) => item.id === existing.id ? updated : item);
+      let nextQuotas = (localDb.welfare_campaign_branch_quotas || []).filter((q: any) => q.campaign_id === existing.id);
+      if (Array.isArray(p_branch_quotas)) {
+        const replaced: any[] = [];
+        for (const q of p_branch_quotas) {
+          const qBranch = (localDb.church_branches || []).find((b: any) => b.id === q.branch_id && (!b.status || b.status === 'active'));
+          if (!qBranch) return { data: null, error: { code: '23503', message: 'Assigned quota branch is unavailable.' } };
+          replaced.push({
+            id: createMockUuid(),
+            campaign_id: existing.id,
+            branch_id: qBranch.id,
+            branch_name: qBranch.name,
+            district_id: qBranch.district_id || null,
+            quota_amount: Number(q.quota_amount || 0),
+            notes: q.notes || null,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          });
+        }
+        localDb.welfare_campaign_branch_quotas = [
+          ...replaced,
+          ...(localDb.welfare_campaign_branch_quotas || []).filter((q: any) => q.campaign_id !== existing.id)
+        ];
+        nextQuotas = replaced;
+      }
+      saveLocalDatabase(localDb);
+      return { data: { ...updated, branch_quotas: nextQuotas }, error: null };
+    }
+
+    if (functionName === 'record_welfare_passbook_entry') {
+      const {
+        p_scope_type, p_scope_id, p_campaign_id, p_quota_branch_id, p_member_id,
+        p_member_name, p_entry_source, p_category, p_welfare_reason, p_special_support_purpose,
+        p_period_month_year, p_pledged_amount, p_amount, p_currency_code,
+        p_payment_method, p_transaction_ref, p_financial_document_id,
+        p_notes, p_entry_date, p_welfare_card_number
+      } = args;
+      const writeAssignments = [
+        ...getActorAssignmentsForPermission('manage_welfare'),
+        ...getActorAssignmentsForPermission('manage_finances')
+      ];
+      const canManageWelfareScope = (scopeType: string, scopeId: string | null | undefined) => {
+        if (scopeType === 'church') return writeAssignments.some((item: any) => item.scope_type === 'church');
+        if (scopeType === 'district') {
+          return writeAssignments.some((item: any) =>
+            item.scope_type === 'church' || (item.scope_type === 'district' && item.district_id === scopeId)
+          );
+        }
+        if (scopeType === 'branch') {
+          const branch = (localDb.church_branches || []).find((b: any) => b.id === scopeId);
+          return writeAssignments.some((item: any) =>
+            item.scope_type === 'church' ||
+            (item.scope_type === 'branch' && item.branch_id === scopeId) ||
+            (item.scope_type === 'district' && Boolean(branch?.district_id) && item.district_id === branch.district_id)
+          );
+        }
+        return false;
+      };
+      let allowed = canManageWelfareScope(p_scope_type, p_scope_id);
+      if (!allowed && p_campaign_id && p_quota_branch_id) {
+        const hasQuota = (localDb.welfare_campaign_branch_quotas || []).some(
+          (q: any) => q.campaign_id === p_campaign_id && q.branch_id === p_quota_branch_id
+        );
+        if (hasQuota && canManageWelfareScope('branch', p_quota_branch_id)) {
+          allowed = true;
+        }
+      }
+      if (!allowed) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to record welfare passbook entries in this scope.' } };
+      }
+      const member = p_member_id ? (localDb.profiles || []).find((p: any) => p.id === p_member_id) : null;
+      const branch = p_scope_type === 'branch' ? (localDb.church_branches || []).find((b: any) => b.id === p_scope_id) : null;
+      const created = {
+        id: createMockUuid(),
+        scope_type: p_scope_type,
+        branch_id: p_scope_type === 'branch' ? p_scope_id : null,
+        district_id: p_scope_type === 'district' ? p_scope_id : branch?.district_id || null,
+        campaign_id: p_campaign_id || null,
+        quota_branch_id: p_quota_branch_id || null,
+        member_id: p_member_id || null,
+        member_name: String(p_member_name || (member ? `${member.first_name} ${member.last_name}` : '')).trim(),
+        member_branch_id: member?.branch_id || p_quota_branch_id || null,
+        welfare_card_number: p_welfare_card_number || null,
+        entry_source: p_entry_source || 'member_contribution',
+        category: p_category || 'welfare',
+        welfare_reason: p_welfare_reason || null,
+        special_support_purpose: p_special_support_purpose || null,
+        period_month_year: p_period_month_year || null,
+        pledged_amount: p_pledged_amount ?? null,
+        amount: Number(p_amount || 0),
+        currency_code: p_currency_code || 'SLE',
+        payment_method: p_payment_method || 'cash',
+        transaction_ref: p_transaction_ref || null,
+        financial_document_id: p_financial_document_id || null,
+        recorded_by_profile_id: actor.id,
+        recorded_by_name: `${actor.first_name || ''} ${actor.last_name || ''}`.trim() || 'Welfare Officer',
+        notes: p_notes || null,
+        entry_date: p_entry_date || new Date().toISOString(),
+        created_at: new Date().toISOString()
+      };
+      localDb.welfare_passbook_entries = [created, ...(localDb.welfare_passbook_entries || [])];
       saveLocalDatabase(localDb);
       return { data: created, error: null };
     }

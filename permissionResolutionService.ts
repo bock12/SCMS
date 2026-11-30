@@ -83,7 +83,8 @@ export const FINANCE_CONSOLE_PERMISSION_KEYS = [
   'view_finances',
   'manage_finances',
   'approve_finances',
-  'approve_requisitions'
+  'approve_requisitions',
+  'manage_welfare'
 ] as const;
 
 export const MEMBER_ADMIN_PERMISSION_KEYS = [

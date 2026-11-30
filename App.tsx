@@ -141,6 +141,7 @@ const getPortalPageMeta = (pathname: string, search: string): { section: string;
       users: 'Congregation Roster',
       roles: 'Roles & Governance',
       ministries: 'Departments & Teams',
+      welfare: 'Church Welfare & Quotas',
       financials: 'Tithes & Giving Ledger',
       streaming: 'Broadcast Studio',
       multitenant: 'Branches & Districts',
@@ -156,8 +157,12 @@ const getPortalPageMeta = (pathname: string, search: string): { section: string;
     const tab = new URLSearchParams(search).get('tab') || 'ledger';
     const financeTabTitles: Record<string, string> = {
       ledger: 'Financial Ledger',
+      documents: 'Documents & Approvals',
+      transfers: 'Internal Transfers',
       requisitions: 'Ministry Proposals',
       event_budgets: 'Event Budgets',
+      welfare: 'Church Welfare & Quotas',
+      setup: 'Accounting Setup',
       gateways: 'Payment Channels'
     };
     return {
@@ -527,7 +532,12 @@ const Sidebar: React.FC<SidebarProps> = ({
       ? [{ to: '/portal/finance?tab=requisitions', icon: ShoppingCart, label: 'Ministry Proposals', isDefault: !canViewFinanceConsole }]
       : []),
     ...(canViewFinanceConsole ? [
-      { to: '/portal/finance?tab=event_budgets', icon: Calendar, label: 'Event Budgets', isDefault: false },
+      { to: '/portal/finance?tab=event_budgets', icon: Calendar, label: 'Event Budgets', isDefault: false }
+    ] : []),
+    ...(canViewFinanceConsole || can('manage_welfare')
+      ? [{ to: '/portal/finance?tab=welfare', icon: Heart, label: 'Church Welfare & Quotas', isDefault: !canViewFinanceConsole && !can('approve_requisitions') }]
+      : []),
+    ...(canViewFinanceConsole ? [
       { to: '/portal/finance?tab=setup', icon: Settings, label: 'Accounting Setup', isDefault: false },
       { to: '/portal/finance?tab=gateways', icon: CreditCard, label: 'Payment Channels', isDefault: false },
       ...(can('manage_finances') || can('view_finances')
@@ -536,7 +546,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     ] : [])
   ];
 
-  const allAdminLinks: Array<{ to: string; icon: any; label: string; isDefault: boolean; permission?: string }> = [
+  const allAdminLinks: Array<{ to: string; icon: any; label: string; isDefault: boolean; permission?: string; permissions?: string[] }> = [
     { to: '/portal/admin?tab=overview', icon: LayoutDashboard, label: 'Admin Overview', isDefault: true },
     { to: '/portal/admin?tab=events', icon: Calendar, label: 'Events & Calendar', isDefault: false, permission: 'manage_events' },
     { to: '/portal/admin?tab=resources', icon: FileText, label: 'Church Resources', isDefault: false, permission: 'manage_resources' },
@@ -544,12 +554,15 @@ const Sidebar: React.FC<SidebarProps> = ({
     { to: '/portal/admin?tab=users', icon: Users, label: 'Congregation Roster', isDefault: false, permission: 'manage_members' },
     { to: '/portal/admin?tab=roles', icon: ShieldCheck, label: 'Roles & Governance', isDefault: false, permission: 'manage_roles' },
     { to: '/portal/admin?tab=ministries', icon: Building2, label: 'Departments & Teams', isDefault: false, permission: 'manage_ministries' },
+    { to: '/portal/admin?tab=welfare', icon: Heart, label: 'Church Welfare & Quotas', isDefault: false, permissions: ['manage_welfare', 'manage_finances', 'view_finances'] },
     { to: '/portal/admin?tab=streaming', icon: Video, label: 'Broadcast Studio', isDefault: false, permission: 'manage_streams' },
     { to: '/portal/admin?tab=multitenant', icon: Layers, label: 'Branches & Districts', isDefault: false, permission: 'manage_branches' },
     { to: '/portal/admin?tab=audit', icon: ClipboardList, label: 'Audit Logs', isDefault: false, permission: 'view_audit_logs' },
     { to: '/portal/admin?tab=settings', icon: Settings, label: 'Church Settings', isDefault: false, permission: 'manage_branches' }
   ];
-  const adminLinks = allAdminLinks.filter(link => !link.permission || can(link.permission));
+  const adminLinks = allAdminLinks.filter(link =>
+    link.permissions ? link.permissions.some(p => can(p)) : !link.permission || can(link.permission)
+  );
 
   const consoleConfig: Record<
     ConsoleKey,

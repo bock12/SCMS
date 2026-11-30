@@ -33,6 +33,8 @@ const formatCategoryLabel = (category: ContributionCategory): string => {
       return 'Monthly Dues';
     case 'special_support':
       return 'Special Support';
+    case 'pledge':
+      return 'Pledge Commitment';
   }
 };
 
@@ -58,8 +60,12 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
   const [activeView, setActiveView] = useState<'overview' | 'statement'>('overview');
   const { card, entries, reciprocity, duesMatrix } = detail;
   const currency = card.currency || 'SLE';
+  const showPledgeBucket = card.total_pledge_paid !== undefined;
   const totalContributed =
-    card.total_welfare_paid + card.total_dues_paid + card.total_support_paid;
+    card.total_welfare_paid +
+    card.total_dues_paid +
+    card.total_support_paid +
+    (card.total_pledge_paid || 0);
   const paidMonthsCount = duesMatrix.filter(cell => cell.status === 'paid').length;
 
   const handleDownloadCsv = () => {
@@ -103,8 +109,11 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
           onClick={e => e.stopPropagation()}
           className="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
         >
+          <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0" aria-hidden="true">
+            <div className="w-10 h-1 bg-slate-300 rounded-full" />
+          </div>
           {/* Header */}
-          <div className="px-5 py-4 sm:px-6 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <CreditCard size={20} className="text-indigo-600 shrink-0" />
               <div className="min-w-0">
@@ -123,14 +132,14 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
               type="button"
               onClick={onClose}
               aria-label="Close welfare passbook"
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
             >
               <X size={18} />
             </button>
           </div>
 
           {/* Sub-view Switcher */}
-          <div className="px-5 pt-3 sm:px-6 flex items-center justify-between gap-3 shrink-0">
+          <div className="px-4 pt-3 sm:px-6 flex items-center justify-between gap-3 shrink-0">
             <div
               role="tablist"
               aria-label="Passbook sections"
@@ -141,26 +150,26 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
                 role="tab"
                 aria-selected={activeView === 'overview'}
                 onClick={() => setActiveView('overview')}
-                className={`flex-1 sm:flex-initial min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                className={`flex-1 sm:flex-initial min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                   activeView === 'overview'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Passbook & Dues Tracker
+                Passbook &amp; Dues
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeView === 'statement'}
                 onClick={() => setActiveView('statement')}
-                className={`flex-1 sm:flex-initial min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                className={`flex-1 sm:flex-initial min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                   activeView === 'statement'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Stamped Statement ({entries.length})
+                Statement ({entries.length})
               </button>
             </div>
           </div>
@@ -203,8 +212,8 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
                     </div>
                   </div>
 
-                  {/* Three Contribution Totals */}
-                  <div className="grid grid-cols-3 gap-3 pt-3 border-t border-white/10">
+                  {/* Contribution Totals */}
+                  <div className={`grid ${showPledgeBucket ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-3 pt-3 border-t border-white/10`}>
                     <div>
                       <span className="text-[11px] text-slate-400 block">Welfare Fund</span>
                       <strong className="font-mono text-sm font-black text-white tabular-nums">
@@ -223,6 +232,14 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
                         {currency} {card.total_support_paid.toLocaleString()}
                       </strong>
                     </div>
+                    {showPledgeBucket && (
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">Pledges</span>
+                        <strong className="font-mono text-sm font-black text-white tabular-nums">
+                          {currency} {(card.total_pledge_paid || 0).toLocaleString()}
+                        </strong>
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
@@ -364,87 +381,141 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
                     No contributions have been recorded on this passbook yet.
                   </div>
                 ) : (
-                  <div className="border border-slate-200 rounded-2xl overflow-hidden">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
-                          <tr>
-                            <th className="py-2.5 px-3">Date</th>
-                            <th className="py-2.5 px-3">Category & Details</th>
-                            <th className="py-2.5 px-3">Method / Ref</th>
-                            <th className="py-2.5 px-3">Recorded By</th>
-                            <th className="py-2.5 px-3 text-right">Amount</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {entries.map(entry => {
-                            const detailText =
-                              entry.category === 'monthly_dues'
-                                ? `Cycle ${entry.period_month_year || entry.date.slice(0, 7)}`
-                                : entry.category === 'special_support'
-                                ? entry.special_support_purpose || 'Special Project Pledge'
-                                : getWelfareReasonLabel(entry.welfare_reason);
+                  <>
+                    {/* Mobile Statement List */}
+                    <div className="sm:hidden border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden">
+                      {entries.map(entry => {
+                        const detailText =
+                          entry.category === 'monthly_dues'
+                            ? `Cycle ${entry.period_month_year || entry.date.slice(0, 7)}`
+                            : entry.category === 'pledge'
+                            ? `${entry.special_support_purpose || 'Church Pledge'}${
+                                entry.pledged_amount
+                                  ? ` · Target ${entry.currency || currency} ${Number(entry.pledged_amount).toLocaleString()}`
+                                  : ''
+                              }`
+                            : entry.category === 'special_support'
+                            ? entry.special_support_purpose || 'Special Project Pledge'
+                            : getWelfareReasonLabel(entry.welfare_reason);
 
-                            return (
-                              <tr key={entry.id} className="hover:bg-slate-50/70">
-                                <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap tabular-nums">
-                                  {entry.date.slice(0, 10)}
-                                </td>
-                                <td className="py-2.5 px-3 min-w-[160px]">
-                                  <div className="font-bold text-slate-900">
-                                    {formatCategoryLabel(entry.category)}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500">{detailText}</div>
-                                </td>
-                                <td className="py-2.5 px-3 whitespace-nowrap">
-                                  <div className="text-slate-700 font-medium">
-                                    {formatPaymentMethod(entry.payment_method)}
-                                  </div>
-                                  {entry.transaction_ref && (
-                                    <div className="font-mono text-[11px] text-slate-400">
-                                      {entry.transaction_ref}
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
-                                  {entry.recorded_by}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-extrabold text-slate-900 whitespace-nowrap tabular-nums">
-                                  {entry.currency || currency}{' '}
-                                  {Number(entry.amount).toLocaleString()}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                        return (
+                          <div key={`mob-${entry.id}`} className="p-3.5 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold text-slate-900">
+                                {formatCategoryLabel(entry.category)}
+                              </span>
+                              <span className="font-mono font-extrabold text-xs text-slate-900 tabular-nums shrink-0">
+                                {entry.currency || currency} {Number(entry.amount).toLocaleString()}
+                              </span>
+                            </div>
+                            <div className="text-xs text-slate-600">{detailText}</div>
+                            <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+                              <span className="font-mono">{entry.date.slice(0, 10)}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{formatPaymentMethod(entry.payment_method)}</span>
+                              {entry.transaction_ref && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono">{entry.transaction_ref}</span>
+                                </>
+                              )}
+                              <span aria-hidden="true">·</span>
+                              <span>By {entry.recorded_by}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  </div>
+
+                    {/* Tablet & Desktop Statement Table */}
+                    <div className="hidden sm:block border border-slate-200 rounded-2xl overflow-hidden">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                            <tr>
+                              <th className="py-2.5 px-3">Date</th>
+                              <th className="py-2.5 px-3">Category &amp; Details</th>
+                              <th className="py-2.5 px-3">Method / Ref</th>
+                              <th className="py-2.5 px-3">Recorded By</th>
+                              <th className="py-2.5 px-3 text-right">Amount</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {entries.map(entry => {
+                              const detailText =
+                                entry.category === 'monthly_dues'
+                                  ? `Cycle ${entry.period_month_year || entry.date.slice(0, 7)}`
+                                  : entry.category === 'pledge'
+                                  ? `${entry.special_support_purpose || 'Church Pledge'}${
+                                      entry.pledged_amount
+                                        ? ` · Target ${entry.currency || currency} ${Number(entry.pledged_amount).toLocaleString()}`
+                                        : ''
+                                    }`
+                                  : entry.category === 'special_support'
+                                  ? entry.special_support_purpose || 'Special Project Pledge'
+                                  : getWelfareReasonLabel(entry.welfare_reason);
+
+                              return (
+                                <tr key={entry.id} className="hover:bg-slate-50/70">
+                                  <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap tabular-nums">
+                                    {entry.date.slice(0, 10)}
+                                  </td>
+                                  <td className="py-2.5 px-3 min-w-[160px]">
+                                    <div className="font-bold text-slate-900">
+                                      {formatCategoryLabel(entry.category)}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500">{detailText}</div>
+                                  </td>
+                                  <td className="py-2.5 px-3 whitespace-nowrap">
+                                    <div className="text-slate-700 font-medium">
+                                      {formatPaymentMethod(entry.payment_method)}
+                                    </div>
+                                    {entry.transaction_ref && (
+                                      <div className="font-mono text-[11px] text-slate-400">
+                                        {entry.transaction_ref}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                                    {entry.recorded_by}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-right font-mono font-extrabold text-slate-900 whitespace-nowrap tabular-nums">
+                                    {entry.currency || currency}{' '}
+                                    {Number(entry.amount).toLocaleString()}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
                 )}
               </div>
             )}
           </div>
 
           {/* Modal Footer */}
-          <div className="px-5 py-4 sm:px-6 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-            <div className="flex items-center gap-2">
+          <div className="px-4 py-3 sm:px-6 sm:py-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
               <button
                 type="button"
                 onClick={handlePrintPassbook}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Printer size={14} /> Print Passbook
               </button>
               <button
                 type="button"
                 onClick={handleDownloadCsv}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Download size={14} /> CSV Statement
               </button>
             </div>
 
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:ml-auto">
               {onRecordContribution && (
                 <button
                   type="button"
@@ -452,7 +523,7 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
                     onClose();
                     onRecordContribution({ id: card.member_id, name: card.member_name });
                   }}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <Plus size={14} /> Log Contribution
                 </button>
@@ -460,7 +531,7 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+                className={`${onRecordContribution ? '' : 'col-span-2'} min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer`}
               >
                 Close
               </button>
@@ -489,7 +560,7 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 text-center border-b border-slate-200 pb-4">
+          <div className={`grid ${showPledgeBucket ? 'grid-cols-4' : 'grid-cols-3'} gap-3 text-center border-b border-slate-200 pb-4`}>
             <div className="p-2 border border-slate-200 rounded-lg">
               <div className="text-[11px] text-slate-500 font-semibold">Welfare Fund</div>
               <div className="font-mono font-black text-sm tabular-nums">
@@ -508,6 +579,14 @@ export const MemberWelfarePassbookModal: React.FC<MemberWelfarePassbookModalProp
                 {currency} {card.total_support_paid.toLocaleString()}
               </div>
             </div>
+            {showPledgeBucket && (
+              <div className="p-2 border border-slate-200 rounded-lg">
+                <div className="text-[11px] text-slate-500 font-semibold">Pledges</div>
+                <div className="font-mono font-black text-sm tabular-nums">
+                  {currency} {(card.total_pledge_paid || 0).toLocaleString()}
+                </div>
+              </div>
+            )}
           </div>
 
           <div>

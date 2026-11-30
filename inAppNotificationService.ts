@@ -1,10 +1,15 @@
-import { WelfareCampaignDrive } from './types';
+import type { WelfareCampaignDrive, WelfareScopeType } from './types';
 
 export interface InAppNotification {
   id: string;
   recipient_member_id?: string;
   recipient_member_name?: string;
   department_name: string;
+  scope_type?: 'ministry' | WelfareScopeType;
+  scope_id?: string | null;
+  branch_id?: string | null;
+  district_id?: string | null;
+  quota_branch_id?: string | null;
   type:
     | 'welfare_reminder'
     | 'dues_reminder'

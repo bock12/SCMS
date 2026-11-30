@@ -489,7 +489,7 @@ export const HeaderUserMenu: React.FC<HeaderUserMenuProps> = ({
     availableConsoles.push({
       key: 'finance',
       label: 'Finance & Treasury Console',
-      subtitle: 'Ledger, budgets & requisitions',
+      subtitle: 'Ledger, budgets, welfare & requisitions',
       route: '/portal/finance',
       icon: Landmark,
       iconClass: 'text-emerald-600',

@@ -173,7 +173,8 @@ function isInAppNotificationForUser(
   profile: Profile,
   userDeptNames: Set<string>,
   canOverseeDepartments: boolean,
-  canManageDepartmentNotifications: boolean
+  canManageDepartmentNotifications: boolean,
+  canManageWelfare: boolean
 ): boolean {
   const fullName = normalizeText(`${profile.first_name} ${profile.last_name}`);
   const recipientId = (notif.recipient_member_id || '').trim();
@@ -186,6 +187,26 @@ function isInAppNotificationForUser(
 
   if (recipientName && fullName && recipientName === fullName) {
     return true;
+  }
+
+  if (notif.scope_type && notif.scope_type !== 'ministry') {
+    if (notif.quota_branch_id) {
+      return (
+        (canManageWelfare && profile.branch_id === notif.quota_branch_id) ||
+        profile.branch_id === notif.quota_branch_id
+      );
+    }
+    const isBroadcast =
+      !recipientId &&
+      (!recipientName ||
+        recipientName === 'all members' ||
+        recipientName === 'all department members');
+    if (isBroadcast) {
+      if (notif.scope_type === 'church') return true;
+      if (notif.scope_type === 'branch' && notif.branch_id === profile.branch_id) return true;
+      if (notif.scope_type === 'district') return true;
+    }
+    return canManageWelfare;
   }
 
   const isBroadcastToDept =
@@ -238,6 +259,8 @@ export async function getUserSystemNotifications(profile: Profile | null): Promi
     permissionResolution,
     FINANCE_ACTION_PERMISSION_KEYS
   );
+  const canManageWelfare =
+    hasEffectivePermission(permissionResolution, 'manage_welfare') || canManageFinance;
   const canManageTransfers = hasEffectivePermission(permissionResolution, 'manage_member_transfers');
 
   const state = getUserNotificationState(profile.id);
@@ -308,16 +331,54 @@ export async function getUserSystemNotifications(profile: Profile | null): Promi
 
   const items: SystemNotificationItem[] = [];
 
-  // 1. In-app department & member notifications
+  // 1. In-app department & general church welfare notifications
   try {
     const inAppList = getAllNotifications();
     inAppList.forEach(notif => {
-      if (!isInAppNotificationForUser(notif, profile, userDeptNames, canOverseeDepartments, canManageDepartmentNotifications)) {
+      if (
+        !isInAppNotificationForUser(
+          notif,
+          profile,
+          userDeptNames,
+          canOverseeDepartments,
+          canManageDepartmentNotifications,
+          canManageWelfare
+        )
+      ) {
         return;
       }
       const sysId = `inapp:${notif.id}`;
       const isJoinRequest = notif.type === 'ministry_join_request';
       const isJoinUpdate = notif.type === 'ministry_join_update';
+      const isGeneralWelfare = Boolean(notif.scope_type && notif.scope_type !== 'ministry');
+      const isQuotaReminder = Boolean(notif.quota_branch_id);
+
+      const actionUrl = isJoinRequest
+        ? canManageDepartmentNotifications
+          ? '/portal/leader?tab=roster'
+          : '/portal/admin?tab=ministries'
+        : isJoinUpdate
+        ? '/portal/ministries'
+        : isGeneralWelfare
+        ? isQuotaReminder && canManageWelfare
+          ? canManageFinance || !canOverseeDepartments
+            ? '/portal/finance?tab=welfare'
+            : '/portal/admin?tab=welfare'
+          : '/portal/passbook'
+        : canManageDepartmentNotifications
+        ? '/portal/leader'
+        : '/portal/ministries';
+
+      const actionLabel = isJoinRequest
+        ? 'Review Request'
+        : isJoinUpdate
+        ? 'View Ministry'
+        : isGeneralWelfare
+        ? isQuotaReminder && canManageWelfare
+          ? 'Open Welfare Desk'
+          : 'Open Passbook'
+        : 'Open Ministry';
+
       items.push({
         id: sysId,
         source: 'in_app',
@@ -328,16 +389,8 @@ export async function getUserSystemNotifications(profile: Profile | null): Promi
         timestamp: notif.created_at,
         priority: notif.type === 'welfare_reminder' || isJoinRequest || isJoinUpdate ? 'high' : 'normal',
         is_read: notif.is_read || readSet.has(sysId),
-        action_url: isJoinRequest
-          ? canManageDepartmentNotifications
-            ? '/portal/leader?tab=roster'
-            : '/portal/admin?tab=ministries'
-          : isJoinUpdate
-          ? '/portal/ministries'
-          : canManageDepartmentNotifications
-          ? '/portal/leader'
-          : '/portal/ministries',
-        action_label: isJoinRequest ? 'Review Request' : isJoinUpdate ? 'View Ministry' : 'Open Ministry',
+        action_url: actionUrl,
+        action_label: actionLabel,
         meta_label: `${notif.department_name} · ${notif.sent_by}`
       });
     });

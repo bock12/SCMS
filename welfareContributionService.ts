@@ -47,6 +47,7 @@ export const getCategoryBadgeColor = (category: ContributionCategory): string =>
     case 'welfare': return 'bg-purple-100 text-purple-900 border-purple-200';
     case 'monthly_dues': return 'bg-emerald-100 text-emerald-900 border-emerald-200';
     case 'special_support': return 'bg-blue-100 text-blue-900 border-blue-200';
+    case 'pledge': return 'bg-amber-100 text-amber-900 border-amber-200';
   }
 };
 
@@ -479,6 +480,10 @@ export const buildPassbookCsv = (detail: MemberPassbookDetail): string => {
     const periodOrPurpose =
       entry.category === 'monthly_dues'
         ? entry.period_month_year || entry.date.slice(0, 7)
+        : entry.category === 'pledge'
+        ? `${entry.special_support_purpose || 'Pledge Commitment'}${
+            entry.pledged_amount ? ` (Target ${entry.currency || detail.card.currency || 'SLE'} ${Number(entry.pledged_amount).toLocaleString()})` : ''
+          }`
         : entry.category === 'special_support'
         ? entry.special_support_purpose || 'Special Support'
         : getWelfareReasonLabel(entry.welfare_reason);

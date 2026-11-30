@@ -22,11 +22,12 @@ import { FinanceTransferWorkspace } from './FinanceTransferWorkspace';
 import { FinanceTransferReconciliationWorkspace } from './FinanceTransferReconciliationWorkspace';
 import { DepartmentRequisitionWorkspace } from './DepartmentRequisitionWorkspace';
 import { PaymentChannelsWorkspace } from './PaymentChannelsWorkspace';
+import { ChurchWelfareWorkspace } from './ChurchWelfareWorkspace';
 import { 
   DollarSign, Sliders, Clock, Check, X, Printer, Filter, 
   Search, Landmark, Smartphone, RefreshCw, Layers, ShieldCheck, 
   Trash2, Edit, AlertCircle, FileText, CheckCircle2, ArrowRightLeft,
-  ArrowUpRight, ArrowDownRight, PieChart, Calendar, ShoppingCart, Send, FileCode, CheckSquare, Shield, Upload, Bell, CheckCircle, MoreHorizontal
+  ArrowUpRight, ArrowDownRight, PieChart, Calendar, ShoppingCart, Send, FileCode, CheckSquare, Shield, Upload, Bell, CheckCircle, MoreHorizontal, HeartHandshake
 } from 'lucide-react';
 
 interface FinanceOfficerWorkspaceProps {
@@ -37,9 +38,9 @@ interface FinanceOfficerWorkspaceProps {
   financeScope?: FinanceOwnershipScope;
 }
 
-type FinanceWorkspaceTab = 'ledger' | 'documents' | 'transfers' | 'requisitions' | 'event_budgets' | 'gateways' | 'setup';
+type FinanceWorkspaceTab = 'ledger' | 'documents' | 'transfers' | 'requisitions' | 'event_budgets' | 'welfare' | 'gateways' | 'setup';
 
-const VALID_FINANCE_TABS: FinanceWorkspaceTab[] = ['ledger', 'documents', 'transfers', 'requisitions', 'event_budgets', 'gateways', 'setup'];
+const VALID_FINANCE_TABS: FinanceWorkspaceTab[] = ['ledger', 'documents', 'transfers', 'requisitions', 'event_budgets', 'welfare', 'gateways', 'setup'];
 
 const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = ({ profile, databaseBranchId, databaseProfileId, financeScope }) => {
   const financeBranchId = databaseBranchId ?? profile?.branch_id ?? null;
@@ -94,7 +95,8 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
   const canApproveFinances = hasEffectivePermission(financePermissions, 'approve_finances');
   const canPostJournals = hasEffectivePermission(financePermissions, 'post_journals');
   const canApproveRequisitions = hasEffectivePermission(financePermissions, 'approve_requisitions');
-  const canAccessFinance = canViewFinance || canApproveRequisitions;
+  const canAccessWelfareTab = canViewFinance || hasEffectivePermission(financePermissions, 'manage_welfare');
+  const canAccessFinance = canViewFinance || canApproveRequisitions || canAccessWelfareTab;
   const location = useLocation();
   const navigate = useNavigate();
   const resolveTabFromSearch = (search: string): FinanceWorkspaceTab => {
@@ -115,7 +117,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
   }, [location.search]);
 
   const setWorkspaceTab = (tab: FinanceWorkspaceTab) => {
-    if (!canViewFinance && tab !== 'requisitions') return;
+    if (!canViewFinance && tab !== 'requisitions' && !(canAccessWelfareTab && tab === 'welfare')) return;
     setShowMobileMoreMenu(false);
     setPendingScopeSwitch(null);
     setWorkspaceTabState(tab);
@@ -140,10 +142,15 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
     setSelectedFinanceScope(nextScope);
   };
   useEffect(() => {
-    if (canApproveRequisitions && !canViewFinance && workspaceTab !== 'requisitions') {
-      setWorkspaceTabState('requisitions');
+    if (!canViewFinance) {
+      if (canAccessWelfareTab && workspaceTab === 'welfare') return;
+      if (canApproveRequisitions && workspaceTab !== 'requisitions') {
+        setWorkspaceTabState('requisitions');
+      } else if (canAccessWelfareTab && !canApproveRequisitions && workspaceTab !== 'welfare') {
+        setWorkspaceTabState('welfare');
+      }
     }
-  }, [canApproveRequisitions, canViewFinance, workspaceTab]);
+  }, [canAccessWelfareTab, canApproveRequisitions, canViewFinance, workspaceTab]);
 
   const [records, setRecords] = useState<FinancialRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -737,8 +744,8 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
   if (!profile || !canAccessFinance) {
     return <div className="p-10 text-center text-slate-500 font-bold">Access denied. Your active role assignments do not grant finance access.</div>;
   }
-  if (!canViewFinance && canApproveRequisitions && workspaceTab !== 'requisitions') {
-    return <div className="p-10 text-center text-slate-500">Opening your authorized requisition approvals…</div>;
+  if (!canViewFinance && workspaceTab !== (canApproveRequisitions ? 'requisitions' : 'welfare') && !(canAccessWelfareTab && workspaceTab === 'welfare')) {
+    return <div className="p-10 text-center text-slate-500">Opening your authorized finance workspace…</div>;
   }
 
   return (
@@ -777,18 +784,28 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
             <div className="flex flex-wrap items-center gap-2 mb-1 text-xs font-semibold text-slate-500">
               <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-amber-800">
                 <ShieldCheck size={13} className="text-amber-700" />
-                {canViewFinance ? 'Finance Officer Console' : 'Requisition Approval Console'}
+                {canViewFinance
+                  ? 'Finance Officer Console'
+                  : canApproveRequisitions
+                    ? 'Requisition Approval Console'
+                    : 'Church Welfare Console'}
               </span>
               <span>·</span>
               <span>Base currency configured in Accounting Setup</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              {canViewFinance ? 'Church Financial Operations' : 'Requisition Approvals'}
+              {canViewFinance
+                ? 'Church Financial Operations'
+                : canApproveRequisitions
+                  ? 'Requisition Approvals'
+                  : 'Church Welfare & Quotas'}
             </h1>
             <p className="text-slate-500 text-xs sm:text-sm mt-1">
               {canViewFinance
                 ? 'Create canonical receipts and payments, review approval workflows, explicitly post journals and monitor posted accounting balances.'
-                : 'Review branch requisitions and record only the approval step assigned to your permissions.'}
+                : canApproveRequisitions
+                  ? 'Review branch requisitions and record only the approval step assigned to your permissions.'
+                  : 'Coordinate church, district, and branch welfare drives, member dues, pledges, and sister-branch quotas.'}
             </p>
           </div>
 
@@ -888,6 +905,18 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
             </button>
 
             <button
+              onClick={() => setWorkspaceTab('welfare')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-[40px] ${
+                workspaceTab === 'welfare'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <HeartHandshake size={15} />
+              <span>Church Welfare &amp; Quotas</span>
+            </button>
+
+            <button
               onClick={() => setWorkspaceTab('setup')}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-[40px] ${
                 workspaceTab === 'setup'
@@ -912,13 +941,27 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
             </button>
           </div>
         ) : (
-          <div className="flex items-center pt-1">
-            <button
-              onClick={() => setWorkspaceTab('requisitions')}
-              className="px-4 py-2.5 rounded-xl text-xs font-black bg-slate-900 text-white inline-flex items-center gap-2"
-            >
-              <ShoppingCart size={15} /> Requisition Approvals
-            </button>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {canApproveRequisitions && (
+              <button
+                onClick={() => setWorkspaceTab('requisitions')}
+                className={`px-4 py-2.5 rounded-xl text-xs font-black inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                  workspaceTab === 'requisitions' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ShoppingCart size={15} /> Requisition Approvals
+              </button>
+            )}
+            {canAccessWelfareTab && (
+              <button
+                onClick={() => setWorkspaceTab('welfare')}
+                className={`px-4 py-2.5 rounded-xl text-xs font-black inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                  workspaceTab === 'welfare' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <HeartHandshake size={15} /> Church Welfare &amp; Quotas
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1444,6 +1487,14 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
         />
       )}
 
+      {canAccessWelfareTab && workspaceTab === 'welfare' && (
+        <ChurchWelfareWorkspace
+          profile={profile}
+          initialScope={selectedFinanceScope}
+          canManageWelfareOverride={canCreateScopedTransactions || hasEffectivePermission(financePermissions, 'manage_welfare')}
+        />
+      )}
+
       {/* MOBILE & TABLET MORE DRAWER (Overflow tabs + quick actions) */}
       {showMobileMoreMenu && canViewFinance && (
         <>
@@ -1497,6 +1548,26 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
                     {eventBudgets.filter(b => b.status === 'pending_approval').length}
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab('welfare')}
+                className={`w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition-colors cursor-pointer ${
+                  workspaceTab === 'welfare'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-50 text-slate-800 hover:bg-slate-100'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <HeartHandshake size={18} className="shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold">Church Welfare &amp; Quotas</div>
+                    <div className={`text-[11px] ${workspaceTab === 'welfare' ? 'text-slate-300' : 'text-slate-500'}`}>
+                      Drives, pledges, dues &amp; sister-branch quotas
+                    </div>
+                  </div>
+                </div>
               </button>
 
               <button
@@ -1644,6 +1715,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
               className={`min-w-0 flex flex-col items-center justify-center min-h-[54px] py-1.5 px-0.5 sm:px-1 rounded-xl text-[9px] sm:text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
                 showMobileMoreMenu ||
                 workspaceTab === 'event_budgets' ||
+                workspaceTab === 'welfare' ||
                 workspaceTab === 'gateways'
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -1659,14 +1731,29 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
             </button>
           </div>
         ) : (
-          <div className="max-w-2xl mx-auto">
-            <button
-              type="button"
-              onClick={() => setWorkspaceTab('requisitions')}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-extrabold bg-indigo-600 text-white"
-            >
-              <ShoppingCart size={18} /> Requisition Approvals
-            </button>
+          <div className={`max-w-2xl mx-auto grid gap-1 ${canApproveRequisitions && canAccessWelfareTab ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {canApproveRequisitions && (
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab('requisitions')}
+                className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  workspaceTab === 'requisitions' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <ShoppingCart size={18} /> Requisition Approvals
+              </button>
+            )}
+            {canAccessWelfareTab && (
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab('welfare')}
+                className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  workspaceTab === 'welfare' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <HeartHandshake size={18} /> Church Welfare &amp; Quotas
+              </button>
+            )}
           </div>
         )}
       </nav>
