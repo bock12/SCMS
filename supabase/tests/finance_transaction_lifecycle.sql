@@ -50,6 +50,13 @@ DECLARE
   v_global_policy_id uuid := '96000000-0000-4000-8000-000000000026';
   v_policy_index integer;
   v_bad_configuration jsonb;
+  v_giving jsonb;
+  v_giving_retry jsonb;
+  v_giving_review jsonb;
+  v_giving_history jsonb;
+  v_giving_queue jsonb;
+  v_giving_submission_id uuid;
+  v_giving_document_id uuid;
 BEGIN
   -- The finance actor is branch-scoped; seed its referenced branch first.
   INSERT INTO public.church_branches (id, name, code, is_main_branch, status)
@@ -700,6 +707,104 @@ BEGIN
     IF position('Insufficient permission' in SQLERRM) = 0 THEN RAISE; END IF;
   END;
 
-  RAISE NOTICE 'FIN-INT-001 receipt/payment, approval and finance configuration lifecycle checks passed';
+  -- Member giving remains a pending submission until finance verification.
+  v_giving := public.submit_member_giving(
+    'offering', 45, 'SLE', 'mobile_money', 'MM-TEST-001',
+    NULL, 'Sunday offering submission',
+    '97000000-0000-4000-8000-000000000031'
+  );
+  v_giving_retry := public.submit_member_giving(
+    'offering', 45, 'SLE', 'mobile_money', 'MM-TEST-001',
+    NULL, 'Sunday offering submission',
+    '97000000-0000-4000-8000-000000000031'
+  );
+  v_giving_submission_id := (v_giving->>'submission_id')::uuid;
+  IF v_giving->>'status' <> 'pending_verification'
+     OR v_giving_retry->>'submission_id' IS DISTINCT FROM v_giving->>'submission_id'
+     OR v_giving_retry->>'idempotent_replay' <> 'true'
+     OR EXISTS (
+       SELECT 1 FROM public.financial_documents
+       WHERE external_reference = 'MM-TEST-001'
+     ) THEN
+    RAISE EXCEPTION 'Member giving submission created accounting records or failed idempotent replay';
+  END IF;
+
+  v_giving_history := public.get_my_giving_submissions();
+  IF NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_giving_history->'submissions') item
+    WHERE item->>'id' = v_giving_submission_id::text
+      AND item->>'status' = 'pending_verification'
+  ) THEN
+    RAISE EXCEPTION 'Member giving history did not return the member own pending submission';
+  END IF;
+
+  v_giving_queue := public.get_finance_giving_submissions('branch', v_branch_id);
+  IF NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_giving_queue->'submissions') item
+    WHERE item->>'id' = v_giving_submission_id::text
+  ) THEN
+    RAISE EXCEPTION 'Authorized finance queue did not return the branch giving submission';
+  END IF;
+
+  v_giving_review := public.review_member_giving_submission(
+    v_giving_submission_id, 'verified', 'Payment reference checked',
+    v_financial_account_id, v_income_chart_id, 1,
+    '97000000-0000-4000-8000-000000000032'
+  );
+  v_giving_document_id := (v_giving_review->>'financial_document_id')::uuid;
+  IF v_giving_review->>'status' <> 'verified'
+     OR v_giving_document_id IS NULL
+     OR NOT EXISTS (
+       SELECT 1 FROM public.member_giving_submissions
+       WHERE id = v_giving_submission_id
+         AND status = 'verified'
+         AND financial_document_id = v_giving_document_id
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM public.giving_records
+       WHERE financial_document_id = v_giving_document_id
+         AND giver_profile_id = v_profile_id
+         AND giving_type = 'offering'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM public.financial_documents
+       WHERE id = v_giving_document_id
+         AND document_type = 'receipt'
+         AND profile_id = v_profile_id
+     ) THEN
+    RAISE EXCEPTION 'Verified member giving was not linked to its canonical receipt and giving record';
+  END IF;
+
+  -- Rejected submissions must never create a receipt.
+  v_giving := public.submit_member_giving(
+    'tithe', 20, 'SLE', 'cash', 'CASH-TEST-REJECT',
+    NULL, 'Test rejected tithe',
+    '97000000-0000-4000-8000-000000000033'
+  );
+  v_giving_submission_id := (v_giving->>'submission_id')::uuid;
+  v_giving_review := public.review_member_giving_submission(
+    v_giving_submission_id, 'rejected', 'Reference could not be confirmed'
+  );
+  IF v_giving_review->>'status' <> 'rejected'
+     OR NOT EXISTS (
+       SELECT 1 FROM public.member_giving_submissions
+       WHERE id = v_giving_submission_id AND status = 'rejected'
+         AND financial_document_id IS NULL
+     )
+     OR EXISTS (
+       SELECT 1 FROM public.financial_documents
+       WHERE external_reference = 'CASH-TEST-REJECT'
+     ) THEN
+    RAISE EXCEPTION 'Rejected member giving submission created or linked an accounting receipt';
+  END IF;
+
+  IF has_table_privilege('authenticated', 'public.member_giving_submissions', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.member_giving_submissions', 'INSERT')
+     OR has_table_privilege('anon', 'public.member_giving_submissions', 'SELECT')
+     OR has_function_privilege('anon', 'public.submit_member_giving(text,numeric,character,text,text,uuid,text,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Member giving submission data must remain behind the secured RPC boundary';
+  END IF;
+
+  RAISE NOTICE 'FIN-INT-001 finance and member giving submission lifecycle checks passed';
 END
 $finance_transaction_lifecycle$;
