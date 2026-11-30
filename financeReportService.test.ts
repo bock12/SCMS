@@ -118,6 +118,22 @@ describe('cumulative posted trial balance', () => {
     expect(trialBalance.rows.some(row => row.account_id === 'draft')).toBe(false);
   });
 
+  test('infers standard normal balances when journal lines omit the chart-account normal balance', () => {
+    const missingNormalBalance = journal({
+      lines: [
+        { id: 'cash-line', line_number: 1, account_id: 'cash', account_code: '1000', account_name: 'Cash', account_type: 'asset', normal_balance: null, fund_id: null, branch_id: 'branch-1', profile_id: null, description: null, debit_amount: 75, credit_amount: 0, base_debit_amount: 75, base_credit_amount: 0 },
+        { id: 'income-line', line_number: 2, account_id: 'offering', account_code: '4000', account_name: 'Offering Income', account_type: 'income', normal_balance: null, fund_id: null, branch_id: 'branch-1', profile_id: null, description: null, debit_amount: 0, credit_amount: 75, base_debit_amount: 0, base_credit_amount: 75 }
+      ]
+    });
+    const report = buildPostedFinanceReport(ledger(missingNormalBalance));
+    expect(report.account_balances.find(row => row.account_id === 'offering')).toMatchObject({
+      normal_balance: 'credit', balance: 75
+    });
+    expect(buildFinanceTrialBalance(report.account_balances).currency_summaries[0]).toMatchObject({
+      total_debits: 75, total_credits: 75, is_balanced: true
+    });
+  });
+
   test('places abnormal account balances on the opposite side without negative trial-balance amounts', () => {
     const trialBalance = buildFinanceTrialBalance([
       {
