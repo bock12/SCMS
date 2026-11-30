@@ -24,6 +24,7 @@ import {
   buildFinanceOrganizationalPerformanceReport,
   buildFinanceTransferClearingSummary,
   buildFinanceTransferOutstandingRows,
+  buildFinanceTrialBalance,
   buildPostedFinanceReport,
   isWithinFinanceReportPeriod,
   serializeFinanceCsv,
@@ -112,6 +113,10 @@ export const FinanceJournalWorkspace: React.FC<Props> = ({
   const allTimeReport = useMemo(
     () => (ledger ? buildPostedFinanceReport(ledger, 'all') : null),
     [ledger]
+  );
+  const trialBalance = useMemo(
+    () => (allTimeReport ? buildFinanceTrialBalance(allTimeReport.account_balances) : null),
+    [allTimeReport]
   );
   const consolidatedPosition = useMemo(
     () =>
@@ -247,6 +252,30 @@ export const FinanceJournalWorkspace: React.FC<Props> = ({
     ]);
     triggerCsvDownload(
       `scms_posted_finance_report_${reportPeriod}_${new Date().toISOString().slice(0, 10)}.csv`,
+      serializeFinanceCsv(headers, rows)
+    );
+  };
+
+  const downloadTrialBalanceCsv = () => {
+    if (!trialBalance?.rows.length) return;
+    const headers = [
+      'Base Currency',
+      'Account Code',
+      'Account Name',
+      'Account Type',
+      'Debit Balance',
+      'Credit Balance'
+    ];
+    const rows = trialBalance.rows.map(item => [
+      item.base_currency_code,
+      item.account_code,
+      item.account_name,
+      item.account_type,
+      item.debit_balance,
+      item.credit_balance
+    ]);
+    triggerCsvDownload(
+      `scms_trial_balance_cumulative_posted_${new Date().toISOString().slice(0, 10)}.csv`,
       serializeFinanceCsv(headers, rows)
     );
   };
@@ -457,6 +486,7 @@ export const FinanceJournalWorkspace: React.FC<Props> = ({
         <nav aria-label="Journal ledger sections" className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'ledger-operational-balances', label: 'Cash & bank balances' },
+            { id: 'ledger-trial-balance', label: 'Trial balance' },
             { id: 'ledger-consolidated-position', label: 'Financial position' },
             { id: 'official-financial-reports', label: 'Official reports' },
             { id: 'ledger-transfer-reconciliation', label: 'Transfer reconciliation' },
@@ -647,6 +677,78 @@ export const FinanceJournalWorkspace: React.FC<Props> = ({
         )}
       </div>
 
+      {/* 2. Cumulative Posted Trial Balance */}
+      <div id="ledger-trial-balance" className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+        <div>
+          <h4 className="text-sm font-black text-slate-900">Cumulative posted trial balance</h4>
+          <p className="mt-1 text-xs text-slate-600">
+            Account balances from all posted journal activity, presented on debit or credit sides according to each account's normal balance. Currency totals are kept separate.
+          </p>
+        </div>
+        {trialBalance?.currency_summaries.length ? (
+          <>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {trialBalance.currency_summaries.map(summary => (
+                <article key={summary.base_currency_code} className="rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="font-mono text-slate-900">{summary.base_currency_code}</strong>
+                    <span className={`rounded-md border px-2 py-0.5 font-bold ${summary.is_balanced
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                      {summary.is_balanced ? 'Balanced' : 'Difference'}
+                    </span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <div>
+                      <span className="text-slate-500">Total debits</span>
+                      <div className="font-black tabular-nums text-slate-900">{money(summary.base_currency_code, summary.total_debits)}</div>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-slate-500">Total credits</span>
+                      <div className="font-black tabular-nums text-slate-900">{money(summary.base_currency_code, summary.total_credits)}</div>
+                    </div>
+                  </div>
+                  {!summary.is_balanced && (
+                    <p className="mt-2 text-amber-800">Difference: {money(summary.base_currency_code, summary.difference)}</p>
+                  )}
+                </article>
+              ))}
+            </div>
+            <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+              <table aria-label="Posted trial balance" className="w-full min-w-[680px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-3.5 py-2.5">Currency</th>
+                    <th className="px-3.5 py-2.5">Account</th>
+                    <th className="px-3.5 py-2.5">Type</th>
+                    <th className="px-3.5 py-2.5 text-right">Debit balance</th>
+                    <th className="px-3.5 py-2.5 text-right">Credit balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {trialBalance.rows.map(row => (
+                    <tr key={`${row.account_id}:${row.base_currency_code}`}>
+                      <td className="px-3.5 py-2.5 font-mono">{row.base_currency_code}</td>
+                      <td className="px-3.5 py-2.5">
+                        <div className="font-semibold text-slate-900">{row.account_name}</div>
+                        <div className="text-[11px] text-slate-500">{row.account_code}</div>
+                      </td>
+                      <td className="px-3.5 py-2.5 capitalize text-slate-700">{row.account_type}</td>
+                      <td className="px-3.5 py-2.5 text-right tabular-nums">{money(row.base_currency_code, row.debit_balance)}</td>
+                      <td className="px-3.5 py-2.5 text-right tabular-nums">{money(row.base_currency_code, row.credit_balance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <p className="rounded-lg border border-slate-200 bg-white p-3.5 text-xs text-slate-500">
+            No posted account balances are available for a trial balance.
+          </p>
+        )}
+      </div>
+
       {/* 2. Consolidated Financial Position */}
       <div id="ledger-consolidated-position" className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
         <div>
@@ -774,6 +876,15 @@ export const FinanceJournalWorkspace: React.FC<Props> = ({
               <option value="quarter">This quarter</option>
               <option value="year">This year</option>
             </select>
+            <button
+              type="button"
+              onClick={downloadTrialBalanceCsv}
+              disabled={loading || !trialBalance?.rows.length}
+              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-40 shrink-0 cursor-pointer"
+            >
+              <Download size={13} />
+              Export trial balance CSV
+            </button>
             <button
               type="button"
               onClick={downloadPostedCsv}
@@ -1502,6 +1613,37 @@ export const FinanceJournalWorkspace: React.FC<Props> = ({
                     )}
                   </tbody>
                 </table>
+              </div>
+
+              <div>
+                <h4 className="mb-2 text-sm font-black text-slate-900">Cumulative posted trial balance</h4>
+                <table className="w-full border-collapse border border-slate-200">
+                  <thead className="bg-slate-100">
+                    <tr>
+                      <th className="border border-slate-200 p-2 text-left">Currency</th>
+                      <th className="border border-slate-200 p-2 text-left">Account</th>
+                      <th className="border border-slate-200 p-2 text-right">Debit balance</th>
+                      <th className="border border-slate-200 p-2 text-right">Credit balance</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trialBalance?.rows.length ? trialBalance.rows.map(item => (
+                      <tr key={`${item.account_id}:${item.base_currency_code}`}>
+                        <td className="border border-slate-200 p-2 font-mono">{item.base_currency_code}</td>
+                        <td className="border border-slate-200 p-2">{item.account_code} · {item.account_name}</td>
+                        <td className="border border-slate-200 p-2 text-right tabular-nums">{item.debit_balance.toFixed(2)}</td>
+                        <td className="border border-slate-200 p-2 text-right tabular-nums">{item.credit_balance.toFixed(2)}</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={4} className="border border-slate-200 p-2 text-slate-500">No posted trial-balance rows.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+                {trialBalance?.currency_summaries.map(item => (
+                  <p key={item.base_currency_code} className="mt-1 text-right font-bold">
+                    {item.base_currency_code} totals — Debits {item.total_debits.toFixed(2)} · Credits {item.total_credits.toFixed(2)} · {item.is_balanced ? 'Balanced' : `Difference ${item.difference.toFixed(2)}`}
+                  </p>
+                ))}
               </div>
 
               <div>
