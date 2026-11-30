@@ -246,8 +246,8 @@ export const FinanceTransferWorkspace: React.FC<FinanceTransferWorkspaceProps> =
             <input className={inputClass} value={availableBranches.find(item => item.scope_id === branchId)?.scope_name || branchId} disabled />
           </div>
           <div>
-            <label className={labelClass}>Receiving branch</label>
-            <select className={inputClass} value={destinationBranchId} onChange={event => updateDestinationBranch(event.target.value)}>
+            <label className={labelClass} htmlFor="finance-transfer-receiving-branch">Receiving branch</label>
+            <select id="finance-transfer-receiving-branch" className={inputClass} value={destinationBranchId} onChange={event => updateDestinationBranch(event.target.value)}>
               {availableBranches.map(item => <option key={item.scope_id} value={item.scope_id!}>{item.scope_name}</option>)}
             </select>
           </div>
