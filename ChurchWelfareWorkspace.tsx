@@ -8,7 +8,6 @@ import {
   CreditCard,
   Download,
   Edit3,
-  HeartHandshake,
   Landmark,
   Plus,
   RefreshCw,
@@ -705,117 +704,6 @@ export const ChurchWelfareWorkspace: React.FC<ChurchWelfareWorkspaceProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Top Header & Scope Bar */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 lg:p-6 space-y-4">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <div className="text-xs font-semibold text-indigo-700 flex flex-wrap items-center gap-1.5">
-              <span>{getScopeBadgeText(selectedScope.scope_type)} Welfare &amp; Passbooks</span>
-              <span aria-hidden="true" className="text-slate-300">·</span>
-              <span className="text-slate-600">{selectedScope.scope_name}</span>
-            </div>
-            <h2 className="text-lg sm:text-xl lg:text-2xl font-black text-slate-900 tracking-tight flex items-start sm:items-center gap-2 text-balance">
-              <HeartHandshake size={20} className="text-indigo-600 shrink-0 mt-0.5 sm:mt-0" />
-              <span>Church Welfare, Pledges &amp; Branch Quotas</span>
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 max-w-2xl leading-relaxed">
-              Manage church-wide, district, and branch welfare drives, member levies, pledges, monthly dues, and sister-branch quotas ("cotter").
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center gap-2.5 shrink-0">
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <label htmlFor="welfare-scope-select" className="text-xs font-semibold text-slate-600 whitespace-nowrap shrink-0">
-                Scope
-              </label>
-              <select
-                id="welfare-scope-select"
-                value={`${selectedScope.scope_type}:${selectedScope.scope_id || 'church'}`}
-                onChange={e => {
-                  const [type, idRaw] = e.target.value.split(':');
-                  const next = scopes.find(
-                    s => s.scope_type === type && (s.scope_id || 'church') === idRaw
-                  );
-                  if (next) setSelectedScope(next);
-                }}
-                className="flex-1 min-w-0 sm:flex-initial sm:min-w-[210px] min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm sm:text-xs font-bold text-slate-800 outline-none focus:border-slate-900 cursor-pointer"
-              >
-                {scopes.map(s => (
-                  <option
-                    key={`${s.scope_type}:${s.scope_id || 'church'}`}
-                    value={`${s.scope_type}:${s.scope_id || 'church'}`}
-                  >
-                    {getScopeBadgeText(s.scope_type)} — {s.scope_name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => void loadWorkspace(selectedScope)}
-                aria-label="Refresh welfare workspace"
-                title="Refresh welfare workspace"
-                className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                <RefreshCw size={15} className={dataLoading ? 'animate-spin' : ''} />
-              </button>
-            </div>
-
-            {canManageWelfare && (
-              <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => openEntryModal({ source: 'member_contribution' })}
-                  className="min-h-[44px] sm:min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Plus size={14} className="shrink-0" />
-                  <span className="truncate">Log Payment</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openCreateCampaignModal}
-                  className="min-h-[44px] sm:min-h-[40px] px-3 sm:px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Plus size={14} className="shrink-0" />
-                  <span className="truncate">Launch Drive</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Sub-tab Strip */}
-        <div
-          role="tablist"
-          aria-label="Church welfare sections"
-          className="flex items-center gap-1.5 overflow-x-auto md:flex-wrap no-scrollbar pt-3 border-t border-slate-100 snap-x"
-        >
-          {(
-            [
-              { id: 'drives', label: 'Drives & Branch Quotas' },
-              { id: 'dues', label: 'Monthly Welfare Dues' },
-              { id: 'pledges', label: 'Pledges & Special Support' },
-              { id: 'passbooks', label: 'Member Passbooks' },
-              { id: 'ledger', label: 'Contribution Ledger' }
-            ] as Array<{ id: WorkspaceSubTab; label: string }>
-          ).map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 snap-start cursor-pointer transition-colors ${
-                activeTab === tab.id
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70 hover:text-slate-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {/* Feedback Banner */}
       {feedbackBanner && (
         <div
@@ -895,6 +783,107 @@ export const ChurchWelfareWorkspace: React.FC<ChurchWelfareWorkspaceProps> = ({
             of {defaultCurrency} {summaryStats.quotaAssigned.toLocaleString()} assigned
           </div>
         </div>
+      </div>
+
+      {/* Sub-tab Strip (below stat cards; 3 tabs visible at a time on mobile & tablet) */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-1.5 sm:p-2">
+        <div
+          role="tablist"
+          aria-label="Church welfare sections"
+          className="flex items-stretch gap-1.5 sm:gap-2 overflow-x-auto lg:overflow-visible lg:flex-wrap no-scrollbar snap-x snap-mandatory"
+        >
+          {(
+            [
+              { id: 'drives', label: 'Drives & Branch Quotas' },
+              { id: 'dues', label: 'Monthly Welfare Dues' },
+              { id: 'pledges', label: 'Pledges & Special Support' },
+              { id: 'passbooks', label: 'Member Passbooks' },
+              { id: 'ledger', label: 'Contribution Ledger' }
+            ] as Array<{ id: WorkspaceSubTab; label: string }>
+          ).map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={e => {
+                setActiveTab(tab.id);
+                e.currentTarget.scrollIntoView({
+                  behavior: 'smooth',
+                  inline: 'nearest',
+                  block: 'nearest'
+                });
+              }}
+              className={`flex-[0_0_calc((100%-0.75rem)/3)] sm:flex-[0_0_calc((100%-1rem)/3)] lg:flex-initial min-h-[44px] lg:min-h-[38px] px-2 sm:px-3 lg:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold leading-tight text-center flex items-center justify-center lg:whitespace-nowrap snap-start cursor-pointer transition-colors ${
+                activeTab === tab.id
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Compact Scope & Action Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap items-stretch sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <label htmlFor="welfare-scope-select" className="text-xs font-semibold text-slate-600 whitespace-nowrap shrink-0">
+            Scope
+          </label>
+          <select
+            id="welfare-scope-select"
+            value={`${selectedScope.scope_type}:${selectedScope.scope_id || 'church'}`}
+            onChange={e => {
+              const [type, idRaw] = e.target.value.split(':');
+              const next = scopes.find(
+                s => s.scope_type === type && (s.scope_id || 'church') === idRaw
+              );
+              if (next) setSelectedScope(next);
+            }}
+            className="flex-1 min-w-0 sm:flex-initial sm:min-w-[210px] min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm sm:text-xs font-bold text-slate-800 outline-none focus:border-slate-900 cursor-pointer"
+          >
+            {scopes.map(s => (
+              <option
+                key={`${s.scope_type}:${s.scope_id || 'church'}`}
+                value={`${s.scope_type}:${s.scope_id || 'church'}`}
+              >
+                {getScopeBadgeText(s.scope_type)} — {s.scope_name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => void loadWorkspace(selectedScope)}
+            aria-label="Refresh welfare workspace"
+            title="Refresh welfare workspace"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <RefreshCw size={15} className={dataLoading ? 'animate-spin' : ''} />
+          </button>
+        </div>
+
+        {canManageWelfare && (
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => openEntryModal({ source: 'member_contribution' })}
+              className="min-h-[44px] sm:min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Plus size={14} className="shrink-0" />
+              <span className="truncate">Log Payment</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCreateCampaignModal}
+              className="min-h-[44px] sm:min-h-[40px] px-3 sm:px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Plus size={14} className="shrink-0" />
+              <span className="truncate">Launch Drive</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* TAB 1: DRIVES & BRANCH QUOTAS */}

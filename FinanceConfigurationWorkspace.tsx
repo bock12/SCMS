@@ -1604,28 +1604,37 @@ export const FinanceConfigurationWorkspace: React.FC<FinanceConfigurationWorkspa
         )}
       </section>
 
-      {/* Responsive Section Filter Pills */}
-      <div
-        role="tablist"
-        aria-label="Accounting setup sections"
-        className="flex items-center gap-2 overflow-x-auto pb-1"
-      >
-        {sectionTabs.map(tab => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={sectionFilter === tab.id}
-            onClick={() => setSectionFilter(tab.id)}
-            className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
-              sectionFilter === tab.id
-                ? 'bg-slate-900 text-white'
-                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Responsive Section Tabs (3 tabs visible at a time on mobile & tablet) */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-1.5 sm:p-2">
+        <div
+          role="tablist"
+          aria-label="Accounting setup sections"
+          className="flex items-stretch gap-1.5 sm:gap-2 overflow-x-auto lg:overflow-visible lg:flex-wrap no-scrollbar snap-x snap-mandatory"
+        >
+          {sectionTabs.map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={sectionFilter === tab.id}
+              onClick={e => {
+                setSectionFilter(tab.id);
+                e.currentTarget.scrollIntoView({
+                  behavior: 'smooth',
+                  inline: 'nearest',
+                  block: 'nearest'
+                });
+              }}
+              className={`flex-[0_0_calc((100%-0.75rem)/3)] sm:flex-[0_0_calc((100%-1rem)/3)] lg:flex-initial min-h-[44px] lg:min-h-[38px] px-2 sm:px-3 lg:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold leading-tight text-center flex items-center justify-center lg:whitespace-nowrap snap-start cursor-pointer transition-colors ${
+                sectionFilter === tab.id
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {error && (
