@@ -1267,6 +1267,9 @@ jobs:
       - name: Apply transfer reconciliation and consolidated journal reporting
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261125210000_finance_transfer_reconciliation_and_consolidation.sql
 
+      - name: Include transfer approval policies in scoped configuration reads
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261130100000_include_transfer_policies_in_scoped_configuration.sql
+
       - name: Apply scoped event budget listing RPC
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261130000100_add_scoped_event_budget_listing.sql
 
