@@ -1336,12 +1336,14 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
       {workspaceTab === 'transfers' && (
         <section className="space-y-4">
           {selectedFinanceScope?.type === 'branch' ? (
-            <FinanceTransferWorkspace
-              branchId={selectedFinanceScope.id}
-              branchOptions={availableFinanceScopes}
-              canCreate={canCreateScopedTransactions}
-            />
-            <FinanceTransferReconciliationWorkspace scope={selectedFinanceScope} />
+            <>
+              <FinanceTransferWorkspace
+                branchId={selectedFinanceScope.id}
+                branchOptions={availableFinanceScopes}
+                canCreate={canCreateScopedTransactions}
+              />
+              <FinanceTransferReconciliationWorkspace scope={selectedFinanceScope} />
+            </>
           ) : (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span>
