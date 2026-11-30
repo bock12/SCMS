@@ -466,10 +466,10 @@ test.describe('SCMS finance browser smoke', () => {
       finance: (() => {
         const state = JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}');
         return {
-          branches: state.branches || [],
-          policies: state.approvalPolicies || [],
-          bands: state.approvalPolicyBands || [],
-          steps: state.approvalPolicySteps || [],
+          branches: JSON.stringify(state.branches || []),
+          policies: JSON.stringify(state.approvalPolicies || []),
+          bands: JSON.stringify(state.approvalPolicyBands || []),
+          steps: JSON.stringify(state.approvalPolicySteps || []),
           transfers: state.transfers || []
         };
       })(),
