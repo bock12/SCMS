@@ -370,7 +370,7 @@ test.describe('SCMS finance browser smoke', () => {
     await expect(page.getByText('No posted transactions are available for this reporting period.')).toBeVisible();
 
     // Post only the receipt journal (target its row directly via Post journal)
-    const receiptJournalRow = page.locator('article, tr, div').filter({ hasText: 'Browser smoke test receipt' }).filter({ has: page.getByRole('button', { name: 'Post journal', exact: true }) }).first();
+    const receiptJournalRow = page.locator('article').filter({ hasText: 'Browser smoke test receipt' });
     const postJournalButton = receiptJournalRow.getByRole('button', { name: 'Post journal', exact: true }).first();
     await expect(postJournalButton).toBeVisible();
 
