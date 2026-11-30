@@ -1245,3 +1245,65 @@ DO $finance_org_complete$ BEGIN
   RAISE NOTICE 'FIN-ORG-001 through FIN-ORG-004 and FIN-COMP-002 hierarchical financial ownership, event-budget acceptance, and district isolation checks passed';
 END $finance_org_complete$;
 
+-- FIN-COMP-006: branch transfer approval policies must round-trip through the
+-- scoped accounting configuration API (the transfer workflow already uses
+-- financial_transfer approval policies; configuration must expose them too).
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000002', true);
+DO $fin_comp_006_transfer_policy_configuration$
+DECLARE
+  v_saved jsonb;
+  v_config jsonb;
+BEGIN
+  v_saved := public.save_finance_scope_approval_policies(
+    'branch', '97100000-0000-4000-8000-000000000001',
+    jsonb_build_array(jsonb_build_object(
+      'id','97800000-0000-4000-8000-000000000003',
+      'name','FIN-COMP-006 Branch Transfer Approval',
+      'transaction_type','financial_transfer',
+      'branch_id','97100000-0000-4000-8000-000000000001',
+      'district_id','97000000-0000-4000-8000-000000000001',
+      'effective_from','2026-01-01','is_active',true
+    )),
+    jsonb_build_array(jsonb_build_object(
+      'id','97900000-0000-4000-8000-000000000003',
+      'policy_id','97800000-0000-4000-8000-000000000003',
+      'min_amount_base',0,'max_amount_base',null
+    )),
+    jsonb_build_array(jsonb_build_object(
+      'id','97900000-0000-4000-8000-000000000004',
+      'band_id','97900000-0000-4000-8000-000000000003',
+      'step_number',1,'required_permission_key','approve_finances',
+      'required_approvals',1,'prohibit_submitter_approval',true
+    ))
+  );
+
+  IF v_saved->>'saved' <> 'true'
+     OR (v_saved->>'policies_created')::integer <> 1 THEN
+    RAISE EXCEPTION 'Branch transfer approval policy was not saved: %', v_saved;
+  END IF;
+
+  v_config := public.get_finance_scope_configuration(
+    'branch', '97100000-0000-4000-8000-000000000001'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_config->'approvalPolicies') policy
+    WHERE policy->>'id' = '97800000-0000-4000-8000-000000000003'
+      AND policy->>'transaction_type' = 'financial_transfer'
+  ) OR NOT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_config->'approvalPolicyBands') band
+    WHERE band->>'id' = '97900000-0000-4000-8000-000000000003'
+  ) OR NOT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_config->'approvalPolicySteps') step
+    WHERE step->>'id' = '97900000-0000-4000-8000-000000000004'
+  ) THEN
+    RAISE EXCEPTION 'Branch transfer approval policy, band or steps were not returned by scoped configuration: %', v_config;
+  END IF;
+END
+$fin_comp_006_transfer_policy_configuration$;
+ROLLBACK;
