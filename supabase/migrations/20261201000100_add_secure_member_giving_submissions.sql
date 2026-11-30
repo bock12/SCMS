@@ -174,6 +174,15 @@ begin
   if (select auth.uid()) is null then raise exception 'Authentication required'; end if;
   v_profile_id := private.current_profile_id();
   if v_profile_id is null then raise exception 'No member profile is linked to this account'; end if;
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = v_profile_id
+      and p.portal_access_status = 'active'
+      and p.membership_status = 'active'
+      and p.record_status = 'active'
+  ) then
+    raise exception 'An active member portal and membership record are required';
+  end if;
 
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', s.id, 'giving_type', s.giving_type, 'amount', s.amount,
@@ -210,6 +219,11 @@ begin
   if (select auth.uid()) is null then raise exception 'Authentication required'; end if;
   v_profile_id := private.current_profile_id();
   if v_profile_id is null then raise exception 'No member profile is linked to this account'; end if;
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = v_profile_id and p.portal_access_status = 'active'
+      and p.membership_status = 'active' and p.record_status = 'active'
+  ) then raise exception 'An active member portal and membership record are required'; end if;
   if p_scope_type not in ('church','district','branch') then raise exception 'Invalid finance scope'; end if;
 
   if p_scope_type = 'church' then
@@ -283,6 +297,11 @@ begin
   if (select auth.uid()) is null then raise exception 'Authentication required'; end if;
   v_actor_id := private.current_profile_id();
   if v_actor_id is null then raise exception 'No member profile is linked to this account'; end if;
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = v_actor_id and p.portal_access_status = 'active'
+      and p.membership_status = 'active' and p.record_status = 'active'
+  ) then raise exception 'An active member portal and membership record are required'; end if;
   if p_decision not in ('verified','rejected') then raise exception 'Decision must be verified or rejected'; end if;
   if length(trim(coalesce(p_review_note,''))) > 1000 then raise exception 'Review note is too long'; end if;
 
