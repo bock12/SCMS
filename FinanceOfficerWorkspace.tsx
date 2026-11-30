@@ -87,7 +87,8 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
       : financeBranchId;
   const { resolution: financePermissions, loading: financePermissionsLoading } = usePermissionResolution(profile?.id, permissionBranchContext);
   const canViewFinance = hasEffectivePermission(financePermissions, 'view_finances')
-    || hasEffectivePermission(financePermissions, 'manage_finances');
+    || hasEffectivePermission(financePermissions, 'manage_finances')
+    || hasEffectivePermission(financePermissions, 'approve_finances');
   const canCreateScopedTransactions = hasEffectivePermission(financePermissions, 'manage_finances');
   const canApproveFinances = hasEffectivePermission(financePermissions, 'approve_finances');
   const canPostJournals = hasEffectivePermission(financePermissions, 'post_journals');
@@ -193,7 +194,10 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
       setEventBudgets([]);
       return;
     }
-    const requisitionRequest = financeBranchId && (canViewFinance || canApproveRequisitions)
+    const canReadRequisitions = hasEffectivePermission(financePermissions, 'view_finances')
+      || canCreateScopedTransactions
+      || canApproveRequisitions;
+    const requisitionRequest = financeBranchId && canReadRequisitions
       ? getDatabaseRequisitions(financeBranchId)
       : Promise.resolve({ data: [], error: null });
     const eventBudgetRequest = canViewFinance
@@ -918,7 +922,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
         )}
       </div>
 
-      {(workspaceTab === 'ledger' || workspaceTab === 'documents' || workspaceTab === 'setup' || workspaceTab === 'transfers' || workspaceTab === 'gateways') && (
+      {(workspaceTab === 'ledger' || workspaceTab === 'documents' || workspaceTab === 'setup' || workspaceTab === 'transfers' || workspaceTab === 'gateways' || workspaceTab === 'event_budgets') && (
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -1432,6 +1436,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
           scope={selectedFinanceScope}
           scopeOptions={availableFinanceScopes}
           profileId={databaseProfileId || null}
+          canManageFinances={canCreateScopedTransactions}
         />
       )}
 

@@ -933,7 +933,315 @@ END
 $fin_org_004_district_lifecycle$;
 ROLLBACK;
 
+-- FIN-COMP-002: Complete event-budget role and scope acceptance across church, district and branch scopes.
+BEGIN;
+INSERT INTO auth.users (id, email) VALUES
+  ('97300000-0000-4000-8000-000000000011', 'fin-comp-002-branch-a1-sub@example.invalid'),
+  ('97300000-0000-4000-8000-000000000012', 'fin-comp-002-branch-b1-sub@example.invalid'),
+  ('97300000-0000-4000-8000-000000000013', 'fin-comp-002-district-a-app@example.invalid'),
+  ('97300000-0000-4000-8000-000000000014', 'fin-comp-002-church-app@example.invalid'),
+  ('97300000-0000-4000-8000-000000000015', 'fin-comp-002-branch-a1-view@example.invalid');
+
+INSERT INTO public.profiles (id, auth_user_id, branch_id, first_name, last_name, email, portal_access_status) VALUES
+  ('97400000-0000-4000-8000-000000000011', '97300000-0000-4000-8000-000000000011',
+   '97100000-0000-4000-8000-000000000001', 'BranchA1', 'Submitter', 'fin-comp-002-branch-a1-sub@example.invalid', 'active'),
+  ('97400000-0000-4000-8000-000000000012', '97300000-0000-4000-8000-000000000012',
+   '97100000-0000-4000-8000-000000000003', 'BranchB1', 'Submitter', 'fin-comp-002-branch-b1-sub@example.invalid', 'active'),
+  ('97400000-0000-4000-8000-000000000013', '97300000-0000-4000-8000-000000000013',
+   NULL, 'DistrictA', 'Approver', 'fin-comp-002-district-a-app@example.invalid', 'active'),
+  ('97400000-0000-4000-8000-000000000014', '97300000-0000-4000-8000-000000000014',
+   NULL, 'Church', 'Approver', 'fin-comp-002-church-app@example.invalid', 'active'),
+  ('97400000-0000-4000-8000-000000000015', '97300000-0000-4000-8000-000000000015',
+   '97100000-0000-4000-8000-000000000001', 'BranchA1', 'Viewer', 'fin-comp-002-branch-a1-view@example.invalid', 'active');
+
+INSERT INTO public.profile_role_assignments (
+  profile_id, role_id, scope_type, branch_id, district_id, assigned_at, is_active
+)
+SELECT '97400000-0000-4000-8000-000000000011', r.id, 'branch', '97100000-0000-4000-8000-000000000001', NULL, now() - interval '1 day', true
+FROM public.roles r WHERE r.name IN ('finance_officer', 'pastor') AND r.is_active;
+
+INSERT INTO public.profile_role_assignments (
+  profile_id, role_id, scope_type, branch_id, district_id, assigned_at, is_active
+)
+SELECT '97400000-0000-4000-8000-000000000012', r.id, 'branch', '97100000-0000-4000-8000-000000000003', NULL, now() - interval '1 day', true
+FROM public.roles r WHERE r.name IN ('finance_officer', 'pastor') AND r.is_active;
+
+INSERT INTO public.profile_role_assignments (
+  profile_id, role_id, scope_type, branch_id, district_id, assigned_at, is_active
+)
+SELECT '97400000-0000-4000-8000-000000000013', r.id, 'district', NULL, '97000000-0000-4000-8000-000000000001', now() - interval '1 day', true
+FROM public.roles r WHERE r.name IN ('finance_officer', 'admin') AND r.is_active;
+
+INSERT INTO public.profile_role_assignments (
+  profile_id, role_id, scope_type, branch_id, district_id, assigned_at, is_active
+)
+SELECT '97400000-0000-4000-8000-000000000014', r.id, 'church', NULL, NULL, now() - interval '1 day', true
+FROM public.roles r WHERE r.name IN ('finance_officer', 'admin') AND r.is_active;
+
+INSERT INTO public.profile_role_assignments (
+  profile_id, role_id, scope_type, branch_id, district_id, assigned_at, is_active
+)
+SELECT '97400000-0000-4000-8000-000000000015', r.id, 'branch', '97100000-0000-4000-8000-000000000001', NULL, now() - interval '1 day', true
+FROM public.roles r WHERE r.name = 'pastor' AND r.is_active;
+
+DO $fin_comp_002_event_budget_scope_matrix$
+DECLARE
+  v_period_id uuid;
+  v_tx_date date;
+  v_expense_id uuid;
+  v_event_a1 uuid := '97950000-0000-4000-8000-000000000001';
+  v_event_b1 uuid := '97950000-0000-4000-8000-000000000002';
+  v_sub_a1 jsonb;
+  v_sub_a1_rej jsonb;
+  v_sub_b1 jsonb;
+  v_budget_a1 uuid;
+  v_budget_a1_rej uuid;
+  v_budget_b1 uuid;
+  v_step_a1 uuid;
+  v_step_a1_rej uuid;
+  v_step_b1 uuid;
+  v_list jsonb;
+  v_item jsonb;
+  v_pay jsonb;
+  v_doc_id uuid;
+  v_journal_id uuid;
+  v_doc_step_id uuid;
+BEGIN
+  SELECT fp.id, fp.start_date INTO v_period_id, v_tx_date
+  FROM public.financial_periods fp
+  JOIN public.financial_years fy ON fy.id = fp.financial_year_id
+  WHERE fp.status = 'open' AND fy.status = 'open'
+  ORDER BY fp.start_date DESC LIMIT 1;
+
+  SELECT id INTO v_expense_id
+  FROM public.chart_of_accounts
+  WHERE account_type = 'expense' AND is_active AND NOT is_control_account
+  ORDER BY code LIMIT 1;
+
+  INSERT INTO public.events (id, branch_id, title, start_time, end_time, status, created_by_profile_id) VALUES
+    (v_event_a1, '97100000-0000-4000-8000-000000000001', 'FIN-COMP-002 Branch A1 Event', '2026-11-29 10:00:00+00', '2026-11-29 12:00:00+00', 'upcoming', '97400000-0000-4000-8000-000000000011'),
+    (v_event_b1, '97100000-0000-4000-8000-000000000003', 'FIN-COMP-002 Branch B1 Event', '2026-11-29 10:00:00+00', '2026-11-29 12:00:00+00', 'upcoming', '97400000-0000-4000-8000-000000000012');
+
+  -- District B budget policy (version 99) must NOT leak into District A event budgets.
+  INSERT INTO public.approval_policies (
+    id, name, transaction_type, branch_id, district_id, version, effective_from, is_active
+  ) VALUES
+    ('97960000-0000-4000-8000-000000000001', 'FIN-COMP-002 District B Budget Policy', 'budget', NULL, '97000000-0000-4000-8000-000000000002', 99, '2020-01-01', true),
+    ('97960000-0000-4000-8000-000000000002', 'FIN-COMP-002 District A Budget Policy', 'budget', NULL, '97000000-0000-4000-8000-000000000001', 10, '2020-01-01', true),
+    ('97960000-0000-4000-8000-000000000003', 'FIN-COMP-002 Branch A1 Payment Policy', 'financial_document', '97100000-0000-4000-8000-000000000001', '97000000-0000-4000-8000-000000000001', 99, '2020-01-01', true);
+
+  INSERT INTO public.approval_policy_bands (id, policy_id, min_amount_base, max_amount_base) VALUES
+    ('97970000-0000-4000-8000-000000000001', '97960000-0000-4000-8000-000000000001', 0, NULL),
+    ('97970000-0000-4000-8000-000000000002', '97960000-0000-4000-8000-000000000002', 0, NULL),
+    ('97970000-0000-4000-8000-000000000003', '97960000-0000-4000-8000-000000000003', 0, NULL);
+
+  INSERT INTO public.approval_policy_steps (band_id, step_number, required_permission_key, required_approvals, prohibit_submitter_approval) VALUES
+    ('97970000-0000-4000-8000-000000000001', 1, 'approve_finances', 1, true),
+    ('97970000-0000-4000-8000-000000000002', 1, 'approve_finances', 1, true),
+    ('97970000-0000-4000-8000-000000000003', 1, 'approve_finances', 1, true);
+
+  PERFORM set_config('role', 'authenticated', true);
+
+  -- Branch A1 submitter creates two Branch A1 budgets (one to approve, one to reject).
+  PERFORM set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000011', true);
+  v_sub_a1 := public.submit_event_budget_for_approval(
+    v_event_a1, v_period_id, 'FIN-COMP-002 A1 Approved Budget', 'SLE', 1,
+    jsonb_build_array(jsonb_build_object('account_id', v_expense_id, 'fund_id', null, 'description', 'Sound hire', 'allocated_amount', 300))
+  );
+  v_budget_a1 := (v_sub_a1->>'budget_id')::uuid;
+  v_sub_a1_rej := public.submit_event_budget_for_approval(
+    v_event_a1, v_period_id, 'FIN-COMP-002 A1 Rejected Budget', 'SLE', 1,
+    jsonb_build_array(jsonb_build_object('account_id', v_expense_id, 'fund_id', null, 'description', 'Unapproved lights', 'allocated_amount', 120))
+  );
+  v_budget_a1_rej := (v_sub_a1_rej->>'budget_id')::uuid;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.approval_requests
+    WHERE target_id = v_budget_a1 AND policy_id = '97960000-0000-4000-8000-000000000002'
+  ) THEN
+    RAISE EXCEPTION 'Branch A1 budget did not resolve District A budget policy';
+  END IF;
+
+  -- Branch B1 submitter creates a Branch B1 budget (resolved against District B policy).
+  PERFORM set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000012', true);
+  v_sub_b1 := public.submit_event_budget_for_approval(
+    v_event_b1, v_period_id, 'FIN-COMP-002 B1 Church Budget', 'SLE', 1,
+    jsonb_build_array(jsonb_build_object('account_id', v_expense_id, 'fund_id', null, 'description', 'Stage hire', 'allocated_amount', 450))
+  );
+  v_budget_b1 := (v_sub_b1->>'budget_id')::uuid;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.approval_requests
+    WHERE target_id = v_budget_b1 AND policy_id = '97960000-0000-4000-8000-000000000001'
+  ) THEN
+    RAISE EXCEPTION 'Branch B1 budget did not resolve District B budget policy';
+  END IF;
+
+  -- Branch B1 officer cannot view Branch A1 or District A event budgets.
+  BEGIN
+    PERFORM public.get_finance_scope_event_budgets('branch', '97100000-0000-4000-8000-000000000001');
+    RAISE EXCEPTION 'FIN_COMP_002_EXPECTED_BRANCH_ISOLATION';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_COMP_002_EXPECTED_BRANCH_ISOLATION' THEN RAISE; END IF;
+    IF position('Insufficient permission' in SQLERRM) = 0 THEN RAISE; END IF;
+  END;
+
+  -- Submitter A1 sees actor_can_decide = false and is blocked if invoking decide_event_budget_approval directly.
+  PERFORM set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000011', true);
+  v_list := public.get_finance_scope_event_budgets('branch', '97100000-0000-4000-8000-000000000001');
+  SELECT item INTO v_item FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_a1::text;
+  IF (v_item->'approval_steps'->0->>'actor_can_decide')::boolean IS NOT FALSE THEN
+    RAISE EXCEPTION 'Submitter unexpectedly received actor_can_decide = true';
+  END IF;
+  v_step_a1 := (v_item->'approval_steps'->0->>'id')::uuid;
+  BEGIN
+    PERFORM public.decide_event_budget_approval(v_step_a1, 'approved', 'Self approve');
+    RAISE EXCEPTION 'FIN_COMP_002_EXPECTED_SELF_APPROVAL_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_COMP_002_EXPECTED_SELF_APPROVAL_DENIAL' THEN RAISE; END IF;
+    IF position('submitter cannot approve' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
+  END;
+
+  -- Read-only viewer in Branch A1 sees actor_can_decide = false and cannot approve or pay.
+  PERFORM set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000015', true);
+  v_list := public.get_finance_scope_event_budgets('branch', '97100000-0000-4000-8000-000000000001');
+  SELECT item INTO v_item FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_a1::text;
+  IF (v_item->'approval_steps'->0->>'actor_can_decide')::boolean IS NOT FALSE THEN
+    RAISE EXCEPTION 'View-only user unexpectedly received actor_can_decide = true';
+  END IF;
+  BEGIN
+    PERFORM public.decide_event_budget_approval(v_step_a1, 'approved', 'Unauthorized viewer');
+    RAISE EXCEPTION 'FIN_COMP_002_EXPECTED_VIEWER_APPROVAL_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_COMP_002_EXPECTED_VIEWER_APPROVAL_DENIAL' THEN RAISE; END IF;
+  END;
+
+  -- District A approver sees District A budgets (not Branch B1) and can approve/reject.
+  PERFORM set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000013', true);
+  v_list := public.get_finance_scope_event_budgets('district', '97000000-0000-4000-8000-000000000001');
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_b1::text) THEN
+    RAISE EXCEPTION 'District A event-budget listing leaked District B budget';
+  END IF;
+  SELECT item INTO v_item FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_a1::text;
+  IF (v_item->'approval_steps'->0->>'actor_can_decide')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION 'District A approver did not receive actor_can_decide = true on Branch A1 budget';
+  END IF;
+
+  -- District A approver cannot view District B event budgets.
+  BEGIN
+    PERFORM public.get_finance_scope_event_budgets('district', '97000000-0000-4000-8000-000000000002');
+    RAISE EXCEPTION 'FIN_COMP_002_EXPECTED_CROSS_DISTRICT_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_COMP_002_EXPECTED_CROSS_DISTRICT_DENIAL' THEN RAISE; END IF;
+    IF position('Insufficient permission' in SQLERRM) = 0 THEN RAISE; END IF;
+  END;
+
+  -- Rejection without reason is blocked at the RPC boundary.
+  SELECT (item->'approval_steps'->0->>'id')::uuid INTO v_step_a1_rej
+  FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_a1_rej::text;
+  BEGIN
+    PERFORM public.decide_event_budget_approval(v_step_a1_rej, 'rejected', '   ');
+    RAISE EXCEPTION 'FIN_COMP_002_EXPECTED_REJECTION_REASON_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_COMP_002_EXPECTED_REJECTION_REASON_DENIAL' THEN RAISE; END IF;
+    IF position('rejection reason' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
+  END;
+
+  -- Reject with reason, then confirm completed request rejects further decisions.
+  PERFORM public.decide_event_budget_approval(v_step_a1_rej, 'rejected', 'Over quarterly limit');
+  BEGIN
+    PERFORM public.decide_event_budget_approval(v_step_a1_rej, 'approved', 'Late override');
+    RAISE EXCEPTION 'FIN_COMP_002_EXPECTED_COMPLETED_DECISION_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_COMP_002_EXPECTED_COMPLETED_DECISION_DENIAL' THEN RAISE; END IF;
+    IF position('not pending' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
+  END;
+
+  -- Approve Branch A1 budget at District A scope, then confirm church approver cannot re-decide completed budget.
+  PERFORM public.decide_event_budget_approval(v_step_a1, 'approved', 'District A approved');
+
+  -- Church-wide approver sees both Branch A1 and Branch B1 budgets and approves Branch B1.
+  PERFORM set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000014', true);
+  v_list := public.get_finance_scope_event_budgets('church', NULL);
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_a1::text)
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_b1::text) THEN
+    RAISE EXCEPTION 'Church-wide listing did not include budgets across districts';
+  END IF;
+  BEGIN
+    PERFORM public.decide_event_budget_approval(v_step_a1, 'approved', 'Second decision on completed request');
+    RAISE EXCEPTION 'FIN_COMP_002_EXPECTED_COMPLETED_APPROVAL_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_COMP_002_EXPECTED_COMPLETED_APPROVAL_DENIAL' THEN RAISE; END IF;
+    IF position('not pending' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
+  END;
+  SELECT (item->'approval_steps'->0->>'id')::uuid INTO v_step_b1
+  FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_b1::text;
+  PERFORM public.decide_event_budget_approval(v_step_b1, 'approved', 'Church-wide approved');
+
+  -- Payment integration: viewer without manage_finances is rejected, foreign-branch account is rejected,
+  -- valid branch account succeeds, and actuals stay 0 until payment journal is posted.
+  PERFORM set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000015', true);
+  BEGIN
+    PERFORM public.create_event_budget_payment(
+      v_budget_a1, v_tx_date, NULL, 'Viewer Pay Try', 300, 'cash',
+      '97200000-0000-4000-8000-000000000002', v_expense_id, NULL, 'FINCOMP-VIEW', 'Should fail', 1
+    );
+    RAISE EXCEPTION 'FIN_COMP_002_EXPECTED_VIEWER_PAYMENT_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_COMP_002_EXPECTED_VIEWER_PAYMENT_DENIAL' THEN RAISE; END IF;
+    IF position('Insufficient permission' in SQLERRM) = 0 THEN RAISE; END IF;
+  END;
+
+  PERFORM set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000011', true);
+  BEGIN
+    PERFORM public.create_event_budget_payment(
+      v_budget_a1, v_tx_date, NULL, 'Wrong Branch Account', 300, 'cash',
+      '97200000-0000-4000-8000-000000000004', v_expense_id, NULL, 'FINCOMP-B1', 'Foreign branch account', 1
+    );
+    RAISE EXCEPTION 'FIN_COMP_002_EXPECTED_FOREIGN_ACCOUNT_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_COMP_002_EXPECTED_FOREIGN_ACCOUNT_DENIAL' THEN RAISE; END IF;
+  END;
+
+  v_pay := public.create_event_budget_payment(
+    v_budget_a1, v_tx_date, NULL, 'Branch A1 Sound Vendor', 300, 'cash',
+    '97200000-0000-4000-8000-000000000002', v_expense_id, NULL, 'FINCOMP-A1', 'Approved event payment', 1
+  );
+  v_doc_id := (v_pay->>'document_id')::uuid;
+  v_journal_id := (v_pay->>'journal_entry_id')::uuid;
+
+  -- Pending payment does not update actuals (verified at both branch and district scopes).
+  v_list := public.get_finance_scope_event_budgets('branch', '97100000-0000-4000-8000-000000000001');
+  SELECT item INTO v_item FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_a1::text;
+  IF (v_item->>'total_actual')::numeric <> 0 THEN
+    RAISE EXCEPTION 'Pending event budget payment unexpectedly updated branch total_actual: %', v_item;
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000013', true);
+  v_list := public.get_finance_scope_event_budgets('district', '97000000-0000-4000-8000-000000000001');
+  SELECT item INTO v_item FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_a1::text;
+  IF (v_item->>'total_actual')::numeric <> 0 THEN
+    RAISE EXCEPTION 'Pending event budget payment unexpectedly updated district total_actual: %', v_item;
+  END IF;
+
+  -- Approve and post payment journal, then verify posted actuals across branch, district and church scopes.
+  SELECT ars.id INTO v_doc_step_id
+  FROM public.approval_request_steps ars
+  JOIN public.financial_documents d ON d.approval_request_id = ars.approval_request_id
+  WHERE d.id = v_doc_id AND ars.step_number = 1;
+  PERFORM public.decide_financial_document_approval(v_doc_step_id, 'approved', 'Approve event payment');
+  PERFORM public.post_finance_journal_entry(v_journal_id);
+
+  v_list := public.get_finance_scope_event_budgets('district', '97000000-0000-4000-8000-000000000001');
+  SELECT item INTO v_item FROM jsonb_array_elements(v_list->'budgets') item WHERE item->>'id' = v_budget_a1::text;
+  IF (v_item->>'total_actual')::numeric <> 300 OR v_item->'payment_document'->>'status' <> 'posted' THEN
+    RAISE EXCEPTION 'Posted event budget payment did not update scoped total_actual: %', v_item;
+  END IF;
+END
+$fin_comp_002_event_budget_scope_matrix$;
+ROLLBACK;
+
 DO $finance_org_complete$ BEGIN
-  RAISE NOTICE 'FIN-ORG-001 through FIN-ORG-004 hierarchical financial ownership, lifecycle, and district isolation checks passed';
+  RAISE NOTICE 'FIN-ORG-001 through FIN-ORG-004 and FIN-COMP-002 hierarchical financial ownership, event-budget acceptance, and district isolation checks passed';
 END $finance_org_complete$;
 

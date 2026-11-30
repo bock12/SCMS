@@ -36,6 +36,8 @@ on:
       - "supabase/migrations/20261124100331_require_distinct_finance_approval_levels.sql"
       - "supabase/migrations/20261125193500_create_secure_internal_financial_transfers.sql"
       - "supabase/migrations/20261125210000_finance_transfer_reconciliation_and_consolidation.sql"
+      - "supabase/migrations/20261130000100_add_scoped_event_budget_listing.sql"
+      - "supabase/migrations/20261130000200_harden_event_budget_scope_and_decisions.sql"
       - "supabase/migrations/20261124014219_add_secure_member_directory_write_api.sql"
       - "supabase/migrations/20261124021521_complete_secure_member_portal_lifecycle.sql"
       - "supabase/migrations/20261124021623_scope_member_directory_and_role_reads.sql"
@@ -1265,6 +1267,12 @@ jobs:
       - name: Apply transfer reconciliation and consolidated journal reporting
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261125210000_finance_transfer_reconciliation_and_consolidation.sql
 
+      - name: Apply scoped event budget listing RPC
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261130000100_add_scoped_event_budget_listing.sql
+
+      - name: Harden event budget scope policy lookup and approval decisions
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261130000200_harden_event_budget_scope_and_decisions.sql
+
       - name: Apply secure member directory write APIs
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261124014219_add_secure_member_directory_write_api.sql
 
@@ -1406,7 +1414,8 @@ jobs:
               'public.create_event_budget_payment(uuid,date,uuid,text,numeric,text,uuid,uuid,uuid,text,text,numeric)',
               'public.get_event_budget_submission_options(uuid)',
               'public.get_my_event_budgets(uuid)',
-              'public.get_event_budgets(uuid)'
+              'public.get_event_budgets(uuid)',
+              'public.get_finance_scope_event_budgets(text,uuid)'
             ] LOOP
               IF NOT has_function_privilege('authenticated', v_signature, 'EXECUTE') THEN
                 RAISE EXCEPTION 'Authenticated role is missing event budget RPC grant: %', v_signature;

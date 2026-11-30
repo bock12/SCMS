@@ -1202,6 +1202,10 @@ export function createMockFinanceRpc(
     }
     if (step.status !== 'pending' || request.status !== 'pending') return fail('Approval step is no longer pending');
     if (!['approved', 'rejected'].includes(args.p_decision)) return fail('Approval decision must be approved or rejected');
+    const comments = String(args.p_comments || '').trim();
+    if (args.p_decision === 'rejected' && !comments) {
+      return fail('A rejection reason is required when rejecting an event budget');
+    }
     if (step.prohibit_submitter_approval && request.submitted_by_profile_id === actor.id) {
       return fail('The budget submitter cannot approve their own event budget', '42501');
     }
@@ -1230,7 +1234,7 @@ export function createMockFinanceRpc(
     state.approvalDecisions.push({
       id: id(state, 'decision'), approval_request_step_id: step.id,
       approver_profile_id: actor.id, decision: args.p_decision,
-      comments: String(args.p_comments || '').trim() || null,
+      comments: comments || null,
       decided_at: new Date().toISOString()
     });
     if (args.p_decision === 'rejected') {
@@ -1368,7 +1372,7 @@ export function createMockFinanceRpc(
       const branch = state.branches.find(item => item.id === budget.branch_id);
       const lines = state.budgetLines.filter(line => line.budget_id === budget.id).map(clone);
       const document = state.documents.find(item => item.source_budget_id === budget.id);
-      const journal = document?.journal_entry_id
+      const journal = document?.status === 'posted' && document?.journal_entry_id
         ? state.journals.find(item => item.id === document.journal_entry_id && item.status === 'posted')
         : null;
       const actual = journal ? state.journalLines

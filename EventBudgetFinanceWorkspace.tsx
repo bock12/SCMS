@@ -13,13 +13,13 @@ import {
 import { getFinanceConfiguration, getFinanceScopeTransactionOptions, type FinanceConfiguration, type FinanceOwnershipScope, type FinanceScopeOption } from './financeConfigurationService';
 import type { FinancialPaymentMethod } from './financeTransactionService';
 
-interface Props { branchId: string | null; profileId: string | null; scope?: FinanceOwnershipScope; scopeOptions?: FinanceScopeOption[]; fixedEvent?: { id: string; title: string; finance_event_id?: string; branch_id?: string }; submissionOnly?: boolean; }
+interface Props { branchId: string | null; profileId: string | null; scope?: FinanceOwnershipScope; scopeOptions?: FinanceScopeOption[]; fixedEvent?: { id: string; title: string; finance_event_id?: string; branch_id?: string }; submissionOnly?: boolean; canManageFinances?: boolean; }
 type BudgetRecord = Record<string, any>;
 type WorkspaceConfiguration = Pick<FinanceConfiguration, 'currencies' | 'baseCurrencyCode' | 'chartAccounts' | 'funds' | 'periods'> & { financialAccounts?: FinanceConfiguration['financialAccounts'] };
 const fieldClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50';
 
-export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profileId, scope, scopeOptions = [], fixedEvent, submissionOnly = false }) => {
+export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profileId, scope, scopeOptions = [], fixedEvent, submissionOnly = false, canManageFinances = true }) => {
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [events, setEvents] = useState<Array<{ id: string; title: string; finance_event_id?: string; branch_id?: string }>>(fixedEvent ? [fixedEvent] : []);
   const [showSubmit, setShowSubmit] = useState(false);
@@ -278,7 +278,7 @@ export const EventBudgetFinanceWorkspace: React.FC<Props> = ({ branchId, profile
           {budgets.map(budget => {
             const myStep = (budget.approval_steps || []).find((step: any) =>
               step.actor_can_decide === true);
-            const canPay = budget.status === 'approved' && !budget.payment_document_id;
+            const canPay = canManageFinances && budget.status === 'approved' && !budget.payment_document_id;
             return (
               <article key={budget.id} className="rounded-xl border border-slate-200 bg-white p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">

@@ -390,4 +390,111 @@ describe('event budget mock finance RPC lifecycle', () => {
     expect(approved.error).toBeNull();
     expect(approved.data.status).toBe('approved');
   });
+
+  test('enforces FIN-COMP-002 scope isolation, approval safeguards and branch account checks', async () => {
+    const ctx = fixture();
+    ctx.seed(state => {
+      state.permissions.push(
+        { profile_id: 'branch-a-viewer', permission: 'view_finances', branch_id: 'branch-a' },
+        { profile_id: 'branch-b-officer', permission: 'manage_finances', branch_id: 'branch-b' },
+        { profile_id: 'branch-b-officer', permission: 'approve_finances', branch_id: 'branch-b' },
+        { profile_id: 'branch-b-officer', permission: 'manage_events', branch_id: 'branch-b' },
+        { profile_id: 'branch-b-officer', permission: 'submit_event_budgets', branch_id: 'branch-b' },
+        { profile_id: 'district-viewer', permission: 'approve_finances', branch_id: null, district_id: 'district-a' },
+        { profile_id: 'church-viewer', permission: 'approve_finances', branch_id: null, district_id: null }
+      );
+      state.profiles.push(
+        { id: 'branch-a-viewer', auth_user_id: 'user-branch-a-viewer', status: 'active' },
+        { id: 'branch-b-officer', auth_user_id: 'user-branch-b-officer', status: 'active' }
+      );
+      state.financialAccounts.push({
+        id: 'cash-account-b', branch_id: 'branch-b', district_id: 'district-b',
+        currency_code: 'SLL', is_active: true, chart_account_id: 'cash-chart'
+      });
+      // District B policy with higher version must not override Branch A policy.
+      state.approvalPolicies.push({
+        id: 'district-b-budget-policy', is_active: true, transaction_type: 'budget',
+        branch_id: null, district_id: 'district-b', min_amount: 0.01, max_amount: null,
+        version: 99, effective_from: '2026-01-01', approver_profile_ids: ['branch-b-officer']
+      });
+      state.approvalPolicyBands.push({
+        id: 'district-b-budget-band', policy_id: 'district-b-budget-policy', min_amount_base: 0, max_amount_base: null
+      });
+      state.approvalPolicySteps.push({
+        id: 'district-b-budget-step', band_id: 'district-b-budget-band', step_number: 1,
+        required_permission_key: 'approve_finances', required_approvals: 1, prohibit_submitter_approval: true
+      });
+    });
+
+    const submitted = await ctx.rpc.rpc('submit_event_budget_for_approval', submitArgs);
+    expect(submitted.error).toBeNull();
+    expect(ctx.read().approvalRequests[0].policy_id).toBe('budget-policy');
+    const stepId = ctx.read().approvalSteps[0].id;
+
+    // Cross-branch / cross-district isolation.
+    ctx.setUser('user-branch-b-officer');
+    const crossBranchList = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'branch', p_scope_id: 'branch-a'
+    });
+    expect(crossBranchList.error?.code).toBe('42501');
+    const crossDistrictList = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'district', p_scope_id: 'district-a'
+    });
+    expect(crossDistrictList.error?.code).toBe('42501');
+    const foreignApproverTry = await ctx.rpc.rpc('decide_event_budget_approval', {
+      p_request_step_id: stepId, p_decision: 'approved', p_comments: 'Cross-branch try'
+    });
+    expect(foreignApproverTry.error?.code).toBe('42501');
+
+    // Submitter self-approval blocked.
+    ctx.setUser('user-creator');
+    const selfApprove = await ctx.rpc.rpc('decide_event_budget_approval', {
+      p_request_step_id: stepId, p_decision: 'approved', p_comments: 'Self approve'
+    });
+    expect(selfApprove.error?.code).toBe('42501');
+
+    // Read-only viewer cannot approve or create payment.
+    ctx.setUser('user-branch-a-viewer');
+    const viewerList = await ctx.rpc.rpc('get_finance_scope_event_budgets', {
+      p_scope_type: 'branch', p_scope_id: 'branch-a'
+    });
+    expect(viewerList.error).toBeNull();
+    expect(viewerList.data.budgets[0].approval_steps[0].actor_can_decide).toBe(false);
+    const viewerApprove = await ctx.rpc.rpc('decide_event_budget_approval', {
+      p_request_step_id: stepId, p_decision: 'approved', p_comments: 'Viewer try'
+    });
+    expect(viewerApprove.error?.code).toBe('42501');
+
+    // Rejection without reason is prevented.
+    ctx.setUser('user-district-viewer');
+    const missingReason = await ctx.rpc.rpc('decide_event_budget_approval', {
+      p_request_step_id: stepId, p_decision: 'rejected', p_comments: '   '
+    });
+    expect(missingReason.error?.message).toContain('rejection reason is required');
+
+    // District approver approves, and completed request rejects further decisions.
+    const districtApprove = await ctx.rpc.rpc('decide_event_budget_approval', {
+      p_request_step_id: stepId, p_decision: 'approved', p_comments: 'District approved'
+    });
+    expect(districtApprove.error).toBeNull();
+    expect(districtApprove.data.status).toBe('approved');
+
+    ctx.setUser('user-church-viewer');
+    const afterCompletion = await ctx.rpc.rpc('decide_event_budget_approval', {
+      p_request_step_id: stepId, p_decision: 'approved', p_comments: 'Duplicate post-completion decision'
+    });
+    expect(afterCompletion.error?.message).toContain('no longer pending');
+
+    // Viewer without manage_finances cannot pay; foreign-branch financial account is rejected.
+    ctx.setUser('user-branch-a-viewer');
+    const viewerPay = await ctx.rpc.rpc('create_event_budget_payment', paymentArgs(submitted.data.budget_id));
+    expect(viewerPay.error?.code).toBe('42501');
+
+    ctx.setUser('user-creator');
+    const wrongAccountPay = await ctx.rpc.rpc('create_event_budget_payment', paymentArgs(submitted.data.budget_id, {
+      p_financial_account_id: 'cash-account-b'
+    }));
+    expect(wrongAccountPay.error).not.toBeNull();
+    expect(ctx.read().documents).toHaveLength(0);
+  });
 });

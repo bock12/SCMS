@@ -290,6 +290,183 @@ test.describe('SCMS source-linked finance browser acceptance', () => {
     await expect(budgetCard.getByRole('button', { name: 'Create canonical payment' })).toHaveCount(0);
   });
 
+  test('event budget scopes isolate church, district, branch and read-only finance permissions', async ({ page }) => {
+    const identities = await signInAndSeed(page);
+
+    const scopeFixture = await page.evaluate(({ submitter }: any) => {
+      const databaseKey = 'faithconnect_db_v2';
+      const database = JSON.parse(localStorage.getItem(databaseKey) || '{}');
+      const financeState = JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}');
+
+      const districtA = { id: 'pw-dist-a', name: 'District A', status: 'active' };
+      const districtB = { id: 'pw-dist-b', name: 'District B', status: 'active' };
+      const branchA = { id: submitter.branchId, district_id: districtA.id, name: 'Branch A1', code: 'PW-A1', status: 'active' };
+      const branchB = { id: 'pw-branch-b1', district_id: districtB.id, name: 'Branch B1', code: 'PW-B1', status: 'active' };
+
+      database.districts = [districtA, districtB];
+      database.church_branches = [branchA, branchB];
+
+      const profiles = (database.profiles || []).filter((p: any) => p.auth_user_id && !['suspended', 'archived'].includes(p.status));
+      const viewer = profiles.find((p: any) => p.id !== submitter.profileId && p.branch_id === submitter.branchId);
+      const otherUsers = profiles.filter((p: any) => p.id !== submitter.profileId && p.id !== viewer?.id);
+      if (!viewer || otherUsers.length < 2) {
+        throw new Error('Need viewer + district/church test profiles in local mock DB.');
+      }
+      const districtOfficer = otherUsers[0];
+      const churchOfficer = otherUsers[1];
+      districtOfficer.branch_id = submitter.branchId;
+      churchOfficer.branch_id = null;
+
+      let viewerRole = (database.roles || []).find((r: any) => r.name === 'pw_finance_viewer');
+      if (!viewerRole) {
+        viewerRole = { id: 'pw-finance-viewer-role', name: 'pw_finance_viewer', is_active: true };
+        database.roles.push(viewerRole);
+      }
+      let viewPerm = (database.permissions || []).find((p: any) => p.key === 'view_finances');
+      if (!viewPerm) {
+        viewPerm = { id: 'pw-source-view_finances', key: 'view_finances' };
+        database.permissions.push(viewPerm);
+      }
+      database.role_permissions = (database.role_permissions || []).filter((l: any) => l.role_id !== viewerRole.id);
+      database.role_permissions.push({ role_id: viewerRole.id, permission_id: viewPerm.id });
+
+      const financeRole = (database.roles || []).find((r: any) => r.name === 'finance_officer');
+      database.profile_role_assignments = (database.profile_role_assignments || []).filter((a: any) =>
+        ![viewer.id, districtOfficer.id, churchOfficer.id].includes(a.profile_id)
+      );
+      database.profile_role_assignments.push(
+        {
+          id: 'pw-scope-viewer', profile_id: viewer.id, role_id: viewerRole.id,
+          scope_type: 'branch', branch_id: submitter.branchId, district_id: null,
+          assigned_by_profile_id: submitter.profileId, assigned_at: new Date(Date.now() - 1000).toISOString(),
+          expires_at: null, is_active: true
+        },
+        {
+          id: 'pw-scope-district', profile_id: districtOfficer.id, role_id: financeRole.id,
+          scope_type: 'district', branch_id: null, district_id: districtA.id,
+          assigned_by_profile_id: submitter.profileId, assigned_at: new Date(Date.now() - 1000).toISOString(),
+          expires_at: null, is_active: true
+        },
+        {
+          id: 'pw-scope-church', profile_id: churchOfficer.id, role_id: financeRole.id,
+          scope_type: 'church', branch_id: null, district_id: null,
+          assigned_by_profile_id: submitter.profileId, assigned_at: new Date(Date.now() - 1000).toISOString(),
+          expires_at: null, is_active: true
+        }
+      );
+
+      database.events = (database.events || []).filter((e: any) => e.id !== 'pw-scope-event-b1');
+      database.events.push({
+        id: 'pw-scope-event-b1',
+        finance_event_id: '8f000000-0000-4000-8000-000000000099',
+        branch_id: branchB.id,
+        title: 'District B Event',
+        start_time: '2026-11-29T10:00:00.000Z',
+        end_time: '2026-11-29T12:00:00.000Z',
+        status: 'upcoming',
+        created_by_profile_id: submitter.profileId
+      });
+      localStorage.setItem(databaseKey, JSON.stringify(database));
+
+      financeState.budgets.push({
+        id: 'pw-budget-b1',
+        name: 'District B Isolated Budget',
+        budget_type: 'event',
+        branch_id: branchB.id,
+        event_id: '8f000000-0000-4000-8000-000000000099',
+        period_id: 'pw-source-period',
+        currency_code: 'SLL',
+        exchange_rate_to_base: 1,
+        base_currency_code: 'SLL',
+        status: 'pending_approval',
+        submitted_by_profile_id: submitter.profileId,
+        approval_request_id: 'pw-req-b1',
+        total_budget: 450,
+        approved_at: null,
+        payment_document_id: null,
+        created_at: new Date().toISOString()
+      });
+      financeState.budgetLines.push({
+        id: 'pw-budget-line-b1',
+        budget_id: 'pw-budget-b1',
+        account_id: 'pw-source-expense-chart',
+        fund_id: null,
+        description: 'District B stage setup',
+        allocated_amount: 450
+      });
+      financeState.approvalRequests.push({
+        id: 'pw-req-b1', transaction_type: 'budget', target_id: 'pw-budget-b1',
+        branch_id: branchB.id, status: 'pending', policy_id: 'pw-source-budget-policy',
+        submitted_by_profile_id: submitter.profileId, amount_base: 450
+      });
+      financeState.approvalSteps.push({
+        id: 'pw-step-b1', approval_request_id: 'pw-req-b1', step_order: 1,
+        required_permission_key: 'approve_finances', required_approvals: 1,
+        prohibit_submitter_approval: true, status: 'pending'
+      });
+      localStorage.setItem('scms_mock_finance_v2', JSON.stringify(financeState));
+
+      return {
+        viewerAuthId: viewer.auth_user_id,
+        districtAuthId: districtOfficer.auth_user_id,
+        churchAuthId: churchOfficer.auth_user_id,
+        districtId: districtA.id
+      };
+    }, { submitter: identities.submitter });
+
+    // Submit a Branch A1 budget as the branch officer.
+    await page.goto('/#/portal/finance?tab=event_budgets');
+    await page.getByRole('button', { name: 'Submit budget', exact: true }).click();
+    await page.getByLabel('Church event').selectOption('pw-source-event');
+    await page.getByLabel('Budget name').fill('District A Scoped Budget');
+    await page.getByLabel('Financial period').selectOption('pw-source-period');
+    await page.getByLabel('Budget amount').fill('250');
+    await page.getByLabel('Expense account').selectOption('pw-source-expense-chart');
+    await page.getByLabel('Budget line description').fill('Branch A1 sound system');
+    await page.getByRole('button', { name: 'Submit for approval', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Event budget submitted into the canonical approval workflow' })).toBeVisible();
+
+    // Branch A1 view-only user sees Branch A1 budget only, without Approve/Reject/Pay buttons.
+    await switchUser(page, scopeFixture.viewerAuthId, 'event_budgets');
+    await expect(page.getByText('District A Scoped Budget')).toBeVisible();
+    await expect(page.getByText('District B Isolated Budget')).toHaveCount(0);
+    const viewerCard = page.locator('article').filter({ hasText: 'District A Scoped Budget' }).first();
+    await expect(viewerCard.getByRole('button', { name: 'Approve budget', exact: true })).toHaveCount(0);
+    await expect(viewerCard.getByRole('button', { name: 'Create canonical payment' })).toHaveCount(0);
+
+    // District A officer switches to District A scope, sees Branch A1 (not District B), and approves.
+    await switchUser(page, scopeFixture.districtAuthId, 'event_budgets');
+    await page.getByLabel('Finance configuration scope').selectOption(`district:${scopeFixture.districtId}`);
+    await expect(page.getByText('District A Scoped Budget')).toBeVisible();
+    await expect(page.getByText('District B Isolated Budget')).toHaveCount(0);
+    const districtCard = page.locator('article').filter({ hasText: 'District A Scoped Budget' }).first();
+    await expect(districtCard.getByRole('button', { name: 'Approve budget', exact: true })).toBeVisible();
+    await districtCard.getByRole('button', { name: 'Approve budget', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Event budget approved successfully' })).toBeVisible();
+
+    // District A officer can create canonical payment using Branch A1's financial account.
+    await expect(districtCard.getByRole('button', { name: 'Create canonical payment' })).toBeVisible();
+    await districtCard.getByRole('button', { name: 'Create canonical payment' }).click();
+    await page.getByLabel('Financial account').selectOption('pw-source-cash-account');
+    await page.getByRole('button', { name: 'Create payment', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Canonical payment created' })).toBeVisible();
+
+    // View-only user confirms pending payment does NOT update Actual posted.
+    await switchUser(page, scopeFixture.viewerAuthId, 'event_budgets');
+    const pendingViewerCard = page.locator('article').filter({ hasText: 'District A Scoped Budget' }).first();
+    await expect(pendingViewerCard.getByText('Actual posted').locator('..').getByText('SLL 0', { exact: true })).toBeVisible();
+
+    // Church-wide officer sees both Branch A1 and District B budgets at Church-wide scope and approves District B.
+    await switchUser(page, scopeFixture.churchAuthId, 'event_budgets');
+    await page.getByLabel('Finance configuration scope').selectOption('church:church');
+    await expect(page.getByText('District A Scoped Budget')).toBeVisible();
+    await expect(page.getByText('District B Isolated Budget')).toBeVisible();
+    const churchBCard = page.locator('article').filter({ hasText: 'District B Isolated Budget' }).first();
+    await expect(churchBCard.getByRole('button', { name: 'Approve budget', exact: true })).toBeVisible();
+    await churchBCard.getByRole('button', { name: 'Approve budget', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Event budget approved successfully' })).toBeVisible();
+  });
+
   test('department requisition submission, approval, partial payments and posting stay source-linked', async ({ page }) => {
     const identities = await signInAndSeed(page);
 
