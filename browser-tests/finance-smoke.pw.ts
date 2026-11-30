@@ -27,6 +27,14 @@ test.describe('SCMS finance browser smoke', () => {
       );
       if (!actor) throw new Error(`No church profile found for signed-in mock user ${authUserId || '(unknown)'}.`);
 
+      // The mock finance RPC resolves authoritative branch metadata from the
+      // shared mock directory, not from the isolated finance transaction store.
+      database.church_branches = Array.isArray(database.church_branches) ? database.church_branches : [];
+      database.church_branches = [
+        ...database.church_branches.filter((branch: any) => branch.id !== actor.branch_id),
+        { id: actor.branch_id, district_id: null, name: 'Main Branch', status: 'active' }
+      ];
+
       database.roles = Array.isArray(database.roles) ? database.roles : [];
       database.permissions = Array.isArray(database.permissions) ? database.permissions : [];
       database.role_permissions = Array.isArray(database.role_permissions) ? database.role_permissions : [];
@@ -244,11 +252,6 @@ test.describe('SCMS finance browser smoke', () => {
       if (candidates.length < 2) throw new Error('Two additional active profiles in the submitter branch are required for browser approval coverage.');
 
       const financeState = JSON.parse(localStorage.getItem(financeKey) || '{}');
-      // Keep the canonical branch and transfer-policy scope intact when the
-      // approval fixture is enriched after the document approval lifecycle.
-      financeState.branches = [{
-        id: submitter.branch_id, district_id: null, name: 'Main Branch', status: 'active'
-      }];
       const transferPolicy = (financeState.approvalPolicies || []).find((policy: any) =>
         policy.transaction_type === 'financial_transfer'
       );
@@ -434,7 +437,6 @@ test.describe('SCMS finance browser smoke', () => {
     await page.evaluate(() => {
       const key = 'scms_mock_finance_v2';
       const state = JSON.parse(localStorage.getItem(key) || '{}');
-      state.branches = [{ id: 'branch-1', district_id: null, name: 'Main Branch', status: 'active' }];
       state.approvalPolicies = (state.approvalPolicies || []).filter((item: any) =>
         item.transaction_type !== 'financial_transfer'
       );
