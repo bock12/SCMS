@@ -171,6 +171,76 @@ export function buildPostedFinanceReport(
   };
 }
 
+export interface FinanceTrialBalanceRow extends FinanceReportAccountBalance {
+  debit_balance: number;
+  credit_balance: number;
+}
+
+export interface FinanceTrialBalanceCurrencySummary {
+  base_currency_code: string;
+  total_debits: number;
+  total_credits: number;
+  difference: number;
+  is_balanced: boolean;
+}
+
+export interface FinanceTrialBalanceReport {
+  rows: FinanceTrialBalanceRow[];
+  currency_summaries: FinanceTrialBalanceCurrencySummary[];
+}
+
+/**
+ * Builds a cumulative trial balance from posted account balances. Each
+ * currency is balanced independently; normal-balance reversals are moved to
+ * the opposite side rather than displayed as negative debit/credit amounts.
+ */
+export function buildFinanceTrialBalance(
+  accountBalances: FinanceReportAccountBalance[],
+  tolerance = 0.01
+): FinanceTrialBalanceReport {
+  const rows = accountBalances.map(account => {
+    const balance = Number(account.balance || 0);
+    const normalSide = account.normal_balance === 'credit' ||
+      (!account.normal_balance && ['liability', 'equity', 'income'].includes(account.account_type))
+      ? 'credit'
+      : 'debit';
+    const signedNormalBalance = normalSide === 'credit' ? balance : balance;
+    const debit_balance = normalSide === 'credit'
+      ? Math.max(0, -signedNormalBalance)
+      : Math.max(0, signedNormalBalance);
+    const credit_balance = normalSide === 'credit'
+      ? Math.max(0, signedNormalBalance)
+      : Math.max(0, -signedNormalBalance);
+    return { ...account, debit_balance, credit_balance };
+  }).sort((a, b) =>
+    a.base_currency_code.localeCompare(b.base_currency_code) ||
+    a.account_code.localeCompare(b.account_code)
+  );
+
+  const summaries = new Map<string, FinanceTrialBalanceCurrencySummary>();
+  for (const row of rows) {
+    const summary = summaries.get(row.base_currency_code) || {
+      base_currency_code: row.base_currency_code,
+      total_debits: 0,
+      total_credits: 0,
+      difference: 0,
+      is_balanced: true
+    };
+    summary.total_debits += row.debit_balance;
+    summary.total_credits += row.credit_balance;
+    summary.difference = summary.total_debits - summary.total_credits;
+    summary.is_balanced = Math.abs(summary.difference) <= tolerance;
+    summaries.set(row.base_currency_code, summary);
+  }
+
+  return {
+    rows,
+    currency_summaries: [...summaries.values()].sort((a, b) =>
+      a.base_currency_code.localeCompare(b.base_currency_code)
+    )
+  };
+}
+
 export interface FinanceConsolidatedAccountBalance extends FinanceReportAccountBalance {
   elimination_amount: number;
   consolidated_balance: number;
