@@ -1601,6 +1601,26 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
 
               <button
                 type="button"
+                onClick={() => setWorkspaceTab('giving')}
+                className={`w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition-colors cursor-pointer ${
+                  workspaceTab === 'giving'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-50 text-slate-800 hover:bg-slate-100'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <Gift size={18} className="shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold">Member Giving Verification</div>
+                    <div className={`text-[11px] ${workspaceTab === 'giving' ? 'text-slate-300' : 'text-slate-500'}`}>
+                      Verify member submissions before receipt creation
+                    </div>
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setWorkspaceTab('gateways')}
                 className={`w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition-colors cursor-pointer ${
                   workspaceTab === 'gateways'
