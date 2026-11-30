@@ -159,6 +159,7 @@ const getPortalPageMeta = (pathname: string, search: string): { section: string;
     const financeTabTitles: Record<string, string> = {
       ledger: 'Financial Ledger',
       documents: 'Documents & Approvals',
+      giving: 'Member Giving Verification',
       transfers: 'Internal Transfers',
       requisitions: 'Ministry Proposals',
       event_budgets: 'Event Budgets',
