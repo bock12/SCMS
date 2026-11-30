@@ -5,7 +5,7 @@ function fixture(options: { churchFinance?: boolean; districtFinance?: boolean; 
   const state: MockFinanceState = {
     ...createEmptyMockFinanceState(),
     profiles: [
-      { id: 'creator', auth_user_id: 'user-creator', branch_id: 'branch-a', first_name: 'Test', last_name: 'Submitter', membership_status: 'active', record_status: 'active' },
+      { id: 'creator', auth_user_id: 'user-creator', branch_id: 'branch-a', first_name: 'Test', last_name: 'Submitter', membership_status: 'active', record_status: 'active', portal_access_status: 'active' },
       { id: 'approver-1', auth_user_id: 'user-approver-1', branch_id: 'branch-a', membership_status: 'active', record_status: 'active' },
       { id: 'approver-2', auth_user_id: 'user-approver-2', branch_id: 'branch-a', membership_status: 'active', record_status: 'active' },
       { id: 'member', auth_user_id: 'user-member', branch_id: 'branch-a', membership_status: 'active', record_status: 'active', portal_access_status: 'active' }
@@ -224,6 +224,8 @@ describe('mock member giving submission workflow', () => {
       p_payment_method: 'cash', p_idempotency_key: 'giving-denied'
     });
     expect(denied.error?.code).toBe('42501');
+    const historyDenied = await ctx.rpc.rpc('get_my_giving_submissions');
+    expect(historyDenied.error?.code).toBe('42501');
     expect(ctx.read().givingSubmissions).toHaveLength(0);
   });
 
