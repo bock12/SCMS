@@ -7,6 +7,7 @@ import { EventWorkspaceModal } from './EventWorkspaceModal';
 import { MemberTransfersAdminTab } from './MemberTransfersAdminTab';
 import { registerEventMember, registerEventGuest, cancelEventRegistration } from './eventRegistrationService';
 import { getGivingConfig } from './givingConfig';
+import { getMonthToDatePostedGivingTotal } from './financeDashboardMetricsService';
 import { PaymentChannelsWorkspace } from './PaymentChannelsWorkspace';
 import { getMyFinanceScopes, type FinanceOwnershipScope, type FinanceScopeOption } from './financeConfigurationService';
 import { getRequisitions, saveRequisitions, getDepartmentFinancialStanding } from './requisitionService';
@@ -449,29 +450,25 @@ const StatsCard = ({ title, value, icon: Icon, color, subtitle, compact = false 
 );
 
 const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) => {
-  const [stats, setStats] = useState({ members: 0, ministries: 6, streams: 0, donations: 2580, resources: 0, publishedSurveys: 0, surveyResponses: 0 });
+  const [stats, setStats] = useState<{ members: number; ministries: number; streams: number; donations: number | null; resources: number; publishedSurveys: number; surveyResponses: number }>({ members: 0, ministries: 6, streams: 0, donations: null, resources: 0, publishedSurveys: 0, surveyResponses: 0 });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchStats = async () => {
-      const [members, streams, financials, resources, surveys, surveyResponses] = await Promise.all([
+      const [members, streams, giving, resources, surveys, surveyResponses] = await Promise.all([
         supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('membership_status', 'active'),
         supabase.from('streams').select('*', { count: 'exact', head: true }),
-        supabase.from('financial_records').select('*'),
+        getMonthToDatePostedGivingTotal(),
         supabase.from('church_resources').select('*', { count: 'exact', head: true }).eq('status', 'published'),
         supabase.from('event_surveys').select('*', { count: 'exact', head: true }).eq('status', 'published'),
         supabase.from('event_survey_responses').select('*', { count: 'exact', head: true })
       ]);
       
-      const totalGiving = financials.data 
-        ? financials.data.reduce((sum: number, item: any) => sum + (Number(item.amount) || 0), 0)
-        : 2580;
-
       setStats({
         members: members.count ?? 0,
         ministries: 6,
         streams: streams.count || 4,
-        donations: totalGiving,
+        donations: giving.error ? null : giving.data,
         resources: resources.count ?? 0,
         publishedSurveys: surveys.count ?? 0,
         surveyResponses: surveyResponses.count ?? 0
@@ -488,7 +485,7 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
         <StatsCard title="Active Congregants" value={stats.members} subtitle="Registered church members" icon={Users} color="bg-indigo-600" />
         <StatsCard title="Active Ministries" value={stats.ministries} subtitle="Worship, Youth, Media, Ushers" icon={Building2} color="bg-emerald-600" />
-        <StatsCard title="Month-To-Date Giving" value={`${stats.donations.toLocaleString()}`} subtitle="Tithes, Offering, Building" icon={DollarSign} color="bg-amber-600" />
+        <StatsCard title="Month-To-Date Giving" value={stats.donations === null ? '—' : stats.donations.toLocaleString()} subtitle={stats.donations === null ? 'Finance scope unavailable' : 'Posted income only'} icon={DollarSign} color="bg-amber-600" />
         <StatsCard title="Sanctuary Broadcasts" value={stats.streams} subtitle="Live and scheduled services" icon={Video} color="bg-rose-600" />
       </div>
 
