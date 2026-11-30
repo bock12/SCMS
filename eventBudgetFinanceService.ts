@@ -1,4 +1,5 @@
 import { financeSupabase } from './financeSupabaseClient';
+import type { FinanceOwnershipScope } from './financeConfigurationService';
 import { getFinanceEventUuid, type FinanceEventIdentity } from './eventFinanceIdentity';
 import type { FinancialPaymentMethod } from './financeTransactionService';
 
@@ -116,6 +117,17 @@ export async function getEventBudgets(
   client: RpcClient = defaultRpcClient
 ): Promise<RpcResponse<{ budgets: Array<Record<string, any>> }>> {
   return client.rpc('get_event_budgets', { p_branch_id: branchId ?? null });
+}
+
+/** Lists canonical event budgets for exactly one authorized church, district or branch scope. */
+export async function getFinanceScopeEventBudgets(
+  scope: FinanceOwnershipScope,
+  client: RpcClient = defaultRpcClient
+): Promise<RpcResponse<{ budgets: Array<Record<string, any>> }>> {
+  return client.rpc('get_finance_scope_event_budgets', {
+    p_scope_type: scope.type,
+    p_scope_id: scope.id
+  });
 }
 
 
