@@ -393,6 +393,55 @@ END
 $branch_scope_discovery$;
 ROLLBACK;
 
+-- Event-budget listing uses the same exact church, district and branch scope boundaries.
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000001', true);
+DO $district_event_budget_listing$
+DECLARE v_result jsonb;
+BEGIN
+  v_result := public.get_finance_scope_event_budgets(
+    'district', '97000000-0000-4000-8000-000000000001'
+  );
+  IF jsonb_typeof(v_result->'budgets') <> 'array' THEN
+    RAISE EXCEPTION 'District event-budget listing did not return a budgets array';
+  END IF;
+  BEGIN
+    PERFORM public.get_finance_scope_event_budgets('church', null);
+    RAISE EXCEPTION 'FIN_ORG_EXPECTED_CHURCH_EVENT_BUDGET_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_ORG_EXPECTED_CHURCH_EVENT_BUDGET_DENIAL' THEN RAISE; END IF;
+    IF position('Insufficient permission' in SQLERRM) = 0 THEN RAISE; END IF;
+  END;
+END
+$district_event_budget_listing$;
+ROLLBACK;
+
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '97300000-0000-4000-8000-000000000002', true);
+DO $branch_event_budget_listing$
+DECLARE v_result jsonb;
+BEGIN
+  v_result := public.get_finance_scope_event_budgets(
+    'branch', '97100000-0000-4000-8000-000000000001'
+  );
+  IF jsonb_typeof(v_result->'budgets') <> 'array' THEN
+    RAISE EXCEPTION 'Branch event-budget listing did not return a budgets array';
+  END IF;
+  BEGIN
+    PERFORM public.get_finance_scope_event_budgets(
+      'district', '97000000-0000-4000-8000-000000000001'
+    );
+    RAISE EXCEPTION 'FIN_ORG_EXPECTED_DISTRICT_EVENT_BUDGET_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_ORG_EXPECTED_DISTRICT_EVENT_BUDGET_DENIAL' THEN RAISE; END IF;
+    IF position('Insufficient permission' in SQLERRM) = 0 THEN RAISE; END IF;
+  END;
+END
+$branch_event_budget_listing$;
+ROLLBACK;
+
 -- District and branch approval policy writes must stay at their exact ownership scope.
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -509,6 +558,13 @@ BEGIN
   END IF;
   IF NOT has_function_privilege('authenticated', 'private.has_permission_for_district(text,uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Authenticated role is missing district permission helper execution';
+  END IF;
+  IF has_function_privilege('anon', 'public.get_finance_scope_event_budgets(text,uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.get_finance_scope_event_budgets(text,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Scoped event-budget listing must not be executable by anon or service_role';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.get_finance_scope_event_budgets(text,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Authenticated role is missing scoped event-budget listing execution';
   END IF;
   IF has_function_privilege('anon', 'public.save_finance_scope_approval_policies(text,uuid,jsonb,jsonb,jsonb)', 'EXECUTE')
      OR has_function_privilege('service_role', 'public.save_finance_scope_approval_policies(text,uuid,jsonb,jsonb,jsonb)', 'EXECUTE') THEN
