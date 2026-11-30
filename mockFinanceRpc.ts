@@ -551,7 +551,7 @@ export function createMockFinanceRpc(
       p_scope_type: 'branch', p_scope_id: submission.branch_id, p_document_type: 'receipt',
       p_transaction_date: String(submission.submitted_at).slice(0,10),
       p_profile_id: submission.member_profile_id,
-      p_party_name: [member?.first_name, member?.last_name].filter(Boolean).join(' '),
+      p_party_name: [member?.first_name, member?.last_name].filter(Boolean).join(' ') || 'Member Giving',
       p_amount: submission.amount, p_currency_code: submission.currency_code,
       p_payment_method: submission.payment_method, p_financial_account_id: args.p_financial_account_id,
       p_category_account_id: args.p_income_account_id, p_fund_id: submission.fund_id,
