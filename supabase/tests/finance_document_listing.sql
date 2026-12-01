@@ -11,6 +11,7 @@ DECLARE
   v_approver_profile_id uuid := '96000000-0000-4000-8000-000000000013';
   v_financial_account_id uuid := '96000000-0000-4000-8000-000000000007';
   v_income_chart_id uuid := '96000000-0000-4000-8000-000000000005';
+  v_expense_chart_id uuid := '96000000-0000-4000-8000-000000000006';
   v_policy_id uuid := '96000000-0000-4000-8000-000000000022';
   v_band_id uuid := '96000000-0000-4000-8000-000000000023';
   v_no_access_auth_id uuid := '97000000-0000-4000-8000-000000000001';
@@ -44,8 +45,8 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub', v_creator_auth_id::text, true);
   v_created := public.create_financial_document_transaction(
-    'receipt', v_transaction_date, v_branch_id, NULL, 'Listing API Donor', 42,
-    'SLE', 'cash', v_financial_account_id, v_income_chart_id,
+    'payment', v_transaction_date, v_branch_id, NULL, 'Listing API Supplier', 42,
+    'SLE', 'cash', v_financial_account_id, v_expense_chart_id,
     NULL, 'FIN-INT-LISTING', 'Finance document listing API test', 1
   );
 
