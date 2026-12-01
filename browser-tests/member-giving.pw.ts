@@ -277,6 +277,19 @@ test.describe('SCMS member giving workflow', () => {
     await expect(page.getByText('Your submission is recorded for finance-team verification. It is not an official receipt yet.')).toBeVisible();
     await expect(page.getByText('Pending verification').first()).toBeVisible();
 
+    // Submit a second, bank-transfer contribution before changing identities.
+    // This keeps both payment-method submissions in the same member session.
+    await page.getByRole('button', { name: 'Make Another Contribution' }).click();
+    await page.getByRole('button', { name: 'SLL 500', exact: true }).click();
+    await page.getByRole('button', { name: /Bank Wire \/ ACH/ }).click();
+    await expect(page.getByText('SLCB Treasury Bank', { exact: true })).toBeVisible();
+    await expect(page.getByText('Currency:', { exact: true })).toBeVisible();
+    await expect(page.getByText('SLL', { exact: true }).last()).toBeVisible();
+    await page.getByPlaceholder('Enter bank transfer reference or slip ID').fill('WIRE-REJECT-202');
+    await page.getByRole('button', { name: /Submit Giving for Verification/ }).click();
+    await expect(page.getByRole('heading', { name: 'Giving Submission Received' })).toBeVisible();
+    await expect(page.getByText('Pending verification', { exact: true }).first()).toBeVisible();
+
     const afterSubmitState = await page.evaluate(() => {
       const state = JSON.parse(localStorage.getItem('scms_mock_finance_v2') || '{}');
       return {
@@ -286,10 +299,10 @@ test.describe('SCMS member giving workflow', () => {
         givingRecords: state.givingRecords || []
       };
     });
-    expect(afterSubmitState.submissions).toHaveLength(1);
-    expect(afterSubmitState.submissions[0].status).toBe('pending_verification');
-    expect(afterSubmitState.submissions[0].payment_reference).toBe('MOMO-E2E-101');
-    expect(afterSubmitState.submissions[0].financial_document_id).toBeNull();
+    expect(afterSubmitState.submissions).toHaveLength(2);
+    expect(afterSubmitState.submissions.every((item: any) => item.status === 'pending_verification')).toBe(true);
+    expect(afterSubmitState.submissions.find((item: any) => item.payment_reference === 'MOMO-E2E-101')?.financial_document_id).toBeNull();
+    expect(afterSubmitState.submissions.find((item: any) => item.payment_reference === 'WIRE-REJECT-202')?.financial_document_id).toBeNull();
     expect(afterSubmitState.documents).toHaveLength(0);
     expect(afterSubmitState.journals).toHaveLength(0);
     expect(afterSubmitState.givingRecords).toHaveLength(0);
@@ -327,13 +340,14 @@ test.describe('SCMS member giving workflow', () => {
         givingRecords: state.givingRecords || []
       };
     });
-    expect(afterVerifyState.submissions[0].status).toBe('verified');
+    expect(afterVerifyState.submissions.find((item: any) => item.payment_reference === 'MOMO-E2E-101')?.status).toBe('verified');
+    expect(afterVerifyState.submissions.find((item: any) => item.payment_reference === 'WIRE-REJECT-202')?.status).toBe('pending_verification');
     expect(afterVerifyState.documents).toHaveLength(1);
     expect(afterVerifyState.documents[0].document_type).toBe('receipt');
     expect(afterVerifyState.documents[0].status).toBe('approved');
     expect(afterVerifyState.documents[0].external_reference).toBe('MOMO-E2E-101');
     expect(afterVerifyState.documents[0].amount).toBe(250);
-    expect(afterVerifyState.submissions[0].financial_document_id).toBe(afterVerifyState.documents[0].id);
+    expect(afterVerifyState.submissions.find((item: any) => item.payment_reference === 'MOMO-E2E-101')?.financial_document_id).toBe(afterVerifyState.documents[0].id);
     expect(afterVerifyState.journals).toHaveLength(1);
     expect(afterVerifyState.journals[0].source_type).toBe('financial_document');
     expect(afterVerifyState.journals[0].source_id).toBe(afterVerifyState.documents[0].id);
@@ -369,20 +383,9 @@ test.describe('SCMS member giving workflow', () => {
     await page.goto('/#/portal/giving');
     await expect(page.getByRole('heading', { name: 'Giving, Tithes & Offerings' })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Verified', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Pending verification', { exact: true })).toHaveCount(0);
-
-    // 7. A rejected submission creates no accounting receipt.
-    await page.getByRole('button', { name: 'SLL 500', exact: true }).click();
-    await page.getByRole('button', { name: /Bank Wire \/ ACH/ }).click();
-    await expect(page.getByText('SLCB Treasury Bank', { exact: true })).toBeVisible();
-    await expect(page.getByText('Currency:', { exact: true })).toBeVisible();
-    await expect(page.getByText('SLL', { exact: true }).last()).toBeVisible();
-    await page.getByPlaceholder('Enter bank transfer reference or slip ID').fill('WIRE-REJECT-202');
-    await page.getByRole('button', { name: /Submit Giving for Verification/ }).click();
-
-    await expect(page.getByRole('heading', { name: 'Giving Submission Received' })).toBeVisible();
     await expect(page.getByText('Pending verification', { exact: true }).first()).toBeVisible();
 
+    // 7. A rejected bank-transfer submission creates no accounting receipt.
     await switchAuthUser(page, ids.financeAuthUserId);
     await page.goto('/#/portal/finance?tab=giving');
     await expect(page.getByRole('heading', { name: 'Member Giving Verification' })).toBeVisible({ timeout: 15000 });
