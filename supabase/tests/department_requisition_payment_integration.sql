@@ -20,6 +20,7 @@ DECLARE
   v_third_payment jsonb;
   v_third_request uuid;
   v_third_step uuid;
+  v_transaction_date date := current_date;
   v_post jsonb;
   v_payment_policy_id uuid := 'a8000000-0000-4000-8000-000000000001';
   v_payment_band_id uuid := 'a8000000-0000-4000-8000-000000000002';
