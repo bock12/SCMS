@@ -28,6 +28,7 @@ DECLARE
   v_total_actual numeric(20,4);
   v_event_budgets jsonb;
   v_listed_budget jsonb;
+  v_transaction_date date := current_date;
 BEGIN
   INSERT INTO auth.users (id, email) VALUES
     (v_submitter_auth, 'fin-int-002-submitter@example.invalid'),
@@ -155,7 +156,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_submitter_auth::text, true);
   v_payment_result := public.create_event_budget_payment(
     v_budget_id,
-    '2026-11-20',
+    v_transaction_date,
     NULL,
     'Event Venue Supplier',
     200,
@@ -203,7 +204,7 @@ BEGIN
 
   BEGIN
     PERFORM public.create_event_budget_payment(
-      v_budget_id, '2026-11-20', NULL, 'Duplicate Supplier', 100,
+      v_budget_id, v_transaction_date, NULL, 'Duplicate Supplier', 100,
       'cash', v_cash_account_id, v_expense_chart_id, NULL,
       'FIN-INT-002-DUPLICATE', 'Duplicate payment attempt', 1
     );
@@ -230,7 +231,7 @@ BEGIN
 
   BEGIN
     PERFORM public.create_event_budget_payment(
-      v_unapproved_budget_id, '2026-11-20', NULL, 'Unapproved Supplier', 50,
+      v_unapproved_budget_id, v_transaction_date, NULL, 'Unapproved Supplier', 50,
       'cash', v_cash_account_id, v_expense_chart_id, NULL,
       'FIN-INT-002-UNAPPROVED', 'Unapproved budget payment attempt', 1
     );
