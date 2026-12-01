@@ -1309,7 +1309,12 @@ const mockFinanceRpc = createMockFinanceRpc({
       first_name: profile.first_name || '',
       last_name: profile.last_name || '',
       membership_status: profile.membership_status || 'active',
-      record_status: profile.record_status || 'active'
+      record_status: profile.record_status || 'active',
+      portal_access_status:
+        profile.portal_access_status ??
+        (profile.auth_user_id && profile.status !== 'suspended' && profile.status !== 'archived'
+          ? 'active'
+          : 'not_invited')
     }));
     state.ministries = (localDb.ministries || []).map((ministry: any) => ({
       id: ministry.id,
