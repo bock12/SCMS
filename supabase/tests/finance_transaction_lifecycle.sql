@@ -57,6 +57,11 @@ DECLARE
   v_giving_queue jsonb;
   v_giving_submission_id uuid;
   v_giving_document_id uuid;
+  v_transaction_date date := current_date;
+  v_year_start date := date_trunc('year', current_date)::date;
+  v_year_end date := (date_trunc('year', current_date) + interval '1 year - 1 day')::date;
+  v_period_start date := date_trunc('month', current_date)::date;
+  v_period_end date := (date_trunc('month', current_date) + interval '1 month - 1 day')::date;
 BEGIN
   -- The finance actor is branch-scoped; seed its referenced branch first.
   INSERT INTO public.church_branches (id, name, code, is_main_branch, status)
@@ -129,12 +134,12 @@ BEGIN
   );
 
   INSERT INTO public.financial_years (id, year_number, start_date, end_date, status)
-  VALUES (v_year_id, 2026, '2026-01-01', '2026-12-31', 'open');
+  VALUES (v_year_id, extract(year FROM current_date)::integer, v_year_start, v_year_end, 'open');
 
   INSERT INTO public.financial_periods (
     id, financial_year_id, name, start_date, end_date, status
   ) VALUES (
-    v_period_id, v_year_id, 'November 2026', '2026-11-01', '2026-11-30', 'open'
+    v_period_id, v_year_id, to_char(current_date, 'FMMonth YYYY'), v_period_start, v_period_end, 'open'
   );
 
   PERFORM set_config('request.jwt.claim.sub', v_auth_id::text, true);
@@ -152,7 +157,7 @@ BEGIN
       p_scope_type => 'branch',
       p_scope_id => v_branch_id,
       p_document_type => 'payment',
-      p_transaction_date => '2026-11-17',
+      p_transaction_date => v_transaction_date,
       p_profile_id => NULL,
       p_party_name => 'Test Vendor',
       p_amount => 100,
@@ -192,14 +197,14 @@ BEGIN
   VALUES (v_band_id, v_policy_id, 0, NULL);
 
   v_receipt := public.create_finance_scope_document_transaction(
-    'branch', v_branch_id, 'receipt', '2026-11-17', NULL, 'Test Donor', 125,
+    'branch', v_branch_id, 'receipt', v_transaction_date, NULL, 'Test Donor', 125,
     'SLE', 'mobile_money', v_financial_account_id, v_income_chart_id,
     NULL, 'FIN-INT-RECEIPT', 'Receipt lifecycle test', 1,
     '97000000-0000-4000-8000-000000000002'
   );
 
   v_receipt_retry := public.create_finance_scope_document_transaction(
-    'branch', v_branch_id, 'receipt', '2026-11-17', NULL, 'Test Donor', 125,
+    'branch', v_branch_id, 'receipt', v_transaction_date, NULL, 'Test Donor', 125,
     'SLE', 'mobile_money', v_financial_account_id, v_income_chart_id,
     NULL, 'FIN-INT-RECEIPT', 'Receipt lifecycle test', 1,
     '97000000-0000-4000-8000-000000000002'
@@ -213,7 +218,7 @@ BEGIN
 
   BEGIN
     PERFORM public.create_finance_scope_document_transaction(
-      'branch', v_branch_id, 'receipt', '2026-11-17', NULL, 'Test Donor', 126,
+      'branch', v_branch_id, 'receipt', v_transaction_date, NULL, 'Test Donor', 126,
       'SLE', 'mobile_money', v_financial_account_id, v_income_chart_id,
       NULL, 'FIN-INT-RECEIPT', 'Receipt lifecycle test', 1,
       '97000000-0000-4000-8000-000000000002'
@@ -305,7 +310,7 @@ BEGIN
   END IF;
 
   v_payment := public.create_finance_scope_document_transaction(
-    'branch', v_branch_id, 'payment', '2026-11-17', NULL, 'Test Supplier', 75,
+    'branch', v_branch_id, 'payment', v_transaction_date, NULL, 'Test Supplier', 75,
     'SLE', 'bank_transfer', v_financial_account_id, v_expense_chart_id,
     NULL, 'FIN-INT-PAYMENT', 'Payment lifecycle test', 1,
     '97000000-0000-4000-8000-000000000003'
@@ -346,7 +351,7 @@ BEGIN
   -- another branch. The permission check runs before account compatibility.
   BEGIN
     PERFORM public.create_finance_scope_document_transaction(
-      'branch', '10000000-0000-4000-8000-000000000002', 'receipt', '2026-11-17',
+      'branch', '10000000-0000-4000-8000-000000000002', 'receipt', v_transaction_date,
       NULL, 'Out-of-branch Donor', 10, 'SLE', 'cash',
       v_financial_account_id, v_income_chart_id, NULL,
       'FIN-INT-BRANCH-DENIED', 'Branch authorization test', 1,
@@ -377,7 +382,7 @@ BEGIN
 
   BEGIN
     PERFORM public.create_finance_scope_document_transaction(
-      'branch', v_branch_id, 'payment', '2026-11-17', NULL, 'Unbanded Vendor', 50,
+      'branch', v_branch_id, 'payment', v_transaction_date, NULL, 'Unbanded Vendor', 50,
       'SLE', 'cash', v_financial_account_id, v_expense_chart_id,
       NULL, 'FIN-INT-NO-BAND', 'Missing amount band rollback test', 1,
       '97000000-0000-4000-8000-000000000005'
@@ -438,7 +443,7 @@ BEGIN
     (v_band3_id, 2, 'approve_finances', 1, true);
 
   v_result := public.create_finance_scope_document_transaction(
-    'branch', v_branch_id, 'payment', '2026-11-17', NULL, 'Two-Step Vendor', 200,
+    'branch', v_branch_id, 'payment', v_transaction_date, NULL, 'Two-Step Vendor', 200,
     'SLE', 'cash', v_financial_account_id, v_expense_chart_id,
     NULL, 'FIN-INT-TWO-STEP', 'Two-step approval lifecycle test', 1,
     '97000000-0000-4000-8000-000000000006'
@@ -518,7 +523,7 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub', v_auth_id::text, true);
   v_result := public.create_finance_scope_document_transaction(
-    'branch', v_branch_id, 'payment', '2026-11-17', NULL, 'Rejected Supplier', 60,
+    'branch', v_branch_id, 'payment', v_transaction_date, NULL, 'Rejected Supplier', 60,
     'SLE', 'cash', v_financial_account_id, v_expense_chart_id,
     NULL, 'FIN-INT-REJECTED', 'Rejection lifecycle test', 1,
     '97000000-0000-4000-8000-000000000007'
