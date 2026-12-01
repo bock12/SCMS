@@ -374,7 +374,9 @@ test.describe('SCMS member giving workflow', () => {
     // 7. A rejected submission creates no accounting receipt.
     await page.getByRole('button', { name: 'SLL 500', exact: true }).click();
     await page.getByRole('button', { name: /Bank Wire \/ ACH/ }).click();
-    await expect(page.getByText('SLCB Treasury Bank (SLL)')).toBeVisible();
+    await expect(page.getByText('SLCB Treasury Bank', { exact: true })).toBeVisible();
+    await expect(page.getByText('Currency:', { exact: true })).toBeVisible();
+    await expect(page.getByText('SLL', { exact: true }).last()).toBeVisible();
     await page.getByPlaceholder('Enter bank transfer reference or slip ID').fill('WIRE-REJECT-202');
     await page.getByRole('button', { name: /Submit Giving for Verification/ }).click();
 
