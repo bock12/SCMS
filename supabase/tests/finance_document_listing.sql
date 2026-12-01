@@ -23,6 +23,7 @@ DECLARE
   v_journal_id uuid;
   v_request_id uuid;
   v_step_id uuid;
+  v_transaction_date date := current_date;
 BEGIN
   INSERT INTO public.approval_policies (
     id, name, transaction_type, branch_id, version, effective_from,
@@ -43,7 +44,7 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub', v_creator_auth_id::text, true);
   v_created := public.create_financial_document_transaction(
-    'receipt', '2026-11-17', v_branch_id, NULL, 'Listing API Donor', 42,
+    'receipt', v_transaction_date, v_branch_id, NULL, 'Listing API Donor', 42,
     'SLE', 'cash', v_financial_account_id, v_income_chart_id,
     NULL, 'FIN-INT-LISTING', 'Finance document listing API test', 1
   );
