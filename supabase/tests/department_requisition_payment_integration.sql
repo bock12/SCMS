@@ -53,7 +53,7 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub', v_finance_auth::text, true);
   v_payment := public.create_department_requisition_payment(
-    v_requisition_id, '2026-11-19', NULL, 'Test Department Supplier',
+    v_requisition_id, v_transaction_date, NULL, 'Test Department Supplier',
     80, 'bank_transfer',
     '96000000-0000-4000-8000-000000000007',
     '96000000-0000-4000-8000-000000000006',
@@ -69,7 +69,7 @@ BEGIN
 
   -- Repeating the same key returns the original document, not another payment.
   v_retry := public.create_department_requisition_payment(
-    v_requisition_id, '2026-11-19', NULL, 'Test Department Supplier',
+    v_requisition_id, v_transaction_date, NULL, 'Test Department Supplier',
     80, 'bank_transfer',
     '96000000-0000-4000-8000-000000000007',
     '96000000-0000-4000-8000-000000000006',
@@ -85,7 +85,7 @@ BEGIN
   -- Pending payment reservations prevent over-commitment of the approved amount.
   BEGIN
     PERFORM public.create_department_requisition_payment(
-      v_requisition_id, '2026-11-19', NULL, 'Test Department Supplier',
+      v_requisition_id, v_transaction_date, NULL, 'Test Department Supplier',
       80, 'bank_transfer',
       '96000000-0000-4000-8000-000000000007',
       '96000000-0000-4000-8000-000000000006',
@@ -131,7 +131,7 @@ BEGIN
 
   -- A rejected payment releases its reservation and can be retried with a new key.
   v_second_payment := public.create_department_requisition_payment(
-    v_requisition_id, '2026-11-19', NULL, 'Test Department Supplier',
+    v_requisition_id, v_transaction_date, NULL, 'Test Department Supplier',
     70, 'bank_transfer',
     '96000000-0000-4000-8000-000000000007',
     '96000000-0000-4000-8000-000000000006',
@@ -146,7 +146,7 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub', v_finance_auth::text, true);
   v_third_payment := public.create_department_requisition_payment(
-    v_requisition_id, '2026-11-19', NULL, 'Test Department Supplier',
+    v_requisition_id, v_transaction_date, NULL, 'Test Department Supplier',
     70, 'bank_transfer',
     '96000000-0000-4000-8000-000000000007',
     '96000000-0000-4000-8000-000000000006',
@@ -175,7 +175,7 @@ BEGIN
 
   BEGIN
     PERFORM public.create_department_requisition_payment(
-      v_requisition_id, '2026-11-19', NULL, 'Test Department Supplier',
+      v_requisition_id, v_transaction_date, NULL, 'Test Department Supplier',
       1, 'bank_transfer',
       '96000000-0000-4000-8000-000000000007',
       '96000000-0000-4000-8000-000000000006',
