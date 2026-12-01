@@ -40,7 +40,7 @@ The browser test verifies:
 1. Finance Officer can open the transaction-entry workspace.
 2. Receipt and payment forms create separate canonical documents and balanced two-line draft journals.
 3. Both transactions enter the approval workflow and remain unposted while approval is pending.
-4. Two distinct approvers complete the ordered receipt approval.
+4. Two distinct approvers complete the ordered payment approval.
 5. A payment rejection leaves its journal unlinked and non-postable.
 6. The Finance Officer sees no posted ledger balance before posting.
 7. The separately authorized posting action posts the approved receipt journal and refreshes the SLL ledger balance.

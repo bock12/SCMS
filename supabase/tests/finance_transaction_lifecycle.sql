@@ -183,19 +183,6 @@ BEGIN
     RAISE EXCEPTION 'Missing approval policy left a partial financial document';
   END IF;
 
-  -- A matching zero-step band is an explicitly configured immediate-approval
-  -- policy. It is not equivalent to a missing policy or missing amount band.
-  INSERT INTO public.approval_policies (
-    id, name, transaction_type, branch_id, version, effective_from, is_active,
-    created_by_profile_id
-  ) VALUES (
-    v_policy_id, 'FIN-INT Test Immediate Policy', 'financial_document',
-    v_branch_id, 1, '2020-01-01', true, v_profile_id
-  );
-
-  INSERT INTO public.approval_policy_bands (id, policy_id, min_amount_base, max_amount_base)
-  VALUES (v_band_id, v_policy_id, 0, NULL);
-
   v_receipt := public.create_finance_scope_document_transaction(
     'branch', v_branch_id, 'receipt', v_transaction_date, NULL, 'Test Donor', 125,
     'SLE', 'mobile_money', v_financial_account_id, v_income_chart_id,
@@ -234,8 +221,9 @@ BEGIN
 
   IF v_document_id IS NULL OR v_journal_id IS NULL
      OR coalesce((v_receipt->>'document_number')::bigint, 0) <= 0
-     OR v_receipt->>'status' <> 'approved' THEN
-    RAISE EXCEPTION 'Receipt RPC did not return an immediately approved document and journal';
+     OR v_receipt->>'status' <> 'approved'
+     OR v_receipt->>'approval_request_id' IS NOT NULL THEN
+    RAISE EXCEPTION 'Receipt RPC did not return an immediately approved document without an approval request';
   END IF;
 
   IF NOT EXISTS (
@@ -308,6 +296,19 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Journal listing or posted-only account balance projection is incorrect';
   END IF;
+
+  -- A matching zero-step band is an explicitly configured immediate-approval
+  -- policy. It is not equivalent to a missing policy or missing amount band.
+  INSERT INTO public.approval_policies (
+    id, name, transaction_type, branch_id, version, effective_from, is_active,
+    created_by_profile_id
+  ) VALUES (
+    v_policy_id, 'FIN-INT Test Immediate Policy', 'financial_document',
+    v_branch_id, 1, '2020-01-01', true, v_profile_id
+  );
+
+  INSERT INTO public.approval_policy_bands (id, policy_id, min_amount_base, max_amount_base)
+  VALUES (v_band_id, v_policy_id, 0, NULL);
 
   v_payment := public.create_finance_scope_document_transaction(
     'branch', v_branch_id, 'payment', v_transaction_date, NULL, 'Test Supplier', 75,
