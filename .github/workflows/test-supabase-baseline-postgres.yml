@@ -63,6 +63,10 @@ on:
       - "supabase/migrations/20261124170000_reconcile_leadership_appointments_on_transfer.sql"
       - "supabase/migrations/20261124180000_secure_ministry_definition_management.sql"
       - "supabase/migrations/20261124200000_secure_ministry_join_request_lifecycle.sql"
+      - "supabase/migrations/20261202000100_option1_live_broadcast_management.sql"
+      - "supabase/migrations/20261202000200_enable_streams_realtime.sql"
+      - "supabase/migrations/20261202000300_interactive_live_chat.sql"
+      - "supabase/migrations/20261202000400_live_broadcasting_phase1_foundation.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
       - "supabase/tests/ministry_roster_lifecycle.sql"
@@ -77,6 +81,7 @@ on:
       - "supabase/tests/finance_organizational_scope.sql"
       - "supabase/tests/finance_transaction_lifecycle.sql"
       - "supabase/tests/finance_transfer_lifecycle.sql"
+      - "supabase/tests/live_broadcasting_phase1_foundation.sql"
       - "scripts/build-supabase-baseline.mjs"
       - "scripts/build-supabase-baseline.test.mjs"
       - ".github/workflows/test-supabase-baseline-postgres.yml"
@@ -1585,3 +1590,13 @@ jobs:
           END
           $finance_journal_api_grants$;
           SQL
+
+      - name: Apply live broadcasting Option 1, Realtime, interactive chat, and Phase 1 foundation migrations
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000100_option1_live_broadcast_management.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000200_enable_streams_realtime.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000300_interactive_live_chat.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000400_live_broadcasting_phase1_foundation.sql
+
+      - name: Verify live broadcasting Phase 1 foundation schema, RLS, permissions, and audit logs
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_phase1_foundation.sql

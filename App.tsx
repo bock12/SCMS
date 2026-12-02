@@ -7,13 +7,23 @@ import {
   ShieldCheck, MapPin, Share2, ClipboardList, AlertCircle, Search, Filter, Plus, 
   CheckCircle2, Clock, Play, Radio, MessageSquare, Send, BookOpen, Heart, Sparkles, ChevronRight, ChevronLeft, ChevronDown, ArrowRight,
   Building2, Layers, Church, Gift, FileText, Download, Check, ShieldAlert, Award, Trophy, Star,
-  Printer, Upload, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft
+  Printer, Upload, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft, ExternalLink
 } from 'lucide-react';
 import { supabase, resetLocalDatabase } from './supabaseClient';
 import { resolveMemberDataClient, supabaseAuthEnabled, supabaseDataClient, supabaseIntegrationEnabled } from './supabaseIntegration';
 import { getMemberTransfers } from './memberTransferService';
 import type { Profile, ChurchBranch, District, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, GivingConfig, DepartmentRequisition, RequisitionItem, MembershipStatus, PortalAccountStatus, AppRole } from './types';
 import AdminDashboard, { StreamDetailsPage } from './AdminDashboard';
+import {
+  incrementStreamViewCount,
+  listStreamChatMessages,
+  listStreams,
+  parseBroadcastMediaUrl,
+  STREAMS_UPDATED_EVENT,
+  subscribeToStreamChannel,
+  subscribeToStreamsFeed
+} from './liveBroadcastService';
+import { LiveStreamChatPanel } from './LiveStreamChatPanel';
 import {
   getActiveConsoleForRoute,
   HeaderNotificationBell,
@@ -1228,12 +1238,13 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
     let active = true;
     const loadData = async () => {
       try {
-        const [{ data: sData }, { data: evData }] = await Promise.all([
-          supabase.from('streams').select('*').eq('status', 'live').maybeSingle(),
+        const [allStreams, { data: evData }] = await Promise.all([
+          listStreams().catch(() => [] as Stream[]),
           supabase.from('events').select('*').order('start_time', { ascending: true })
         ]);
         if (!active) return;
-        if (sData) setLiveStream(sData as Stream);
+        const activeLive = allStreams.find(s => s.status === 'live') || null;
+        setLiveStream(activeLive);
         if (evData && Array.isArray(evData)) {
           const syncedEvents = await syncPastRecurringEventsAutomatically(evData as ChurchEvent[]);
           if (!active) return;
@@ -1305,10 +1316,18 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
     };
 
     window.addEventListener('church_events_updated', handleEventsSync);
+    window.addEventListener(STREAMS_UPDATED_EVENT, handleEventsSync);
     window.addEventListener('storage', handleStorageSync);
+    const unsubscribeStreams = subscribeToStreamsFeed({
+      onStreamChanged: () => {
+        loadData();
+      }
+    });
     return () => {
       active = false;
+      unsubscribeStreams();
       window.removeEventListener('church_events_updated', handleEventsSync);
+      window.removeEventListener(STREAMS_UPDATED_EVENT, handleEventsSync);
       window.removeEventListener('storage', handleStorageSync);
     };
   }, []);
@@ -1847,6 +1866,17 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
                 <div className="flex items-center gap-2.5 min-w-0">
                   <CreditCard size={15} className="text-indigo-600 shrink-0" />
                   <span className="font-bold text-slate-800 truncate">Digital Member ID & Milestones</span>
+                </div>
+                <ChevronRight size={14} className="text-slate-400 shrink-0" />
+              </Link>
+
+              <Link
+                to="/portal/streaming?tab=past"
+                className="px-3 sm:px-3.5 py-3 min-h-[44px] bg-white hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Play size={15} className="text-rose-600 shrink-0" />
+                  <span className="font-bold text-slate-800 truncate">Past Videos &amp; Sermon Library</span>
                 </div>
                 <ChevronRight size={14} className="text-slate-400 shrink-0" />
               </Link>
@@ -11296,202 +11326,613 @@ const PrayerPage = ({ profile }: { profile: Profile | null }) => {
   );
 };
 
-// --- Congregation Live Sanctuary & Streaming Page ---
+// --- Congregation Live Sanctuary & On-Demand Past Videos (Option 1: External Embeds) ---
 
 const StreamingPage = ({ profile }: { profile: Profile | null }) => {
+  const location = useLocation();
+  const initialTab = new URLSearchParams(location.search).get('tab') === 'past' ? 'past' : 'live';
+  const [viewTab, setViewTab] = useState<'live' | 'past'>(initialTab);
   const [streams, setStreams] = useState<Stream[]>([]);
-  const [activeStream, setActiveStream] = useState<Stream | null>(null);
+  const [selectedLiveId, setSelectedLiveId] = useState<string | null>(null);
+  const [selectedPastId, setSelectedPastId] = useState<string | null>(null);
+  const [pastSearch, setPastSearch] = useState('');
+  const [thumbErrors, setThumbErrors] = useState<Record<string, boolean>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [newChatText, setNewChatText] = useState('');
-  const [viewerCount, setViewerCount] = useState(148);
+  const [loading, setLoading] = useState(true);
+  const [viewerCount, setViewerCount] = useState(1);
+  const countedStreamsRef = useRef<Set<string>>(new Set());
+  const selectedLiveIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const loadStreams = async () => {
-      const { data } = await supabase.from('streams').select('*').order('scheduled_start', { ascending: false });
-      if (data && data.length > 0) {
-        setStreams(data);
-        const live = data.find(s => s.status === 'live') || data[0];
-        setActiveStream(live);
-      }
-    };
-    loadStreams();
-  }, []);
+    const requestedTab = new URLSearchParams(location.search).get('tab');
+    if (requestedTab === 'past' || requestedTab === 'live') {
+      setViewTab(requestedTab);
+    }
+  }, [location.search]);
 
   useEffect(() => {
-    if (!activeStream) return;
+    selectedLiveIdRef.current = selectedLiveId;
+  }, [selectedLiveId]);
 
-    const loadChat = async () => {
-      const { data } = await supabase
-        .from('stream_chat_messages')
-        .select('*')
-        .eq('stream_id', activeStream.id)
-        .order('created_at', { ascending: true });
-      if (data) setMessages(data as ChatMessage[]);
-    };
-    loadChat();
+  const filterVisibleStreams = (rows: Stream[]) =>
+    rows.filter(
+      s =>
+        s.status !== 'cancelled' &&
+        s.privacy !== 'private' &&
+        (s.privacy === 'public' || Boolean(profile?.id))
+    );
 
-    const channel = supabase.channel(`stream_chat:${activeStream.id}`);
-    channel
-      .on('postgres_changes', { event: 'INSERT', filter: `stream_id=eq.${activeStream.id}` }, (payload: any) => {
-        setMessages(prev => [...prev, payload.new]);
-      })
-      .subscribe();
+  const loadSanctuaryStreams = async (preferredLiveId?: string | null) => {
+    try {
+      const visible = filterVisibleStreams(await listStreams());
+      setStreams(visible);
 
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [activeStream?.id]);
+      const liveOrScheduled = visible.filter(s => s.status === 'live' || s.status === 'scheduled');
+      const archivedOnly = visible.filter(s => s.status === 'archived');
+      const endedOnly = visible.filter(s => s.status === 'ended');
 
-  const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newChatText.trim() || !activeStream || !profile) return;
+      setSelectedLiveId(prevId => {
+        const keepId = preferredLiveId ?? prevId;
+        if (keepId && visible.some(s => s.id === keepId && s.status !== 'archived')) {
+          return keepId;
+        }
+        return liveOrScheduled.find(s => s.status === 'live')?.id
+          || liveOrScheduled[0]?.id
+          || endedOnly[0]?.id
+          || null;
+      });
 
-    const messageText = newChatText.trim();
-    setNewChatText('');
-
-    const newMsg: ChatMessage = {
-      id: `chat_${Date.now()}`,
-      stream_id: activeStream.id,
-      user_id: profile.id,
-      message: messageText,
-      created_at: new Date().toISOString(),
-      profile: {
-        first_name: profile.first_name,
-        last_name: profile.last_name,
-        avatar_url: profile.avatar_url,
-        primary_role: profile.primary_role
-      }
-    };
-
-    setMessages(prev => [...prev, newMsg]);
-
-    await supabase.from('stream_chat_messages').insert({
-      stream_id: activeStream.id,
-      user_id: profile.id,
-      message: messageText
-    });
+      setSelectedPastId(prevId => {
+        if (prevId && archivedOnly.some(s => s.id === prevId)) return prevId;
+        return archivedOnly[0]?.id || null;
+      });
+    } catch {
+      setStreams([]);
+    } finally {
+      setLoading(false);
+    }
   };
 
+  useEffect(() => {
+    void loadSanctuaryStreams(selectedLiveIdRef.current);
+
+    const handleSync = () => {
+      void loadSanctuaryStreams(selectedLiveIdRef.current);
+    };
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === 'faithconnect_db_v2') {
+        void loadSanctuaryStreams(selectedLiveIdRef.current);
+      }
+    };
+
+    const unsubscribeFeed = subscribeToStreamsFeed({
+      onStreamChanged: (eventType, updatedStream, oldId) => {
+        setStreams(prev => {
+          if (eventType === 'DELETE') {
+            return prev.filter(item => item.id !== oldId);
+          }
+          if (!updatedStream) return prev;
+          const isVisible =
+            updatedStream.status !== 'cancelled' &&
+            updatedStream.privacy !== 'private' &&
+            (updatedStream.privacy === 'public' || Boolean(profile?.id));
+
+          if (!isVisible) {
+            if (selectedLiveIdRef.current === updatedStream.id && updatedStream.status === 'cancelled') {
+              return prev.map(item => (item.id === updatedStream.id ? updatedStream : item));
+            }
+            return prev.filter(item => item.id !== updatedStream.id);
+          }
+
+          const exists = prev.some(item => item.id === updatedStream.id);
+          if (exists) {
+            return prev.map(item => (item.id === updatedStream.id ? updatedStream : item));
+          }
+          return [updatedStream, ...prev];
+        });
+
+        if (eventType === 'INSERT' && updatedStream && updatedStream.status === 'live') {
+          setSelectedLiveId(prevId => prevId || updatedStream.id);
+        }
+      }
+    });
+
+    window.addEventListener(STREAMS_UPDATED_EVENT, handleSync);
+    window.addEventListener('storage', handleStorageSync);
+    return () => {
+      unsubscribeFeed();
+      window.removeEventListener(STREAMS_UPDATED_EVENT, handleSync);
+      window.removeEventListener('storage', handleStorageSync);
+    };
+  }, [profile?.id]);
+
+  const liveOrScheduledStreams = streams.filter(
+    s =>
+      s.status === 'live' ||
+      s.status === 'scheduled' ||
+      (s.id === selectedLiveId && (s.status === 'ended' || s.status === 'cancelled'))
+  );
+  const recentEndedStream = streams.find(s => s.status === 'ended') || null;
+  const activeLiveStream =
+    liveOrScheduledStreams.find(s => s.id === selectedLiveId) ||
+    liveOrScheduledStreams.find(s => s.status === 'live') ||
+    liveOrScheduledStreams[0] ||
+    recentEndedStream ||
+    null;
+
+  const pastVideos = streams.filter(s => s.status === 'archived');
+  const filteredPastVideos = pastVideos.filter(video => {
+    const q = pastSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (video.title || '').toLowerCase().includes(q) ||
+      (video.description || '').toLowerCase().includes(q) ||
+      (video.platform || '').toLowerCase().includes(q)
+    );
+  });
+  const activePastVideo =
+    pastVideos.find(v => v.id === selectedPastId) ||
+    filteredPastVideos[0] ||
+    pastVideos[0] ||
+    null;
+
+  const displayedStream = viewTab === 'past' ? activePastVideo : activeLiveStream;
+
+  useEffect(() => {
+    if (!activeLiveStream) {
+      setMessages([]);
+      return;
+    }
+
+    let mounted = true;
+    const streamId = activeLiveStream.id;
+
+    const loadChat = async () => {
+      try {
+        const loaded = await listStreamChatMessages(streamId);
+        if (mounted) setMessages(loaded);
+      } catch {
+        if (mounted) setMessages([]);
+      }
+    };
+    void loadChat();
+
+    if (activeLiveStream.status === 'live' && !countedStreamsRef.current.has(streamId)) {
+      countedStreamsRef.current.add(streamId);
+      void incrementStreamViewCount(streamId).then(updatedCount => {
+        if (mounted && typeof updatedCount === 'number' && updatedCount > 0) {
+          setStreams(prev => prev.map(s => (s.id === streamId ? { ...s, view_count: updatedCount } : s)));
+        }
+      });
+    }
+
+    const unsubscribe = subscribeToStreamChannel(streamId, profile, {
+      onMessageInserted: incoming => {
+        if (incoming.status && incoming.status !== 'visible') return;
+        setMessages(prev => (prev.some(m => m.id === incoming.id) ? prev : [...prev, incoming]));
+      },
+      onMessageUpdated: updated => {
+        if (updated.status && updated.status !== 'visible') {
+          setMessages(prev => prev.filter(m => m.id !== updated.id));
+        } else {
+          setMessages(prev =>
+            prev.map(m =>
+              m.id === updated.id
+                ? { ...m, ...updated, profile: updated.profile || m.profile }
+                : m
+            )
+          );
+        }
+      },
+      onPresenceCountChange: count => {
+        setViewerCount(count);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [activeLiveStream?.id, activeLiveStream?.status, profile?.id]);
+
+  useEffect(() => {
+    if (viewTab !== 'past' || !activePastVideo) return;
+    let mounted = true;
+    const streamId = activePastVideo.id;
+    if (!countedStreamsRef.current.has(streamId)) {
+      countedStreamsRef.current.add(streamId);
+      void incrementStreamViewCount(streamId).then(updatedCount => {
+        if (mounted && typeof updatedCount === 'number' && updatedCount > 0) {
+          setStreams(prev => prev.map(s => (s.id === streamId ? { ...s, view_count: updatedCount } : s)));
+        }
+      });
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [viewTab, activePastVideo?.id]);
+
+  const isStreamCurrentlyLive = activeLiveStream?.status === 'live';
+  const isLiveBroadcastEnded = activeLiveStream?.status === 'ended' || activeLiveStream?.status === 'cancelled';
+
+  const liveMedia = activeLiveStream
+    ? parseBroadcastMediaUrl(activeLiveStream.stream_url || activeLiveStream.embed_url, activeLiveStream.platform)
+    : null;
+  const pastMedia = activePastVideo
+    ? parseBroadcastMediaUrl(activePastVideo.stream_url || activePastVideo.embed_url, activePastVideo.platform)
+    : null;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse"></span>
-            <span className="text-xs font-black uppercase tracking-wider text-rose-600">
-              Grace Cathedral Live Broadcast
+    <div className="space-y-4 sm:space-y-6 min-w-0">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-500">
+            {isStreamCurrentlyLive && (
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+            )}
+            <span className={isStreamCurrentlyLive ? 'text-rose-600 uppercase tracking-wider font-black' : 'text-indigo-700'}>
+              {isStreamCurrentlyLive ? 'Live Sanctuary Broadcast' : 'Sanctuary Media & Broadcasts'}
             </span>
           </div>
-          <h2 className="text-3xl font-black text-slate-900 tracking-tight mt-1">Live Sanctuary Stream</h2>
+          <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-1">Live Sanctuary &amp; Past Videos</h2>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="px-3.5 py-1.5 bg-rose-50 text-rose-700 text-xs font-bold rounded-xl flex items-center gap-1.5">
-            <Radio size={14} className="animate-pulse" />
-            <span>{viewerCount} Worshippers Online</span>
-          </span>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setViewTab('live')}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+                viewTab === 'live' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Radio size={13} className={isStreamCurrentlyLive ? 'text-rose-600' : ''} />
+              <span>Live Broadcast</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('past')}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+                viewTab === 'past' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Play size={13} />
+              <span className="tabular-nums">Past Videos ({pastVideos.length})</span>
+            </button>
+          </div>
+
+          {viewTab === 'live' && isStreamCurrentlyLive && (
+            <span className="px-3.5 py-2 bg-rose-50 text-rose-700 text-xs font-bold rounded-xl inline-flex items-center gap-1.5 tabular-nums">
+              <Radio size={14} className="animate-pulse" />
+              <span>{viewerCount} Watching</span>
+            </span>
+          )}
+          {displayedStream && (
+            <span className="px-3 py-2 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl inline-flex items-center gap-1.5 tabular-nums">
+              <Eye size={14} className="text-slate-500" />
+              <span>{(displayedStream.view_count ?? 0).toLocaleString()} views</span>
+            </span>
+          )}
         </div>
       </div>
 
-      {activeStream ? (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-4">
-            <div className="aspect-video w-full bg-slate-950 rounded-3xl overflow-hidden shadow-2xl relative border border-slate-800">
-              {activeStream.embed_url ? (
-                <iframe 
-                  src={activeStream.embed_url} 
-                  className="w-full h-full"
-                  title="Sanctuary Stream"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center text-center p-8 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white">
-                  <div className="w-16 h-16 rounded-2xl bg-indigo-600/30 border border-indigo-400/30 flex items-center justify-center mb-4">
-                    <Video size={36} className="text-indigo-400" />
-                  </div>
-                  <h3 className="text-2xl font-black mb-2">{activeStream.title}</h3>
-                  <p className="text-indigo-200 text-sm max-w-md mb-6">{activeStream.description || "The service will begin shortly. Prepare your heart for worship."}</p>
-                  <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 backdrop-blur-md text-xs font-bold">
-                    <Clock size={14} /> Scheduled: {new Date(activeStream.scheduled_start).toLocaleString()}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-rose-100 text-rose-700">
-                  {activeStream.status}
-                </span>
-                <span className="text-xs text-slate-400 font-medium">
-                  {new Date(activeStream.scheduled_start).toLocaleDateString()}
-                </span>
-              </div>
-              <h3 className="text-2xl font-black text-slate-900">{activeStream.title}</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">{activeStream.description}</p>
-            </div>
-          </div>
-
-          {/* Live Chat Panel */}
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm flex flex-col h-[580px] overflow-hidden">
-            <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
-              <h4 className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                <MessageSquare size={16} className="text-indigo-600" />
-                Sanctuary Live Chat
-              </h4>
-              <span className="text-[10px] font-bold text-emerald-600 uppercase bg-emerald-50 px-2 py-0.5 rounded">
-                Live
-              </span>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {messages.map(msg => (
-                <div key={msg.id} className="flex gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center flex-shrink-0 overflow-hidden">
-                    {msg.profile?.avatar_url ? (
-                      <img src={msg.profile.avatar_url} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      (msg.profile?.first_name?.[0] || 'U')
-                    )}
-                  </div>
-                  <div className="flex-1">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-xs font-bold text-slate-800">
-                        {msg.profile?.first_name} {msg.profile?.last_name}
-                      </span>
-                      <span className="text-[10px] text-slate-400">
-                        {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-700 mt-0.5 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                      {msg.message}
+      {loading ? (
+        <div className="p-12 text-center text-slate-400 text-sm">Loading sanctuary media…</div>
+      ) : viewTab === 'past' ? (
+        <div className="space-y-6 min-w-0">
+          {activePastVideo ? (
+            <div className="space-y-4 min-w-0">
+              <div className="aspect-video w-full bg-slate-950 rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl relative border border-slate-800">
+                {pastMedia?.valid && pastMedia.embedUrl ? (
+                  <iframe
+                    key={activePastVideo.id}
+                    src={pastMedia.embedUrl}
+                    className="w-full h-full"
+                    title={activePastVideo.title}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center text-center p-6 text-white bg-slate-900">
+                    <Video size={36} className="text-indigo-400 mb-3" />
+                    <h3 className="text-lg font-black">{activePastVideo.title}</h3>
+                    <p className="text-xs text-slate-300 mt-1 max-w-md">
+                      This archived entry does not have a playable embed URL yet.
                     </p>
                   </div>
+                )}
+              </div>
+
+              <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-start justify-between gap-4 min-w-0">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-medium">
+                    <span className="font-bold text-indigo-700">On-Demand Sermon Replay</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="uppercase">{activePastVideo.platform}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      {new Date(activePastVideo.scheduled_start).toLocaleDateString([], { dateStyle: 'medium' })}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">{(activePastVideo.view_count ?? 0).toLocaleString()} views</span>
+                  </div>
+                  <h3 className="text-xl sm:text-2xl font-black text-slate-900 break-words">{activePastVideo.title}</h3>
+                  {activePastVideo.description && (
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-3xl">{activePastVideo.description}</p>
+                  )}
                 </div>
-              ))}
+
+                {pastMedia?.valid && pastMedia.watchUrl && (
+                  <a
+                    href={pastMedia.watchUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <span>Open Source</span>
+                    <ExternalLink size={13} />
+                  </a>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-4 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-slate-900">Past Videos Library</h3>
+                <p className="text-xs text-slate-500">
+                  Published sermons and recorded services available to watch anytime at your own pace.
+                </p>
+              </div>
+              <div className="relative w-full sm:w-72">
+                <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={pastSearch}
+                  onChange={e => setPastSearch(e.target.value)}
+                  placeholder="Search past sermons..."
+                  className="w-full min-h-[40px] pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
             </div>
 
-            <form onSubmit={handleSendMessage} className="p-3 border-t border-slate-100 bg-white flex gap-2">
-              <input 
-                type="text" 
-                placeholder="Share an Amen, prayer, or greeting..." 
-                className="flex-1 px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
-                value={newChatText}
-                onChange={(e) => setNewChatText(e.target.value)}
-              />
-              <button 
-                type="submit"
-                disabled={!newChatText.trim()}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 disabled:opacity-40 transition-colors flex items-center justify-center cursor-pointer"
-              >
-                <Send size={14} />
-              </button>
-            </form>
+            {filteredPastVideos.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-2">
+                <Video size={28} className="mx-auto text-slate-300" />
+                <p className="text-sm font-bold text-slate-800">No past videos available</p>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  {pastVideos.length === 0
+                    ? 'Recorded sermons and replays published by your church media team will appear here for anytime viewing.'
+                    : 'Try clearing your search filter to see all published videos.'}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredPastVideos.map(video => {
+                  const media = parseBroadcastMediaUrl(video.stream_url || video.embed_url, video.platform);
+                  const thumbSrc = video.thumbnail_url || media.suggestedThumbnailUrl || '';
+                  const showThumb = Boolean(thumbSrc) && !thumbErrors[video.id];
+                  const isSelected = activePastVideo?.id === video.id;
+
+                  return (
+                    <button
+                      key={video.id}
+                      type="button"
+                      onClick={() => setSelectedPastId(video.id)}
+                      className={`text-left bg-white rounded-2xl border overflow-hidden transition-colors cursor-pointer flex flex-col ${
+                        isSelected ? 'border-indigo-600 ring-2 ring-indigo-600/20' : 'border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="aspect-video w-full bg-slate-900 relative overflow-hidden">
+                        {showThumb ? (
+                          <img
+                            src={thumbSrc}
+                            alt={video.title}
+                            referrerPolicy="no-referrer"
+                            onError={() => setThumbErrors(prev => ({ ...prev, [video.id]: true }))}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex flex-col items-center justify-center p-4 text-center">
+                            <Video size={28} className="text-indigo-300 mb-1.5" />
+                            <span className="text-[11px] font-bold text-indigo-100 line-clamp-1">{video.title}</span>
+                          </div>
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent flex items-end justify-between p-3">
+                          <span className="inline-flex items-center gap-1.5 text-white text-xs font-bold">
+                            <Play size={13} fill="currentColor" />
+                            <span>{isSelected ? 'Playing' : 'Watch Replay'}</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="p-4 space-y-1.5 flex-1 flex flex-col justify-between min-w-0">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
+                            <span className="uppercase">{video.platform}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              {new Date(video.scheduled_start).toLocaleDateString([], { dateStyle: 'medium' })}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">{(video.view_count ?? 0).toLocaleString()} views</span>
+                          </div>
+                          <h4 className="text-sm font-black text-slate-900 line-clamp-2 break-words">{video.title}</h4>
+                        </div>
+                        {video.description && (
+                          <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">{video.description}</p>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       ) : (
-        <div className="p-12 text-center text-slate-400">No scheduled streams available at this time.</div>
+        <>
+          {/* Live & Scheduled Broadcast Selector Strip */}
+          {liveOrScheduledStreams.length > 1 && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {liveOrScheduledStreams.map(item => {
+                const isSelected = activeLiveStream?.id === item.id;
+                const isLive = item.status === 'live';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedLiveId(item.id)}
+                    className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-bold whitespace-nowrap inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0 ${
+                      isSelected
+                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {isLive && (
+                      <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-white' : 'bg-rose-500'} animate-pulse`} />
+                    )}
+                    <span className="max-w-[200px] truncate">{item.title}</span>
+                    <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded ${
+                      isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                    }`}>
+                      {item.status}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {activeLiveStream ? (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+              <div className="lg:col-span-2 space-y-4 min-w-0">
+                <div className="aspect-video w-full bg-slate-950 rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl relative border border-slate-800">
+                  {isStreamCurrentlyLive && liveMedia?.valid && liveMedia.embedUrl ? (
+                    <iframe
+                      key={`${activeLiveStream.id}-live`}
+                      src={liveMedia.embedUrl}
+                      className="w-full h-full"
+                      title={activeLiveStream.title}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  ) : isLiveBroadcastEnded ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-center p-6 sm:p-8 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white">
+                      <div className="w-14 h-14 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center mb-4">
+                        <Radio size={28} className="text-slate-300" />
+                      </div>
+                      <h3 className="text-lg sm:text-2xl font-black mb-2">This Live Broadcast Has Ended</h3>
+                      <p className="text-slate-300 text-xs sm:text-sm max-w-md mb-5 leading-relaxed">
+                        The church media team has concluded <span className="font-bold text-white">{activeLiveStream.title}</span>. Live playback and chat are now closed.
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        {activeLiveStream.ended_at && (
+                          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 text-xs font-semibold tabular-nums">
+                            <Clock size={14} />
+                            <span>Ended {new Date(activeLiveStream.ended_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                          </div>
+                        )}
+                        {pastVideos.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setViewTab('past')}
+                            className="min-h-[38px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Play size={13} />
+                            <span>Browse Past Videos</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-center p-6 sm:p-8 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white">
+                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-indigo-600/30 border border-indigo-400/30 flex items-center justify-center mb-3 sm:mb-4">
+                        <Video size={32} className="text-indigo-400" />
+                      </div>
+                      <h3 className="text-lg sm:text-2xl font-black mb-2">{activeLiveStream.title}</h3>
+                      <p className="text-indigo-200 text-xs sm:text-sm max-w-md mb-5">
+                        {activeLiveStream.description || 'The broadcast will begin as soon as your church media team goes live.'}
+                      </p>
+                      <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 backdrop-blur-md text-xs font-bold tabular-nums">
+                        <Clock size={14} /> Scheduled: {new Date(activeLiveStream.scheduled_start).toLocaleString()}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm space-y-2.5 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-medium">
+                      <span className={`font-black uppercase tracking-wider ${
+                        isStreamCurrentlyLive
+                          ? 'text-rose-600'
+                          : isLiveBroadcastEnded
+                            ? 'text-slate-600'
+                            : 'text-indigo-700'
+                      }`}>
+                        {isStreamCurrentlyLive ? 'Live Now' : isLiveBroadcastEnded ? 'Broadcast Ended' : 'Scheduled'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="uppercase">{activeLiveStream.platform}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        {new Date(activeLiveStream.scheduled_start).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                      </span>
+                    </div>
+
+                    {isStreamCurrentlyLive && liveMedia?.valid && liveMedia.watchUrl && (
+                      <a
+                        href={liveMedia.watchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[34px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <span>Open External</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    )}
+                  </div>
+                  <h3 className="text-xl sm:text-2xl font-black text-slate-900 break-words">{activeLiveStream.title}</h3>
+                  {activeLiveStream.description && (
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{activeLiveStream.description}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Interactive Live Chat Panel */}
+              <LiveStreamChatPanel
+                streamId={activeLiveStream.id}
+                streamStatus={activeLiveStream.status}
+                currentProfile={profile}
+                messages={messages}
+                onMessagesChange={setMessages}
+                heightClassName="h-[480px] lg:h-[600px]"
+              />
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 sm:p-12 text-center space-y-3">
+              <Video size={32} className="mx-auto text-slate-300" />
+              <div className="space-y-1">
+                <h3 className="text-base font-black text-slate-900">No Live or Scheduled Broadcasts</h3>
+                <p className="text-slate-500 text-xs sm:text-sm max-w-md mx-auto">
+                  No service is streaming live right now. You can watch published sermon replays anytime in Past Videos.
+                </p>
+              </div>
+              {pastVideos.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setViewTab('past')}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Play size={14} />
+                  <span>Browse Past Videos ({pastVideos.length})</span>
+                </button>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

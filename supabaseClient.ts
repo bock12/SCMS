@@ -315,7 +315,6 @@ const initialStreams: Stream[] = [
     privacy: 'public',
     status: 'live',
     embed_url: 'https://www.youtube.com/embed/live_stream?channel=faithconnect',
-    thumbnail_url: 'https://images.unsplash.com/photo-1510525009512-ad7fc13eefab?auto=format&fit=crop&w=800&q=80',
     scheduled_start: new Date(Date.now() - 30 * 60000).toISOString(),
     view_count: 342
   },
@@ -328,7 +327,6 @@ const initialStreams: Stream[] = [
     privacy: 'public',
     status: 'scheduled',
     embed_url: '',
-    thumbnail_url: 'https://images.unsplash.com/photo-1544427920-c49ccfb85579?auto=format&fit=crop&w=800&q=80',
     scheduled_start: new Date(Date.now() + 2 * 86400000).toISOString(),
     view_count: 0
   },
@@ -341,7 +339,6 @@ const initialStreams: Stream[] = [
     privacy: 'members_only',
     status: 'scheduled',
     embed_url: '',
-    thumbnail_url: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=800&q=80',
     scheduled_start: new Date(Date.now() + 5 * 86400000).toISOString(),
     view_count: 0
   },
@@ -354,7 +351,7 @@ const initialStreams: Stream[] = [
     privacy: 'public',
     status: 'archived',
     embed_url: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
-    thumbnail_url: 'https://images.unsplash.com/photo-1438232992991-995b7058bbb3?auto=format&fit=crop&w=800&q=80',
+    thumbnail_url: 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
     scheduled_start: new Date(Date.now() - 7 * 86400000).toISOString(),
     view_count: 1250
   }
@@ -1425,8 +1422,25 @@ function saveStoredUsers(users: Record<string, any>) {
 type ChannelListener = {
   event: string;
   callback: (payload: any) => void;
+  _channelObj?: any;
 };
 const channelMap = new Map<string, ChannelListener[]>();
+
+function notifyStreamsFeedListeners(eventType: 'INSERT' | 'UPDATE' | 'DELETE', payloadRow: any, oldRow?: any) {
+  channelMap.forEach((listeners, key) => {
+    if (key === 'streams_feed' || key.startsWith('streams_feed:')) {
+      listeners.forEach(listener => {
+        if (listener.event === 'postgres_changes') {
+          listener.callback({
+            eventType,
+            new: eventType === 'DELETE' ? undefined : payloadRow,
+            old: oldRow
+          });
+        }
+      });
+    }
+  });
+}
 
 // Query Builder for local DB
 class LocalQueryBuilder {
@@ -1626,7 +1640,7 @@ class LocalQueryBuilder {
         });
       }
 
-      if (this.isSingle) {
+      if (this.isSingle || this.isMaybeSingle) {
         resolve({ data: inserted[0] || null, error: null });
       } else {
         resolve({ data: inserted, error: null });
@@ -1669,7 +1683,7 @@ class LocalQueryBuilder {
     } else if (this.tableName === 'stream_chat_messages') {
       result = result.map(msg => ({
         ...msg,
-        profile: localDb.profiles?.find((p: any) => p.id === msg.user_id) || {
+        profile: msg.profile || localDb.profiles?.find((p: any) => p.id === (msg.sender_profile_id || msg.user_id)) || {
           first_name: 'Congregant',
           last_name: '',
           avatar_url: '',
@@ -2245,6 +2259,22 @@ export const supabase = {
         functionName === 'get_event_budgets' ||
         functionName === 'get_finance_scope_event_budgets') {
       return mockFinanceRpc.rpc(functionName, args);
+    }
+
+    if (functionName === 'increment_stream_view_count') {
+      const { p_stream_id } = args;
+      const streams = localDb.streams || [];
+      const target = streams.find((item: any) => item.id === p_stream_id);
+      if (!target) return { data: 0, error: null };
+      if ((target.visibility === 'private' || target.privacy === 'private') && !actor) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to view this broadcast.' } };
+      }
+      const nextCount = Number(target.view_count || 0) + 1;
+      localDb.streams = streams.map((item: any) =>
+        item.id === p_stream_id ? { ...item, view_count: nextCount } : item
+      );
+      saveLocalDatabase(localDb);
+      return { data: nextCount, error: null };
     }
     if (
       !actor ||
@@ -4042,36 +4072,464 @@ export const supabase = {
       return { data: updatedLinks, error: null };
     }
 
+    if (functionName === 'save_church_stream') {
+      const streamAssignments = getActorAssignmentsForPermission('manage_streams');
+      const {
+        p_stream_id = null,
+        p_branch_id = null,
+        p_title = '',
+        p_description = '',
+        p_platform = 'youtube',
+        p_visibility = 'public',
+        p_status = 'scheduled',
+        p_broadcast_mode = 'external_embed',
+        p_stream_url = '',
+        p_thumbnail_url = null,
+        p_scheduled_start = new Date().toISOString()
+      } = args;
+
+      const title = String(p_title || '').trim();
+      if (!title) {
+        return { data: null, error: { code: '22023', message: 'Broadcast title is required.' } };
+      }
+      const cleanUrl = String(p_stream_url || '').trim();
+      if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+        return { data: null, error: { code: '22023', message: 'Stream URL must begin with https:// or http://' } };
+      }
+
+      const streams = localDb.streams || [];
+      if (p_stream_id) {
+        const existing = streams.find((item: any) => item.id === p_stream_id);
+        if (!existing) {
+          return { data: null, error: { code: 'P0002', message: 'Broadcast not found.' } };
+        }
+        const targetBranchId = p_branch_id ?? existing.branch_id ?? null;
+        if (
+          !actorCanManageScopeWith(streamAssignments, existing.branch_id ? 'branch' : 'church', existing.branch_id, null) ||
+          !actorCanManageScopeWith(streamAssignments, targetBranchId ? 'branch' : 'church', targetBranchId, null)
+        ) {
+          return { data: null, error: { code: '42501', message: 'Insufficient permission to manage broadcasts in this scope.' } };
+        }
+        const nowIso = new Date().toISOString();
+        const updated = {
+          ...existing,
+          branch_id: targetBranchId,
+          title,
+          description: String(p_description || '').trim(),
+          platform: p_platform,
+          privacy: p_visibility,
+          visibility: p_visibility,
+          status: p_status,
+          broadcast_mode: p_broadcast_mode || 'external_embed',
+          embed_url: cleanUrl,
+          stream_url: cleanUrl,
+          thumbnail_url: p_thumbnail_url || undefined,
+          scheduled_start: p_scheduled_start || existing.scheduled_start,
+          started_at: p_status === 'live' && !existing.started_at ? nowIso : existing.started_at ?? null,
+          ended_at: ['ended', 'archived', 'cancelled'].includes(p_status) && !existing.ended_at
+            ? nowIso
+            : ['live', 'scheduled'].includes(p_status)
+              ? null
+              : existing.ended_at ?? null,
+          updated_at: nowIso
+        };
+        localDb.streams = streams.map((item: any) => (item.id === p_stream_id ? updated : item));
+        saveLocalDatabase(localDb);
+        notifyStreamsFeedListeners('UPDATE', updated, existing);
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'updated', streamId: updated.id } }));
+        return { data: updated, error: null };
+      }
+
+      const targetBranchId = p_branch_id ?? actor.branch_id ?? null;
+      if (!actorCanManageScopeWith(streamAssignments, targetBranchId ? 'branch' : 'church', targetBranchId, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to schedule broadcasts in this scope.' } };
+      }
+      const nowIso = new Date().toISOString();
+      const created = {
+        id: `stream_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        branch_id: targetBranchId,
+        title,
+        description: String(p_description || '').trim(),
+        platform: p_platform,
+        privacy: p_visibility,
+        visibility: p_visibility,
+        status: p_status,
+        broadcast_mode: p_broadcast_mode || 'external_embed',
+        embed_url: cleanUrl,
+        stream_url: cleanUrl,
+        thumbnail_url: p_thumbnail_url || undefined,
+        scheduled_start: p_scheduled_start || nowIso,
+        started_at: p_status === 'live' ? nowIso : null,
+        ended_at: ['ended', 'archived', 'cancelled'].includes(p_status) ? nowIso : null,
+        view_count: 0,
+        created_by_profile_id: actor.id,
+        created_at: nowIso
+      };
+      localDb.streams = [created, ...streams];
+      saveLocalDatabase(localDb);
+      notifyStreamsFeedListeners('INSERT', created);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'created', streamId: created.id } }));
+      return { data: created, error: null };
+    }
+
+    if (functionName === 'set_church_stream_status') {
+      const streamAssignments = getActorAssignmentsForPermission('manage_streams');
+      const { p_stream_id, p_status } = args;
+      const streams = localDb.streams || [];
+      const existing = streams.find((item: any) => item.id === p_stream_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found.' } };
+      }
+      if (!actorCanManageScopeWith(streamAssignments, existing.branch_id ? 'branch' : 'church', existing.branch_id, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to update broadcast status.' } };
+      }
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...existing,
+        status: p_status,
+        started_at: p_status === 'live' && !existing.started_at ? nowIso : existing.started_at ?? null,
+        ended_at: ['ended', 'archived', 'cancelled'].includes(p_status) && !existing.ended_at
+          ? nowIso
+          : ['live', 'scheduled'].includes(p_status)
+            ? null
+            : existing.ended_at ?? null,
+        updated_at: nowIso
+      };
+      localDb.streams = streams.map((item: any) => (item.id === p_stream_id ? updated : item));
+      saveLocalDatabase(localDb);
+      notifyStreamsFeedListeners('UPDATE', updated, existing);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'status', streamId: updated.id, status: p_status } }));
+      return { data: updated, error: null };
+    }
+
+    if (functionName === 'delete_church_stream') {
+      const streamAssignments = getActorAssignmentsForPermission('manage_streams');
+      const { p_stream_id } = args;
+      const streams = localDb.streams || [];
+      const existing = streams.find((item: any) => item.id === p_stream_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found.' } };
+      }
+      if (!actorCanManageScopeWith(streamAssignments, existing.branch_id ? 'branch' : 'church', existing.branch_id, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to delete this broadcast.' } };
+      }
+      localDb.streams = streams.filter((item: any) => item.id !== p_stream_id);
+      localDb.stream_chat_messages = (localDb.stream_chat_messages || []).filter((msg: any) => msg.stream_id !== p_stream_id);
+      saveLocalDatabase(localDb);
+      notifyStreamsFeedListeners('DELETE', null, existing);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'deleted', streamId: p_stream_id } }));
+      return { data: true, error: null };
+    }
+
+    if (functionName === 'moderate_stream_chat_message') {
+      const streamAssignments = getActorAssignmentsForPermission('manage_streams');
+      const { p_message_id, p_status } = args;
+      const messages = localDb.stream_chat_messages || [];
+      const existingMsg = messages.find((item: any) => item.id === p_message_id);
+      if (!existingMsg) {
+        return { data: null, error: { code: 'P0002', message: 'Chat message not found.' } };
+      }
+      const stream = (localDb.streams || []).find((item: any) => item.id === existingMsg.stream_id);
+      if (!stream || !actorCanManageScopeWith(streamAssignments, stream.branch_id ? 'branch' : 'church', stream.branch_id, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to moderate this stream chat.' } };
+      }
+      const updatedMsg = { ...existingMsg, status: p_status };
+      localDb.stream_chat_messages = messages.map((item: any) => (item.id === p_message_id ? updatedMsg : item));
+      saveLocalDatabase(localDb);
+      const listeners = channelMap.get(`stream_chat:${updatedMsg.stream_id}`) || [];
+      listeners.forEach(listener => {
+        if (listener.event === 'postgres_changes') {
+          listener.callback({ eventType: 'UPDATE', new: updatedMsg });
+        }
+      });
+      return { data: updatedMsg, error: null };
+    }
+
+    if (functionName === 'list_stream_mention_candidates') {
+      const { p_stream_id, p_search } = args;
+      const stream = (localDb.streams || []).find((item: any) => item.id === p_stream_id);
+      if (!stream) {
+        return { data: [], error: null };
+      }
+      const query = String(p_search || '').trim().toLowerCase();
+      const list = (localDb.profiles || [])
+        .filter((p: any) => {
+          const status = p.membership_status || 'active';
+          const portalStatus = p.portal_access_status || 'active';
+          if (status === 'archived' || portalStatus === 'suspended') return false;
+          if (stream.branch_id && p.branch_id && p.branch_id !== stream.branch_id) {
+            const participated = (localDb.stream_chat_messages || []).some(
+              (m: any) => m.stream_id === p_stream_id && (m.sender_profile_id === p.id || m.user_id === p.id)
+            );
+            if (!participated) return false;
+          }
+          if (!query) return true;
+          const fullName = `${p.first_name || ''} ${p.last_name || ''}`.toLowerCase();
+          return fullName.includes(query);
+        })
+        .sort((a: any, b: any) => {
+          if (actor && a.id === actor.id && b.id !== actor.id) return 1;
+          if (actor && b.id === actor.id && a.id !== actor.id) return -1;
+          return `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`);
+        })
+        .slice(0, 25)
+        .map((p: any) => ({
+          id: p.id,
+          first_name: p.first_name,
+          last_name: p.last_name,
+          avatar_url: p.avatar_url,
+          primary_role: p.primary_role || 'member'
+        }));
+      return { data: list, error: null };
+    }
+
+    if (functionName === 'send_stream_chat_message') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required.' } };
+      }
+      const { p_stream_id, p_message, p_reply_to_message_id, p_mentions } = args;
+      const cleanMessage = String(p_message || '').trim();
+      if (!cleanMessage) {
+        return { data: null, error: { code: '22023', message: 'Message cannot be empty.' } };
+      }
+      if (cleanMessage.length > 2000) {
+        return { data: null, error: { code: '22001', message: 'Chat messages cannot exceed 2000 characters.' } };
+      }
+      const stream = (localDb.streams || []).find((item: any) => item.id === p_stream_id);
+      if (!stream || stream.status !== 'live') {
+        return { data: null, error: { code: '42501', message: 'Live chat is open only while the broadcast is live.' } };
+      }
+      const messages = localDb.stream_chat_messages || [];
+      let replyPreview: any = null;
+      if (p_reply_to_message_id) {
+        const parent = messages.find(
+          (m: any) => m.id === p_reply_to_message_id && m.stream_id === p_stream_id && (m.status || 'visible') === 'visible'
+        );
+        if (parent) {
+          const parentAuthor =
+            parent.profile ||
+            (localDb.profiles || []).find((p: any) => p.id === (parent.sender_profile_id || parent.user_id));
+          replyPreview = {
+            id: parent.id,
+            sender_name: parentAuthor
+              ? `${parentAuthor.first_name || 'Member'} ${parentAuthor.last_name || ''}`.trim()
+              : 'Member',
+            snippet: String(parent.message || '').slice(0, 120)
+          };
+        }
+      }
+      const sanitizedMentions = Array.isArray(p_mentions)
+        ? p_mentions
+            .map((m: any) => {
+              const prof = (localDb.profiles || []).find((p: any) => p.id === m?.profile_id);
+              return prof
+                ? {
+                    profile_id: prof.id,
+                    display_name: `${prof.first_name || 'Member'} ${prof.last_name || ''}`.trim()
+                  }
+                : null;
+            })
+            .filter(Boolean)
+        : [];
+      const createdMsg = {
+        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        stream_id: p_stream_id,
+        user_id: actor.id,
+        sender_profile_id: actor.id,
+        message: cleanMessage,
+        status: 'visible',
+        reply_to_message_id: replyPreview ? p_reply_to_message_id : null,
+        reply_preview: replyPreview,
+        mentions: sanitizedMentions,
+        reactions: {},
+        edited_at: null,
+        deleted_at: null,
+        created_at: new Date().toISOString(),
+        profile: {
+          first_name: actor.first_name,
+          last_name: actor.last_name,
+          avatar_url: actor.avatar_url,
+          primary_role: actor.primary_role || 'member'
+        }
+      };
+      localDb.stream_chat_messages = [...messages, createdMsg];
+      saveLocalDatabase(localDb);
+      const listeners = channelMap.get(`stream_chat:${p_stream_id}`) || [];
+      listeners.forEach(listener => {
+        if (listener.event === 'postgres_changes') {
+          listener.callback({ eventType: 'INSERT', new: createdMsg });
+        }
+      });
+      return { data: createdMsg, error: null };
+    }
+
+    if (functionName === 'edit_stream_chat_message') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required.' } };
+      }
+      const { p_message_id, p_message, p_mentions } = args;
+      const cleanMessage = String(p_message || '').trim();
+      if (!cleanMessage) {
+        return { data: null, error: { code: '22023', message: 'Edited message cannot be empty.' } };
+      }
+      const messages = localDb.stream_chat_messages || [];
+      const existing = messages.find((m: any) => m.id === p_message_id);
+      if (!existing || (existing.status || 'visible') !== 'visible') {
+        return { data: null, error: { code: 'P0002', message: 'Chat message is no longer available.' } };
+      }
+      if ((existing.sender_profile_id || existing.user_id) !== actor.id) {
+        return { data: null, error: { code: '42501', message: 'You can only edit your own chat messages.' } };
+      }
+      const stream = (localDb.streams || []).find((item: any) => item.id === existing.stream_id);
+      if (!stream || stream.status !== 'live') {
+        return { data: null, error: { code: '42501', message: 'Messages can only be edited while the broadcast is live.' } };
+      }
+      const nextMentions = Array.isArray(p_mentions)
+        ? p_mentions
+            .map((m: any) => {
+              const prof = (localDb.profiles || []).find((p: any) => p.id === m?.profile_id);
+              return prof
+                ? {
+                    profile_id: prof.id,
+                    display_name: `${prof.first_name || 'Member'} ${prof.last_name || ''}`.trim()
+                  }
+                : null;
+            })
+            .filter(Boolean)
+        : existing.mentions || [];
+      const updatedMsg = {
+        ...existing,
+        message: cleanMessage,
+        mentions: nextMentions,
+        edited_at: new Date().toISOString()
+      };
+      localDb.stream_chat_messages = messages.map((m: any) => (m.id === p_message_id ? updatedMsg : m));
+      saveLocalDatabase(localDb);
+      const listeners = channelMap.get(`stream_chat:${updatedMsg.stream_id}`) || [];
+      listeners.forEach(listener => {
+        if (listener.event === 'postgres_changes') {
+          listener.callback({ eventType: 'UPDATE', new: updatedMsg });
+        }
+      });
+      return { data: updatedMsg, error: null };
+    }
+
+    if (functionName === 'delete_own_stream_chat_message') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required.' } };
+      }
+      const { p_message_id } = args;
+      const messages = localDb.stream_chat_messages || [];
+      const existing = messages.find((m: any) => m.id === p_message_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Chat message not found.' } };
+      }
+      if ((existing.sender_profile_id || existing.user_id) !== actor.id) {
+        return { data: null, error: { code: '42501', message: 'You can only delete your own chat messages.' } };
+      }
+      const updatedMsg = {
+        ...existing,
+        status: 'removed',
+        deleted_at: new Date().toISOString()
+      };
+      localDb.stream_chat_messages = messages.map((m: any) => (m.id === p_message_id ? updatedMsg : m));
+      saveLocalDatabase(localDb);
+      const listeners = channelMap.get(`stream_chat:${updatedMsg.stream_id}`) || [];
+      listeners.forEach(listener => {
+        if (listener.event === 'postgres_changes') {
+          listener.callback({ eventType: 'UPDATE', new: updatedMsg });
+        }
+      });
+      return { data: updatedMsg, error: null };
+    }
+
+    if (functionName === 'toggle_stream_chat_reaction') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required.' } };
+      }
+      const { p_message_id, p_emoji } = args;
+      const allowed = ['🙏', '🙌', '❤️', '🔥', '👏', '✨', '😊', '💯', '🕊️', '🎶'];
+      if (!allowed.includes(p_emoji)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported reaction emoji.' } };
+      }
+      const messages = localDb.stream_chat_messages || [];
+      const existing = messages.find((m: any) => m.id === p_message_id);
+      if (!existing || (existing.status || 'visible') !== 'visible') {
+        return { data: null, error: { code: 'P0002', message: 'Chat message is unavailable for reactions.' } };
+      }
+      const stream = (localDb.streams || []).find((item: any) => item.id === existing.stream_id);
+      if (!stream || stream.status !== 'live') {
+        return { data: null, error: { code: '42501', message: 'Reactions are available while the broadcast is live.' } };
+      }
+      const reactions = { ...(existing.reactions || {}) };
+      const currentList: string[] = Array.isArray(reactions[p_emoji]) ? reactions[p_emoji].map(String) : [];
+      const nextList = currentList.includes(actor.id)
+        ? currentList.filter(id => id !== actor.id)
+        : [...currentList, actor.id];
+      if (nextList.length === 0) {
+        delete reactions[p_emoji];
+      } else {
+        reactions[p_emoji] = nextList;
+      }
+      const updatedMsg = { ...existing, reactions };
+      localDb.stream_chat_messages = messages.map((m: any) => (m.id === p_message_id ? updatedMsg : m));
+      saveLocalDatabase(localDb);
+      const listeners = channelMap.get(`stream_chat:${updatedMsg.stream_id}`) || [];
+      listeners.forEach(listener => {
+        if (listener.event === 'postgres_changes') {
+          listener.callback({ eventType: 'UPDATE', new: updatedMsg });
+        }
+      });
+      return { data: updatedMsg, error: null };
+    }
+
     return { data: null, error: { message: `Mock RPC function not implemented: ${functionName}` } };
   },
 
-  channel(channelName: string) {
-    const currentListeners: ChannelListener[] = [];
-    channelMap.set(channelName, currentListeners);
+  channel(channelName: string, _options?: any) {
+    const channelListeners = channelMap.get(channelName) || [];
+    channelMap.set(channelName, channelListeners);
+    const presenceEntries: Record<string, any[]> = {
+      viewer_1: [{ online_at: new Date().toISOString() }]
+    };
 
     const channelObj = {
       on(eventType: string, optionsOrCallback: any, callback?: any) {
         const cb = callback || optionsOrCallback;
-        currentListeners.push({ event: eventType, callback: cb });
+        channelListeners.push({ event: eventType, callback: cb, _channelObj: channelObj });
         return channelObj;
       },
       subscribe(callback?: (status: string) => void) {
         if (callback) callback('SUBSCRIBED');
         return channelObj;
       },
+      async track(payload: any) {
+        const key = payload?.profile_id || 'self';
+        presenceEntries[key] = [payload || { online_at: new Date().toISOString() }];
+        channelListeners.forEach(l => {
+          if (l.event === 'presence') l.callback({ key });
+        });
+        return 'ok';
+      },
+      async untrack() {
+        return 'ok';
+      },
       presenceState() {
-        return {
-          user1: [{ online_at: new Date().toISOString() }],
-          user2: [{ online_at: new Date().toISOString() }],
-          user3: [{ online_at: new Date().toISOString() }]
-        };
+        return presenceEntries;
       }
     };
     return channelObj;
   },
 
-  removeChannel(_channel: any) {
-    // Clean up channel listeners
+  removeChannel(channelObj: any) {
+    channelMap.forEach((listeners, key) => {
+      const remaining = listeners.filter(l => l._channelObj !== channelObj);
+      if (remaining.length === 0) {
+        channelMap.delete(key);
+      } else {
+        channelMap.set(key, remaining);
+      }
+    });
     return true;
   },
 

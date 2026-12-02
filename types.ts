@@ -169,23 +169,47 @@ export interface MemberTransfer {
 
 export interface Stream {
   id: string;
-  branch_id: string;
+  branch_id: string | null;
   title: string;
   description: string;
   platform: 'youtube' | 'facebook' | 'vimeo' | 'custom' | 'supabase';
   privacy: 'public' | 'members_only' | 'private';
-  status: 'scheduled' | 'live' | 'ended' | 'archived';
+  visibility?: 'public' | 'members_only' | 'private';
+  status: 'scheduled' | 'live' | 'ended' | 'archived' | 'cancelled';
+  broadcast_mode?: 'external_embed' | 'in_app_studio';
   embed_url?: string;
+  stream_url?: string;
   thumbnail_url?: string;
   scheduled_start: string;
+  started_at?: string | null;
+  ended_at?: string | null;
   view_count: number;
+}
+
+export interface ChatMention {
+  profile_id: string;
+  display_name: string;
+}
+
+export interface ChatReplyPreview {
+  id: string;
+  sender_name: string;
+  snippet: string;
 }
 
 export interface ChatMessage {
   id: string;
   stream_id: string;
   user_id: string;
+  sender_profile_id?: string;
   message: string;
+  status?: 'visible' | 'hidden' | 'removed';
+  reply_to_message_id?: string | null;
+  reply_preview?: ChatReplyPreview | null;
+  mentions?: ChatMention[];
+  reactions?: Record<string, string[]>;
+  edited_at?: string | null;
+  deleted_at?: string | null;
   created_at: string;
   profile?: {
     first_name: string;

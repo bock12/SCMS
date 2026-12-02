@@ -17,6 +17,18 @@ import { EventSurveysAdminTab } from './EventSurveysAdminTab';
 import { BranchesAndDistrictsTab } from './BranchesAndDistrictsTab';
 import { AuditLogsAdminTab } from './AuditLogsAdminTab';
 import { ChurchWelfareWorkspace } from './ChurchWelfareWorkspace';
+import {
+  deleteChurchStream,
+  getStreamById,
+  listStreamChatMessages,
+  listStreams,
+  parseBroadcastMediaUrl,
+  saveChurchStream,
+  setChurchStreamStatus,
+  STREAMS_UPDATED_EVENT,
+  subscribeToStreamChannel
+} from './liveBroadcastService';
+import { LiveStreamChatPanel } from './LiveStreamChatPanel';
 import { getCustomRoles, getRoleAssignments } from './roleService';
 import { hasEffectivePermission, hasAnyEffectivePermission, ADMIN_DASHBOARD_PERMISSION_KEYS, PERMISSION_LABELS, type PermissionResolution } from './permissionResolutionService';
 import { usePermissionResolution } from './usePermissionResolution';
@@ -5553,7 +5565,685 @@ const ChurchSettingsTab = () => {
   );
 };
 
-// --- Stream Chat & Studio Details (Exported for /streaming/:streamId) ---
+// --- Live Broadcasts & Streaming Studio Tab (Option 1: External Embeds) ---
+
+const StreamingTab = ({ profile }: { profile: Profile }) => {
+  const [streams, setStreams] = useState<Stream[]>([]);
+  const [branches, setBranches] = useState<ChurchBranch[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'live' | 'scheduled' | 'ended'>('all');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showModal, setShowModal] = useState(false);
+  const [editingStream, setEditingStream] = useState<Stream | null>(null);
+
+  const toLocalDateTimeInput = (iso?: string) => {
+    const date = iso ? new Date(iso) : new Date(Date.now() + 3600000);
+    if (Number.isNaN(date.getTime())) return '';
+    const offset = date.getTimezoneOffset();
+    const local = new Date(date.getTime() - offset * 60000);
+    return local.toISOString().slice(0, 16);
+  };
+
+  const [formTitle, setFormTitle] = useState('');
+  const [formDescription, setFormDescription] = useState('');
+  const [formBranchId, setFormBranchId] = useState<string>(profile?.branch_id || '');
+  const [formPlatform, setFormPlatform] = useState<Stream['platform']>('youtube');
+  const [formPrivacy, setFormPrivacy] = useState<Stream['privacy']>('public');
+  const [formStatus, setFormStatus] = useState<Stream['status']>('scheduled');
+  const [formScheduledStart, setFormScheduledStart] = useState(() => toLocalDateTimeInput());
+  const [formEmbedUrl, setFormEmbedUrl] = useState('');
+  const [formThumbnailUrl, setFormThumbnailUrl] = useState('');
+
+  const parsedPreview = parseBroadcastMediaUrl(formEmbedUrl, formPlatform);
+
+  const loadStreams = async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [streamRows, branchRes] = await Promise.all([
+        listStreams(),
+        supabase.from('church_branches').select('*').order('name', { ascending: true })
+      ]);
+      setStreams(streamRows);
+      setBranches((branchRes.data || []) as ChurchBranch[]);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load church broadcasts.');
+      setStreams([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadStreams();
+    const handleSync = () => {
+      void loadStreams();
+    };
+    window.addEventListener(STREAMS_UPDATED_EVENT, handleSync);
+    return () => window.removeEventListener(STREAMS_UPDATED_EVENT, handleSync);
+  }, []);
+
+  const openCreateModal = (initialStatus: Stream['status'] = 'scheduled') => {
+    setEditingStream(null);
+    setFormTitle('');
+    setFormDescription('');
+    setFormBranchId(profile?.branch_id || branches[0]?.id || '');
+    setFormPlatform('youtube');
+    setFormPrivacy('public');
+    setFormStatus(initialStatus);
+    setFormScheduledStart(toLocalDateTimeInput(initialStatus === 'archived' ? new Date().toISOString() : undefined));
+    setFormEmbedUrl('');
+    setFormThumbnailUrl('');
+    setErrorMsg(null);
+    setShowModal(true);
+  };
+
+  const openEditModal = (stream: Stream) => {
+    setEditingStream(stream);
+    setFormTitle(stream.title || '');
+    setFormDescription(stream.description || '');
+    setFormBranchId(stream.branch_id || '');
+    setFormPlatform(stream.platform === 'supabase' ? 'custom' : (stream.platform || 'youtube'));
+    setFormPrivacy(stream.privacy || 'public');
+    setFormStatus(stream.status === 'cancelled' ? 'ended' : (stream.status || 'scheduled'));
+    setFormScheduledStart(toLocalDateTimeInput(stream.scheduled_start));
+    setFormEmbedUrl(stream.stream_url || stream.embed_url || '');
+    setFormThumbnailUrl(stream.thumbnail_url || '');
+    setErrorMsg(null);
+    setShowModal(true);
+  };
+
+  const handleUrlInputChange = (nextUrl: string) => {
+    setFormEmbedUrl(nextUrl);
+    const parsed = parseBroadcastMediaUrl(nextUrl, formPlatform);
+    if (parsed.valid && nextUrl.trim() && parsed.detectedPlatform !== formPlatform) {
+      setFormPlatform(parsed.detectedPlatform);
+    }
+    if (parsed.valid && parsed.suggestedThumbnailUrl && !formThumbnailUrl.trim()) {
+      setFormThumbnailUrl(parsed.suggestedThumbnailUrl);
+    }
+  };
+
+  const handleSaveStream = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formTitle.trim()) {
+      setErrorMsg('Broadcast title is required.');
+      return;
+    }
+    if (!parsedPreview.valid) {
+      setErrorMsg(parsedPreview.error || 'Enter a valid https:// stream URL.');
+      return;
+    }
+
+    setSaving(true);
+    setErrorMsg(null);
+    setNotice(null);
+
+    try {
+      const scheduledIso = formScheduledStart
+        ? new Date(formScheduledStart).toISOString()
+        : new Date().toISOString();
+
+      await saveChurchStream({
+        id: editingStream?.id || null,
+        branch_id: formBranchId || null,
+        title: formTitle.trim(),
+        description: formDescription.trim(),
+        platform: formPlatform,
+        privacy: formPrivacy,
+        status: formStatus,
+        broadcast_mode: 'external_embed',
+        embed_url: formEmbedUrl.trim(),
+        thumbnail_url: formThumbnailUrl.trim() || null,
+        scheduled_start: scheduledIso
+      });
+
+      setShowModal(false);
+      setNotice(
+        editingStream
+          ? 'Broadcast updated successfully.'
+          : formStatus === 'archived'
+            ? 'Past video published to the member Past Videos library.'
+            : 'Broadcast scheduled successfully.'
+      );
+      await loadStreams();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to save broadcast.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateStatus = async (stream: Stream, nextStatus: Stream['status']) => {
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const updated = await setChurchStreamStatus(stream.id, nextStatus);
+      setStreams(prev => prev.map(item => (item.id === stream.id ? updated : item)));
+      setNotice(`"${stream.title}" marked as ${nextStatus}.`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update broadcast status.');
+    }
+  };
+
+  const handleDeleteStream = async (stream: Stream) => {
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      await deleteChurchStream(stream.id);
+      setConfirmDeleteId(null);
+      setStreams(prev => prev.filter(item => item.id !== stream.id));
+      setNotice(`Deleted broadcast "${stream.title}".`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to delete broadcast.');
+    }
+  };
+
+  const filteredStreams = streams.filter(stream => {
+    const matchesStatus =
+      statusFilter === 'all'
+        ? true
+        : statusFilter === 'ended'
+          ? stream.status === 'ended' || stream.status === 'archived' || stream.status === 'cancelled'
+          : stream.status === statusFilter;
+
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      (stream.title || '').toLowerCase().includes(q) ||
+      (stream.description || '').toLowerCase().includes(q) ||
+      (stream.platform || '').toLowerCase().includes(q);
+
+    return matchesStatus && matchesSearch;
+  });
+
+  const liveCount = streams.filter(s => s.status === 'live').length;
+  const scheduledCount = streams.filter(s => s.status === 'scheduled').length;
+  const archivedCount = streams.filter(s => s.status === 'ended' || s.status === 'archived' || s.status === 'cancelled').length;
+
+  return (
+    <div className="space-y-4 sm:space-y-6 min-w-0 w-full">
+      {/* KPI Summary */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 min-w-0">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Total Streams</span>
+          <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tabular-nums">{streams.length}</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 min-w-0">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-rose-500 block">Live Now</span>
+          <div className="text-xl sm:text-2xl font-black text-rose-600 mt-1 tabular-nums">{liveCount}</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 min-w-0">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-500 block">Scheduled</span>
+          <div className="text-xl sm:text-2xl font-black text-indigo-700 mt-1 tabular-nums">{scheduledCount}</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 min-w-0">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Ended / Archived</span>
+          <div className="text-xl sm:text-2xl font-black text-slate-700 mt-1 tabular-nums">{archivedCount}</div>
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 space-y-3.5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-2xl">
+              Schedule YouTube Live, Facebook Live, Vimeo, or custom embed broadcasts and manage congregation Live Sanctuary chat.
+            </p>
+            <p className="text-[11px] font-semibold text-indigo-600">
+              Mode: External Embed Broadcasts · Paste any watch or share link and it converts automatically.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadStreams()}
+              disabled={loading}
+              className="min-h-[42px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={loading ? 'animate-spin text-indigo-600' : ''} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreateModal('archived')}
+              className="min-h-[42px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Play size={14} />
+              <span>Add Past Video</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreateModal('scheduled')}
+              className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Plus size={15} />
+              <span>Schedule Broadcast</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center justify-between">
+          <div className="grid grid-cols-4 sm:flex items-center gap-1 rounded-xl bg-slate-100 p-1 text-[11px] sm:text-xs font-bold w-full sm:w-auto">
+            {([
+              { id: 'all', label: 'All' },
+              { id: 'live', label: 'Live' },
+              { id: 'scheduled', label: 'Scheduled' },
+              { id: 'ended', label: 'Ended & Past' }
+            ] as const).map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors cursor-pointer truncate ${
+                  statusFilter === tab.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative flex-1 sm:max-w-xs min-w-0">
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search broadcasts..."
+              className="w-full min-w-0 min-h-[42px] sm:min-h-[38px] pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs focus:bg-white focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+        </div>
+      </div>
+
+      {notice && (
+        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-bold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+            <span className="break-words">{notice}</span>
+          </div>
+          <button type="button" onClick={() => setNotice(null)} className="p-1 text-emerald-700 hover:text-emerald-900 cursor-pointer shrink-0">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl text-xs font-bold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle size={16} className="text-rose-600 shrink-0" />
+            <span className="break-words">{errorMsg}</span>
+          </div>
+          <button type="button" onClick={() => setErrorMsg(null)} className="p-1 text-rose-700 hover:text-rose-900 cursor-pointer shrink-0">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Broadcast List */}
+      {loading ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-400">
+          Loading church broadcasts…
+        </div>
+      ) : filteredStreams.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 sm:p-10 text-center space-y-2">
+          <Video size={28} className="mx-auto text-slate-300" />
+          <p className="text-sm font-bold text-slate-800">No broadcasts found</p>
+          <p className="text-xs text-slate-500">Schedule a new YouTube, Facebook, or Vimeo sanctuary stream or adjust your search filter.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {filteredStreams.map(stream => {
+            const isLive = stream.status === 'live';
+            const mediaInfo = parseBroadcastMediaUrl(stream.stream_url || stream.embed_url, stream.platform);
+            const branchName = stream.branch_id
+              ? branches.find(b => b.id === stream.branch_id)?.name || 'Branch'
+              : 'All Campuses';
+
+            return (
+              <article
+                key={stream.id}
+                className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0 shadow-xs"
+              >
+                <div className="space-y-3 min-w-0">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                          isLive
+                            ? 'bg-rose-100 text-rose-700'
+                            : stream.status === 'scheduled'
+                              ? 'bg-indigo-100 text-indigo-700'
+                              : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {isLive && <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse" />}
+                        <span>{stream.status === 'archived' ? 'Past Video' : stream.status}</span>
+                      </span>
+                      <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold uppercase">
+                        {stream.platform}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold capitalize">
+                        {stream.privacy.replace('_', ' ')}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                        {branchName}
+                      </span>
+                    </div>
+
+                    <span className="text-[11px] font-bold text-slate-500 inline-flex items-center gap-1 tabular-nums shrink-0">
+                      <Eye size={13} className="text-slate-400" />
+                      {stream.view_count ?? 0}
+                    </span>
+                  </div>
+
+                  <div className="min-w-0">
+                    <h3 className="text-base font-black text-slate-900 leading-snug break-words">{stream.title}</h3>
+                    {stream.description && (
+                      <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">{stream.description}</p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CalendarIcon size={13} className="text-slate-400" />
+                      {stream.scheduled_start ? new Date(stream.scheduled_start).toLocaleString() : 'Unscheduled'}
+                    </span>
+                    <span className={mediaInfo.embedUrl ? 'text-emerald-700' : 'text-amber-700'}>
+                      {mediaInfo.embedUrl ? 'Embed link ready' : 'Embed link pending'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isLive ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdateStatus(stream, 'ended')}
+                        className="min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Square size={12} />
+                        <span>End Stream</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdateStatus(stream, 'live')}
+                        className="min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Radio size={13} />
+                        <span>Go Live</span>
+                      </button>
+                    )}
+
+                    {stream.status === 'ended' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdateStatus(stream, 'archived')}
+                        className="min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Play size={12} />
+                        <span>Publish to Past Videos</span>
+                      </button>
+                    )}
+
+                    {stream.status === 'archived' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdateStatus(stream, 'ended')}
+                        className="min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>Unpublish Replay</span>
+                      </button>
+                    )}
+
+                    <Link
+                      to={`/portal/admin/streaming/${stream.id}`}
+                      className="min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <MessageSquare size={13} />
+                      <span>Studio &amp; Chat</span>
+                    </Link>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {mediaInfo.watchUrl && (
+                      <a
+                        href={mediaInfo.watchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Open ${stream.title} source`}
+                        title="Open external stream link"
+                        className="min-w-[38px] min-h-[38px] sm:min-w-[34px] sm:min-h-[34px] p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 inline-flex items-center justify-center"
+                      >
+                        <ExternalLink size={14} />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(stream)}
+                      aria-label={`Edit ${stream.title}`}
+                      className="min-w-[38px] min-h-[38px] sm:min-w-[34px] sm:min-h-[34px] p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Edit size={14} />
+                    </button>
+
+                    {confirmDeleteId === stream.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteStream(stream)}
+                          className="min-h-[38px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 cursor-pointer"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="min-h-[38px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(stream.id)}
+                        aria-label={`Delete ${stream.title}`}
+                        className="min-w-[38px] min-h-[38px] sm:min-w-[34px] sm:min-h-[34px] p-2 rounded-xl border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Schedule / Edit Broadcast Modal */}
+      {showModal && (
+        <div
+          className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={e => {
+            if (e.target === e.currentTarget) setShowModal(false);
+          }}
+        >
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-slate-900">
+                  {editingStream ? 'Edit Broadcast' : formStatus === 'archived' ? 'Add Past Video (On-Demand)' : 'Schedule Live Broadcast'}
+                </h3>
+                <p className="text-xs text-slate-500">External Embed Mode — paste YouTube, Facebook, Vimeo, or HTTPS embed URL.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                aria-label="Close modal"
+                className="min-w-[40px] min-h-[40px] rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveStream} className="space-y-3.5 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Broadcast Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={formTitle}
+                  onChange={e => setFormTitle(e.target.value)}
+                  placeholder="e.g. Sunday Morning Worship & Word"
+                  className="w-full min-h-[44px] sm:min-h-[40px] px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-semibold focus:bg-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Stream Watch or Embed URL</label>
+                <input
+                  type="url"
+                  value={formEmbedUrl}
+                  onChange={e => handleUrlInputChange(e.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=... or Facebook Live URL"
+                  className="w-full min-h-[44px] sm:min-h-[40px] px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-sm sm:text-xs focus:bg-white focus:border-indigo-500 focus:outline-none"
+                />
+                {formEmbedUrl.trim() && (
+                  <p className={`mt-1 text-[11px] font-semibold ${parsedPreview.valid ? 'text-emerald-700' : 'text-rose-600'}`}>
+                    {parsedPreview.valid
+                      ? `Normalized ${parsedPreview.detectedPlatform.toUpperCase()} embed: ${parsedPreview.embedUrl}`
+                      : parsedPreview.error}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={formDescription}
+                  onChange={e => setFormDescription(e.target.value)}
+                  placeholder="Service notes or message summary..."
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs focus:bg-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Campus / Scope</label>
+                  <select
+                    value={formBranchId}
+                    onChange={e => setFormBranchId(e.target.value)}
+                    className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="">All Campuses (Church-wide)</option>
+                    {branches.map(branch => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Scheduled Start</label>
+                  <input
+                    type="datetime-local"
+                    value={formScheduledStart}
+                    onChange={e => setFormScheduledStart(e.target.value)}
+                    className="w-full min-h-[44px] sm:min-h-[40px] px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-semibold focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Platform</label>
+                  <select
+                    value={formPlatform}
+                    onChange={e => setFormPlatform(e.target.value as Stream['platform'])}
+                    className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="youtube">YouTube Live</option>
+                    <option value="facebook">Facebook Live</option>
+                    <option value="vimeo">Vimeo</option>
+                    <option value="custom">Custom HTTPS Embed</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Visibility</label>
+                  <select
+                    value={formPrivacy}
+                    onChange={e => setFormPrivacy(e.target.value as Stream['privacy'])}
+                    className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="public">Public</option>
+                    <option value="members_only">Members Only</option>
+                    <option value="private">Private</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Status</label>
+                  <select
+                    value={formStatus}
+                    onChange={e => setFormStatus(e.target.value as Stream['status'])}
+                    className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="scheduled">Scheduled (Live Standby)</option>
+                    <option value="live">Live Now (Active Stream)</option>
+                    <option value="ended">Ended (Player Locked)</option>
+                    <option value="archived">Past Video (On-Demand)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Cover Thumbnail URL (Optional)</label>
+                <input
+                  type="url"
+                  value={formThumbnailUrl}
+                  onChange={e => setFormThumbnailUrl(e.target.value)}
+                  placeholder="https://... (auto-filled for YouTube links)"
+                  className="w-full min-h-[44px] sm:min-h-[40px] px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-sm sm:text-xs focus:bg-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || !parsedPreview.valid}
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : editingStream ? 'Update Broadcast' : formStatus === 'archived' ? 'Publish Past Video' : 'Schedule Broadcast'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// --- Stream Chat & Studio Details (Exported for /admin/streaming/:streamId) ---
 
 export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
   const { resolution: streamPermissions, loading: streamPermissionsLoading } = usePermissionResolution(profile?.id, profile?.branch_id);
@@ -5561,38 +6251,119 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
   const { streamId } = useParams();
   const [stream, setStream] = useState<Stream | null>(null);
   const [loading, setLoading] = useState(true);
-  const [regenLoading, setRegenLoading] = useState(false);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [viewerCount, setViewerCount] = useState(148);
+  const [savingUrl, setSavingUrl] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [embedDraft, setEmbedDraft] = useState('');
+  const [viewerCount, setViewerCount] = useState(1);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (streamId) {
-      const fetchStream = async () => {
-        const { data } = await supabase.from('streams').select('*').eq('id', streamId).maybeSingle();
-        if (data) setStream(data as unknown as Stream);
-        setLoading(false);
-      };
-      fetchStream();
+    if (!streamId) {
+      setLoading(false);
+      return;
     }
-  }, [streamId]);
 
-  const updateStatus = async (newStatus: string) => {
+    let mounted = true;
+    const loadStudio = async () => {
+      try {
+        const [loadedStream, loadedMessages] = await Promise.all([
+          getStreamById(streamId),
+          listStreamChatMessages(streamId, { includeModerated: true })
+        ]);
+        if (!mounted) return;
+        setStream(loadedStream);
+        setEmbedDraft(loadedStream?.stream_url || loadedStream?.embed_url || '');
+        setChatMessages(loadedMessages);
+      } catch (err: any) {
+        if (!mounted) return;
+        setErrorMsg(err?.message || 'Unable to load broadcast studio.');
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
+
+    void loadStudio();
+
+    const unsubscribe = subscribeToStreamChannel(streamId, profile, {
+      onMessageInserted: incoming => {
+        setChatMessages(prev => (prev.some(m => m.id === incoming.id) ? prev : [...prev, incoming]));
+      },
+      onMessageUpdated: updated => {
+        setChatMessages(prev =>
+          prev.map(m =>
+            m.id === updated.id
+              ? { ...m, ...updated, profile: updated.profile || m.profile }
+              : m
+          )
+        );
+      },
+      onPresenceCountChange: count => setViewerCount(count)
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [streamId, profile?.id]);
+
+  const updateStatus = async (newStatus: Stream['status']) => {
     if (!stream) return;
-    const { error } = await supabase.from('streams').update({ status: newStatus }).eq('id', stream.id);
-    if (!error) {
-      setStream({ ...stream, status: newStatus as any });
-      alert("Broadcast status updated successfully.");
+    setUpdatingStatus(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const updated = await setChurchStreamStatus(stream.id, newStatus);
+      setStream(updated);
+      setNotice(`Broadcast status updated to "${newStatus}".`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update broadcast status.');
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
-  const regenerateKey = async () => {
-    if (!stream || !confirm("Warning: Regenerating stream key will disconnect active encoder software (OBS/vMix). Continue?")) return;
-    setRegenLoading(true);
-    const { data } = await supabase.functions.invoke('stream-admin', {
-      body: { action: 'regenerate_key', streamId: stream.id }
-    });
-    alert(`New encoder stream key generated: ${data?.streamKey || 'sk_live_' + Date.now()}`);
-    setRegenLoading(false);
+  const handleUpdateEmbedUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!stream) return;
+    const parsed = parseBroadcastMediaUrl(embedDraft, stream.platform);
+    if (!parsed.valid) {
+      setErrorMsg(parsed.error || 'Enter a valid https:// stream URL.');
+      return;
+    }
+    setSavingUrl(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const updated = await saveChurchStream({
+        id: stream.id,
+        branch_id: stream.branch_id,
+        title: stream.title,
+        description: stream.description,
+        platform: embedDraft.trim() ? parsed.detectedPlatform : stream.platform,
+        privacy: stream.privacy,
+        status: stream.status,
+        broadcast_mode: 'external_embed',
+        embed_url: embedDraft.trim(),
+        thumbnail_url: stream.thumbnail_url || parsed.suggestedThumbnailUrl || null,
+        scheduled_start: stream.scheduled_start
+      });
+      setStream(updated);
+      setEmbedDraft(updated.stream_url || updated.embed_url || '');
+      setNotice('Stream embed link saved.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to save stream URL.');
+    } finally {
+      setSavingUrl(false);
+    }
+  };
+
+  const copyMemberSanctuaryUrl = async () => {
+    if (typeof window === 'undefined' || !navigator.clipboard) return;
+    const url = `${window.location.origin}/#/portal/streaming`;
+    await navigator.clipboard.writeText(url);
+    setNotice('Copied Live Sanctuary member link.');
   };
 
   if (streamPermissionsLoading) return <div className="p-10 text-center text-slate-400">Loading broadcast permissions…</div>;
@@ -5600,80 +6371,213 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
     return <div className="p-10 text-center text-slate-500 font-bold">Access Denied</div>;
   }
 
-  if (loading) return <div className="p-10 text-center text-slate-400">Loading broadcast studio...</div>;
+  if (loading) return <div className="p-10 text-center text-slate-400">Loading broadcast studio…</div>;
   if (!stream) return <div className="p-10 text-center text-slate-400">Broadcast not found.</div>;
 
+  const mediaInfo = parseBroadcastMediaUrl(stream.stream_url || stream.embed_url, stream.platform);
+  const draftMedia = parseBroadcastMediaUrl(embedDraft, stream.platform);
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Link to="/portal/admin?tab=streaming" className="p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors">
-          <ArrowLeft size={18} className="text-slate-600" />
-        </Link>
-        <div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Broadcast Studio & RTMP Management</h1>
-          <p className="text-slate-500 text-xs">Obs/vMix encoder parameters and live sanctuary stream monitor.</p>
+    <div className="space-y-4 sm:space-y-6 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link to="/portal/admin?tab=streaming" className="min-w-[40px] min-h-[40px] p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors flex items-center justify-center shrink-0">
+            <ArrowLeft size={18} className="text-slate-600" />
+          </Link>
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight truncate">Broadcast Studio Monitor</h1>
+            <p className="text-slate-500 text-xs truncate">External embed preview, live status controls, and sanctuary chat moderation.</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5">
+            <Radio size={13} className={stream.status === 'live' ? 'animate-pulse' : ''} />
+            <span className="tabular-nums">{viewerCount} Active</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void copyMemberSanctuaryUrl()}
+            className="min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Copy size={13} />
+            <span>Copy Member Link</span>
+          </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
-            <div className="flex justify-between items-start mb-4">
-              <div>
-                <h2 className="text-xl font-bold text-slate-900">{stream.title}</h2>
-                <p className="text-xs text-slate-500 mt-1">{stream.description || "Live sanctuary broadcast from Grace Cathedral."}</p>
+      {notice && (
+        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-bold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+            <span className="break-words">{notice}</span>
+          </div>
+          <button type="button" onClick={() => setNotice(null)} className="p-1 text-emerald-700 cursor-pointer shrink-0"><X size={14} /></button>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl text-xs font-bold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle size={16} className="text-rose-600 shrink-0" />
+            <span className="break-words">{errorMsg}</span>
+          </div>
+          <button type="button" onClick={() => setErrorMsg(null)} className="p-1 text-rose-700 cursor-pointer shrink-0"><X size={14} /></button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+        <div className="lg:col-span-2 space-y-4 sm:space-y-6 min-w-0">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-4 min-w-0">
+            <div className="flex flex-wrap justify-between items-start gap-2">
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-xl font-bold text-slate-900 break-words">{stream.title}</h2>
+                <p className="text-xs text-slate-500 mt-1">{stream.description || 'Live sanctuary broadcast.'}</p>
               </div>
-              <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-rose-100 text-rose-700">
+              <span className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
+                stream.status === 'live' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-700'
+              }`}>
                 {stream.status}
               </span>
             </div>
 
-            <div className="aspect-video w-full bg-slate-900 rounded-2xl overflow-hidden flex items-center justify-center text-white mb-6">
-              {stream.embed_url ? (
-                <iframe src={stream.embed_url} className="w-full h-full" title="Stream" allowFullScreen />
+            <div className="aspect-video w-full bg-slate-900 rounded-2xl overflow-hidden flex items-center justify-center text-white">
+              {mediaInfo.valid && mediaInfo.embedUrl ? (
+                <iframe
+                  src={mediaInfo.embedUrl}
+                  className="w-full h-full"
+                  title={stream.title}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
               ) : (
-                <div className="text-center p-6">
-                  <Video size={40} className="mx-auto mb-2 text-indigo-400" />
-                  <p className="font-bold text-sm">RTMP Sanctuary Encoder Feed</p>
-                  <p className="text-xs text-slate-400 mt-1">rtmp://live.faithconnect.church/live</p>
+                <div className="text-center p-6 space-y-2">
+                  <Video size={40} className="mx-auto text-indigo-400" />
+                  <p className="font-bold text-sm">No Embed Stream URL Configured Yet</p>
+                  <p className="text-xs text-slate-400">Paste your YouTube Live, Facebook Live, or Vimeo URL below to activate the player.</p>
                 </div>
               )}
             </div>
 
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold text-slate-500 uppercase">RTMP Encoder Endpoint</p>
-                <p className="text-xs font-mono text-slate-800 font-bold mt-0.5">rtmp://live.faithconnect.church/live</p>
+            <form onSubmit={handleUpdateEmbedUrl} className="p-3.5 sm:p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-600 uppercase">External Embed / Watch URL</label>
+                {mediaInfo.valid && mediaInfo.watchUrl && (
+                  <a
+                    href={mediaInfo.watchUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-bold text-indigo-600 hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Open Source</span>
+                    <ExternalLink size={12} />
+                  </a>
+                )}
               </div>
-              <button 
-                onClick={regenerateKey}
-                disabled={regenLoading}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 flex items-center gap-1.5 cursor-pointer"
-              >
-                <Key size={14} /> Regenerate Key
-              </button>
-            </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={embedDraft}
+                  onChange={e => setEmbedDraft(e.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=..."
+                  className="flex-1 min-w-0 min-h-[42px] sm:min-h-[38px] px-3 py-2 bg-white border border-slate-200 rounded-xl font-mono text-xs focus:border-indigo-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={savingUrl || !draftMedia.valid}
+                  className="min-h-[42px] sm:min-h-[38px] px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {savingUrl ? 'Saving…' : 'Save Stream Link'}
+                </button>
+              </div>
+              {embedDraft.trim() && !draftMedia.valid && (
+                <p className="text-[11px] font-semibold text-rose-600">{draftMedia.error}</p>
+              )}
+            </form>
           </div>
         </div>
 
-        {/* Stream Actions */}
-        <div className="space-y-6">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+        {/* Right Column: Broadcast Controls & Live Chat Moderation */}
+        <div className="space-y-4 sm:space-y-6 min-w-0">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-4">
             <h3 className="font-bold text-slate-800 text-sm">Broadcast Controls</h3>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-400 uppercase">Broadcast State</label>
-              <select 
-                value={stream.status} 
-                onChange={(e) => updateStatus(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-bold"
+              <label className="text-xs font-bold text-slate-400 uppercase block">Broadcast State</label>
+              <select
+                value={stream.status}
+                disabled={updatingStatus}
+                onChange={e => void updateStatus(e.target.value as Stream['status'])}
+                className="w-full min-h-[42px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
               >
-                <option value="scheduled">Scheduled</option>
+                <option value="scheduled">Scheduled (Live Standby)</option>
                 <option value="live">Live Broadcasting Now</option>
-                <option value="ended">Service Ended</option>
-                <option value="archived">Archived to Catalog</option>
+                <option value="ended">Service Ended (Player Locked)</option>
+                <option value="archived">Past Video (Watchable Anytime)</option>
               </select>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                {stream.status === 'live'
+                  ? 'Members can watch live and chat in Live Sanctuary.'
+                  : stream.status === 'ended'
+                    ? 'Member player is stopped and locked. Publish to Past Videos to allow on-demand replay.'
+                    : stream.status === 'archived'
+                      ? 'Published in the member Past Videos library for on-demand viewing anytime.'
+                      : 'Hidden from live playback until you click Start Live Broadcast.'}
+              </p>
             </div>
+            {stream.status !== 'live' ? (
+              <button
+                type="button"
+                disabled={updatingStatus}
+                onClick={() => void updateStatus('live')}
+                className="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Radio size={14} />
+                <span>Start Live Broadcast</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={updatingStatus}
+                onClick={() => void updateStatus('ended')}
+                className="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Square size={13} />
+                <span>End Live Broadcast</span>
+              </button>
+            )}
+            {stream.status === 'ended' && (
+              <button
+                type="button"
+                disabled={updatingStatus}
+                onClick={() => void updateStatus('archived')}
+                className="w-full min-h-[40px] py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Play size={13} />
+                <span>Publish to Past Videos</span>
+              </button>
+            )}
+            {stream.status === 'archived' && (
+              <button
+                type="button"
+                disabled={updatingStatus}
+                onClick={() => void updateStatus('ended')}
+                className="w-full min-h-[40px] py-2 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span>Unpublish from Past Videos</span>
+              </button>
+            )}
           </div>
+
+          <LiveStreamChatPanel
+            streamId={stream.id}
+            streamStatus={stream.status}
+            currentProfile={profile}
+            messages={chatMessages}
+            onMessagesChange={setChatMessages}
+            moderatorMode={true}
+            onStatusNotice={msg => setNotice(msg)}
+            heightClassName="h-[460px] lg:h-[520px]"
+          />
         </div>
       </div>
     </div>

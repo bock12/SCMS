@@ -5,6 +5,7 @@ import {
   getLeadershipAppointments,
   type LeadershipAppointment
 } from './leadershipAppointmentService';
+import type { ProfileRoleAssignment } from './profileRoleAssignmentService';
 
 export interface BranchGovernanceScope {
   canCreateDistrict: boolean;
