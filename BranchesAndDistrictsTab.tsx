@@ -10,7 +10,6 @@ import {
   Search,
   ShieldCheck,
   X,
-  RefreshCw,
   Crown,
   Users,
   ArrowRight,
@@ -40,9 +39,15 @@ import {
 
 export interface BranchesAndDistrictsTabProps {
   profile: Profile | null;
+  refreshTrigger?: number;
+  onRefreshingChange?: (refreshing: boolean) => void;
 }
 
-export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = ({ profile }) => {
+export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = ({
+  profile,
+  refreshTrigger = 0,
+  onRefreshingChange
+}) => {
   const [districts, setDistricts] = useState<District[]>([]);
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [leadershipAppointments, setLeadershipAppointments] = useState<LeadershipAppointment[]>([]);
@@ -102,9 +107,13 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
   const [leaderResponsibilities, setLeaderResponsibilities] = useState('');
   const [leaderModalError, setLeaderModalError] = useState<string | null>(null);
 
+  const onRefreshingChangeRef = useRef(onRefreshingChange);
+  onRefreshingChangeRef.current = onRefreshingChange;
+
   const loadData = useCallback(async (isBackgroundRefresh = false) => {
     if (isBackgroundRefresh) {
       setRefreshing(true);
+      onRefreshingChangeRef.current?.(true);
     } else {
       setLoading(true);
     }
@@ -127,6 +136,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     } finally {
       if (isBackgroundRefresh) {
         setRefreshing(false);
+        onRefreshingChangeRef.current?.(false);
       } else {
         setLoading(false);
       }
@@ -136,6 +146,12 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
   useEffect(() => {
     void loadData(false);
   }, [loadData]);
+
+  useEffect(() => {
+    if (refreshTrigger > 0) {
+      void loadData(true);
+    }
+  }, [refreshTrigger, loadData]);
 
   useEffect(() => {
     const handleSync = () => {
@@ -527,82 +543,67 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
   }
 
   return (
-    <div className="space-y-5 sm:space-y-6 min-w-0 w-full">
-      {/* Header & Governance Summary */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="text-xl font-black text-slate-900 flex items-center gap-2">
-            <Building2 size={20} className="text-indigo-600 shrink-0" />
-            <span>Branches & District Governance</span>
-          </h2>
-          <p className="text-sm text-slate-500 mt-1">
-            {scope.hasChurchBranchAccess
-              ? 'Church-wide administration: create districts, establish branches, and appoint branch or district leadership.'
-              : 'District oversight: create and manage branches inside your assigned district and appoint branch leadership.'}
-          </p>
-        </div>
+    <div className="space-y-4 sm:space-y-6 min-w-0 w-full">
+      {/* Governance Actions Toolbar */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 min-w-0">
+        <p className="text-xs sm:text-sm text-slate-500 leading-relaxed min-w-0">
+          {scope.hasChurchBranchAccess
+            ? 'Church-wide administration: create districts, establish branches, and appoint branch or district leadership.'
+            : 'District oversight: create and manage branches inside your assigned district and appoint branch leadership.'}
+        </p>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => void loadData(true)}
-            disabled={refreshing}
-            aria-label="Refresh branches and districts"
-            title="Refresh branches and districts"
-            className="min-h-[44px] w-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw size={16} className={refreshing ? 'animate-spin text-indigo-600' : ''} />
-          </button>
+        {(scope.canCreateDistrict || scope.hasChurchBranchAccess || manageableDistricts.length > 0) && (
+          <div className="flex items-center gap-2 sm:gap-2.5 w-full lg:w-auto shrink-0">
+            {scope.canCreateDistrict && (
+              <button
+                type="button"
+                onClick={openCreateDistrict}
+                className="flex-1 sm:flex-initial min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <MapIcon size={15} /> New District
+              </button>
+            )}
 
-          {scope.canCreateDistrict && (
-            <button
-              type="button"
-              onClick={openCreateDistrict}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <MapIcon size={15} /> New District
-            </button>
-          )}
-
-          {(scope.hasChurchBranchAccess || manageableDistricts.length > 0) && (
-            <button
-              type="button"
-              onClick={() => openCreateBranch()}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <Plus size={15} /> New Branch
-            </button>
-          )}
-        </div>
+            {(scope.hasChurchBranchAccess || manageableDistricts.length > 0) && (
+              <button
+                type="button"
+                onClick={() => openCreateBranch()}
+                className="flex-1 sm:flex-initial min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Plus size={15} /> New Branch
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* KPI Metrics Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <div className="text-xs font-bold text-slate-500">Districts</div>
-          <div className="text-2xl font-black text-slate-900 mt-1 tabular-nums">{stats.districtCount}</div>
-          <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+        <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 min-w-0">
+          <div className="text-[11px] sm:text-xs font-bold text-slate-500">Districts</div>
+          <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tabular-nums">{stats.districtCount}</div>
+          <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 tabular-nums truncate">
             {stats.designatedHqCount} with District HQ
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <div className="text-xs font-bold text-slate-500">Church Branches</div>
-          <div className="text-2xl font-black text-slate-900 mt-1 tabular-nums">{stats.branchCount}</div>
-          <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+        <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 min-w-0">
+          <div className="text-[11px] sm:text-xs font-bold text-slate-500">Church Branches</div>
+          <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tabular-nums">{stats.branchCount}</div>
+          <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 tabular-nums truncate">
             {stats.branchesWithPastor} w/ Pastor{stats.standaloneCount > 0 ? ` · ${stats.standaloneCount} standalone` : ''}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <div className="text-xs font-bold text-slate-500">Members Across Branches</div>
-          <div className="text-2xl font-black text-emerald-700 mt-1 tabular-nums">
+        <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 min-w-0">
+          <div className="text-[11px] sm:text-xs font-bold text-slate-500">Members Across Branches</div>
+          <div className="text-xl sm:text-2xl font-black text-emerald-700 mt-1 tabular-nums">
             {stats.totalBranchMembers}
           </div>
-          <div className="text-xs text-slate-500 mt-0.5">Active congregation</div>
+          <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">Active congregation</div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <div className="text-xs font-bold text-slate-500">Branch Leadership</div>
-          <div className="text-2xl font-black text-indigo-700 mt-1 tabular-nums">{stats.totalBranchLeaders}</div>
-          <div className="text-xs text-slate-500 mt-0.5">Active scoped appointments</div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 min-w-0">
+          <div className="text-[11px] sm:text-xs font-bold text-slate-500">Branch Leadership</div>
+          <div className="text-xl sm:text-2xl font-black text-indigo-700 mt-1 tabular-nums">{stats.totalBranchLeaders}</div>
+          <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">Active scoped appointments</div>
         </div>
       </div>
 
@@ -612,45 +613,45 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
       {/* Internal Portal View Switcher & Filter Toolbar */}
       <div
         ref={workspaceBodyRef}
-        className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+        className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0"
       >
         <div
           role="tablist"
           aria-label="Branches and Districts workspace views"
-          className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto shrink-0"
+          className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto shrink-0"
         >
           <button
             type="button"
             role="tab"
             aria-selected={portalView === 'portal'}
             onClick={() => setPortalView('portal')}
-            className={`flex-1 sm:flex-initial min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition-colors cursor-pointer ${
               portalView === 'portal'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <LayoutGrid size={15} />
-            <span>District Portal</span>
+            <LayoutGrid size={15} className="shrink-0" />
+            <span className="truncate">District Portal</span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={portalView === 'hierarchy'}
             onClick={() => setPortalView('hierarchy')}
-            className={`flex-1 sm:flex-initial min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition-colors cursor-pointer ${
               portalView === 'hierarchy'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <GitBranch size={15} />
-            <span>Branch Hierarchy</span>
+            <GitBranch size={15} className="shrink-0" />
+            <span className="truncate">Branch Hierarchy</span>
           </button>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 lg:justify-end">
-          <label className="relative block w-full sm:flex-1 sm:max-w-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-1 lg:justify-end min-w-0">
+          <label className="relative block w-full sm:flex-1 sm:max-w-xs min-w-0">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="search"
@@ -661,11 +662,11 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   ? 'Search district, HQ branch, or city…'
                   : 'Search branch, city, or assigned leader…'
               }
-              className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full min-w-0 min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </label>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
             <label className="text-xs font-bold text-slate-500 shrink-0" htmlFor="district-filter-select">
               District:
             </label>
@@ -673,7 +674,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
               id="district-filter-select"
               value={districtFilter}
               onChange={e => setDistrictFilter(e.target.value)}
-              className="w-full sm:w-56 min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800"
+              className="flex-1 sm:flex-initial min-w-0 w-full sm:w-56 min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 truncate"
             >
               <option value="all">All Scopes ({districts.length})</option>
               {districts.map(d => (
@@ -690,10 +691,10 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
       {/* Internal District Portal View */}
       {portalView === 'portal' && (
         <div role="tabpanel" aria-label="District Portal Summary" className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+            <div className="min-w-0">
               <h3 className="text-base font-extrabold text-slate-900">District Summary Portal</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                 Compare member distribution, designated District HQ campuses, and open each district&apos;s branch hierarchy.
               </p>
             </div>
@@ -703,7 +704,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                 setDistrictFilter('all');
                 setPortalView('hierarchy');
               }}
-              className="self-start sm:self-auto text-xs font-bold text-indigo-700 hover:text-indigo-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              className="self-start sm:self-auto min-h-[36px] sm:min-h-0 text-xs font-bold text-indigo-700 hover:text-indigo-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>Explore Full Branch Hierarchy</span>
               <ArrowRight size={14} />
@@ -711,25 +712,25 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           </div>
 
           {filteredDistrictPortalSummaries.length === 0 && filteredStandaloneBranchSummaries.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-center space-y-3">
               <p className="text-sm font-semibold text-slate-700">
                 {districts.length === 0 && standaloneBranchSummaries.length === 0
                   ? 'No districts or branches have been established yet.'
                   : 'No districts or standalone branches match your current search or filter.'}
               </p>
               {districts.length === 0 && standaloneBranchSummaries.length === 0 && scope.canCreateDistrict ? (
-                <div className="flex flex-wrap items-center justify-center gap-2">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={openCreateDistrict}
-                    className="min-h-[40px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Plus size={14} /> Create First District
                   </button>
                   <button
                     type="button"
                     onClick={() => openCreateBranch(null)}
-                    className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Plus size={14} /> Create Standalone Branch
                   </button>
@@ -741,7 +742,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     setSearchQuery('');
                     setDistrictFilter('all');
                   }}
-                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs cursor-pointer"
                 >
                   Reset Filters
                 </button>
@@ -760,13 +761,13 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                 return (
                   <article
                     key={district.id}
-                    className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-4 min-w-0"
+                    className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4 min-w-0"
                   >
                     {/* Card Header & Quick-Action Link */}
-                    <div className="space-y-4">
-                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="space-y-3.5 sm:space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 sm:gap-3">
                         <div className="min-w-0">
-                          <h4 className="text-lg font-extrabold text-slate-900 truncate">
+                          <h4 className="text-base sm:text-lg font-extrabold text-slate-900 break-words sm:truncate">
                             {district.name}
                           </h4>
                           <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -786,14 +787,14 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto shrink-0">
                           {canManageThisDistrict && (
                             <button
                               type="button"
                               onClick={() => openEditDistrict(district)}
                               aria-label={`Customize ${district.name}`}
                               title={`Customize ${district.name}`}
-                              className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                              className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                             >
                               <Edit3 size={13} /> Customize
                             </button>
@@ -801,7 +802,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                           <button
                             type="button"
                             onClick={() => openDistrictHierarchy(district.id)}
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                            className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             <span>Manage Branch Hierarchy</span>
                             <ArrowRight size={14} />
@@ -810,59 +811,59 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                       </div>
 
                       {/* District Member & Coverage Summary Strip */}
-                      <div className="grid grid-cols-3 gap-3 py-3 border-t border-b border-slate-100">
-                        <div>
-                          <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                            <Users size={13} className="text-slate-400 shrink-0" />
-                            <span>Total Members</span>
+                      <div className="grid grid-cols-3 gap-2 sm:gap-3 py-2.5 sm:py-3 border-t border-b border-slate-100">
+                        <div className="min-w-0">
+                          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 flex items-center gap-1 sm:gap-1.5">
+                            <Users size={12} className="text-slate-400 shrink-0 sm:w-[13px] sm:h-[13px]" />
+                            <span className="truncate">Members</span>
                           </div>
-                          <div className="text-xl font-black text-slate-900 mt-1 tabular-nums">
+                          <div className="text-lg sm:text-xl font-black text-slate-900 mt-1 tabular-nums">
                             {summary.totalMembers}
                           </div>
-                          <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                          <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 tabular-nums leading-tight">
                             {summary.activeMembers !== summary.totalMembers
-                              ? `${summary.activeMembers} active across branches`
-                              : `Across ${summary.totalBranches} ${summary.totalBranches === 1 ? 'branch' : 'branches'}`}
+                              ? `${summary.activeMembers} active`
+                              : `${summary.totalBranches} ${summary.totalBranches === 1 ? 'branch' : 'branches'}`}
                           </div>
                         </div>
 
-                        <div>
-                          <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                            <Building2 size={13} className="text-slate-400 shrink-0" />
-                            <span>Branches</span>
+                        <div className="min-w-0">
+                          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 flex items-center gap-1 sm:gap-1.5">
+                            <Building2 size={12} className="text-slate-400 shrink-0 sm:w-[13px] sm:h-[13px]" />
+                            <span className="truncate">Branches</span>
                           </div>
-                          <div className="text-xl font-black text-slate-900 mt-1 tabular-nums">
+                          <div className="text-lg sm:text-xl font-black text-slate-900 mt-1 tabular-nums">
                             {summary.totalBranches}
                           </div>
-                          <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                          <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 tabular-nums leading-tight">
                             {summary.branchesWithPastor} w/ Pastor
                           </div>
                         </div>
 
-                        <div>
-                          <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                            <ShieldCheck size={13} className="text-slate-400 shrink-0" />
-                            <span>Leaders</span>
+                        <div className="min-w-0">
+                          <div className="text-[11px] sm:text-xs font-semibold text-slate-500 flex items-center gap-1 sm:gap-1.5">
+                            <ShieldCheck size={12} className="text-slate-400 shrink-0 sm:w-[13px] sm:h-[13px]" />
+                            <span className="truncate">Leaders</span>
                           </div>
-                          <div className="text-xl font-black text-indigo-700 mt-1 tabular-nums">
+                          <div className="text-lg sm:text-xl font-black text-indigo-700 mt-1 tabular-nums">
                             {summary.totalBranchLeaders}
                           </div>
-                          <div className="text-xs text-slate-500 mt-0.5">
-                            Scoped appointments
+                          <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-tight truncate">
+                            Appointments
                           </div>
                         </div>
                       </div>
 
                       {/* Visual HQ Branch Indicator */}
                       {hqBranch ? (
-                        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-amber-50/75 border border-amber-200/80">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 px-3 sm:px-3.5 py-2.5 rounded-xl bg-amber-50/75 border border-amber-200/80 min-w-0">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
                               <Crown size={16} />
                             </div>
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-xs font-extrabold text-amber-800">
+                                <span className="text-xs font-extrabold text-amber-800 shrink-0">
                                   District HQ
                                 </span>
                                 <span className="text-sm font-extrabold text-slate-900 truncate">
@@ -874,7 +875,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                               </div>
                             </div>
                           </div>
-                          <div className="text-right shrink-0">
+                          <div className="flex items-center gap-3 pl-10 sm:pl-0 sm:block sm:text-right shrink-0">
                             <div className="text-xs font-bold text-amber-900 tabular-nums whitespace-nowrap">
                               {hqBranchSummary?.memberCount ?? 0}{' '}
                               {(hqBranchSummary?.memberCount ?? 0) === 1 ? 'member' : 'members'}
@@ -886,7 +887,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                           </div>
                         </div>
                       ) : (
-                        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 px-3 sm:px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 min-w-0">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="w-8 h-8 rounded-lg bg-slate-200/70 text-slate-500 flex items-center justify-center shrink-0">
                               <Crown size={15} />
@@ -906,7 +907,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                             <button
                               type="button"
                               onClick={() => openEditDistrict(district)}
-                              className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                              className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center"
                             >
                               Assign HQ
                             </button>
@@ -946,9 +947,9 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                               return (
                                 <li
                                   key={bs.branch.id}
-                                  className="py-2 flex items-center justify-between gap-3 text-xs"
+                                  className="py-2 flex items-center justify-between gap-2.5 sm:gap-3 text-xs min-w-0"
                                 >
-                                  <div className="flex items-center gap-2 min-w-0">
+                                  <div className="flex items-center gap-2 min-w-0 flex-1">
                                     {bs.branch.is_main_branch ? (
                                       <Crown
                                         size={13}
@@ -983,7 +984,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                                         style={{ width: `${Math.max(sharePercent, bs.memberCount > 0 ? 12 : 0)}%` }}
                                       />
                                     </div>
-                                    <span className="font-bold text-slate-700 tabular-nums whitespace-nowrap w-20 text-right">
+                                    <span className="font-bold text-slate-700 tabular-nums whitespace-nowrap w-auto sm:w-20 text-right">
                                       {bs.memberCount} {bs.memberCount === 1 ? 'member' : 'members'}
                                     </span>
                                   </div>
@@ -1001,20 +1002,20 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           )}
 
           {filteredStandaloneBranchSummaries.length > 0 && (
-            <article className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
+            <article className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 sm:space-y-4 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+                <div className="min-w-0">
                   <h4 className="text-base font-extrabold text-slate-900">
                     Standalone Branches (No District)
                   </h4>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                     Church-wide campuses operating directly under church administration without a district grouping.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => openDistrictHierarchy('unassigned')}
-                  className="self-start sm:self-auto min-h-[38px] px-3.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="w-full sm:w-auto self-start sm:self-auto min-h-[42px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>Manage Standalone Hierarchy</span>
                   <ArrowRight size={14} />
@@ -1024,7 +1025,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                 {filteredStandaloneBranchSummaries.map(bs => {
                   const stateLabel = bs.branch.state || bs.branch.state_or_region || '';
                   return (
-                    <li key={bs.branch.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <li key={bs.branch.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 text-xs min-w-0">
                       <div className="flex items-center gap-2 min-w-0">
                         {bs.branch.is_main_branch ? (
                           <Crown size={14} className="text-amber-600 shrink-0" aria-label="Church Main Branch" />
@@ -1039,11 +1040,11 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                           · {bs.branch.city}{stateLabel ? `, ${stateLabel}` : ''}
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                      <div className="flex items-center gap-3 pl-6 sm:pl-0 shrink-0 tabular-nums">
                         <span className="text-slate-500 whitespace-nowrap">
                           {bs.leaderCount} {bs.leaderCount === 1 ? 'leader' : 'leaders'}
                         </span>
-                        <span className="font-bold text-slate-700 whitespace-nowrap w-20 text-right">
+                        <span className="font-bold text-slate-700 whitespace-nowrap w-auto sm:w-20 text-right">
                           {bs.memberCount} {bs.memberCount === 1 ? 'member' : 'members'}
                         </span>
                       </div>
@@ -1060,10 +1061,10 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
       {portalView === 'hierarchy' && (
         <div role="tabpanel" aria-label="Branch Hierarchy Management" className="space-y-6">
           {districtFilter !== 'all' && (
-            <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700">
+            <div className="bg-white border border-slate-200 rounded-2xl px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 min-w-0">
                 <GitBranch size={15} className="text-indigo-600 shrink-0" />
-                <span>
+                <span className="truncate">
                   Managing hierarchy for{' '}
                   <strong className="text-slate-900">
                     {districtFilter === 'unassigned'
@@ -1072,11 +1073,11 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   </strong>
                 </span>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto shrink-0">
                 <button
                   type="button"
                   onClick={() => setDistrictFilter('all')}
-                  className="text-xs font-bold text-slate-600 hover:text-slate-900 whitespace-nowrap cursor-pointer"
+                  className="min-h-[38px] sm:min-h-0 px-2 text-xs font-bold text-slate-600 hover:text-slate-900 whitespace-nowrap cursor-pointer"
                 >
                   Show All Scopes
                 </button>
@@ -1086,7 +1087,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     setDistrictFilter('all');
                     setPortalView('portal');
                   }}
-                  className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="min-h-[38px] sm:min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <ArrowLeft size={13} /> Back to District Portal
                 </button>
@@ -1177,11 +1178,11 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                 </div>
 
                 {canManageThisDistrict && (
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
                     <button
                       type="button"
                       onClick={() => openEditDistrict(district)}
-                      className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      className="flex-1 min-w-[140px] sm:flex-initial sm:min-w-0 min-h-[42px] sm:min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                     >
                       <Edit3 size={14} /> Customize District
                     </button>
@@ -1189,26 +1190,26 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     <button
                       type="button"
                       onClick={() => openCreateBranch(district.id)}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      className="flex-1 min-w-[140px] sm:flex-initial sm:min-w-0 min-h-[42px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                     >
                       <Plus size={14} /> Add Branch to District
                     </button>
                     <button
                       type="button"
                       onClick={() => openAssignDistrictLeadership(district)}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      className="flex-1 min-w-[140px] sm:flex-initial sm:min-w-0 min-h-[42px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                     >
                       <UserPlus size={14} /> Appoint District Leader
                     </button>
 
                     {scope.canCreateDistrict && (
                       isConfirmingDistrictDelete ? (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 w-full sm:w-auto">
                           <button
                             type="button"
                             disabled={saving}
                             onClick={() => void handleDeleteDistrict(district)}
-                            className="min-h-[40px] px-3 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                            className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-[40px] px-3 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
                           >
                             Confirm Delete
                           </button>
@@ -1216,7 +1217,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                             type="button"
                             disabled={saving}
                             onClick={() => setConfirmDeleteDistrictId(null)}
-                            className="min-h-[40px] px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 font-semibold text-xs cursor-pointer"
+                            className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-[40px] px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 font-semibold text-xs cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -1232,7 +1233,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                               ? 'Move or remove all branches before deleting this district'
                               : `Delete ${district.name}`
                           }
-                          className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="flex-1 min-w-[140px] sm:flex-initial sm:min-w-0 min-h-[42px] sm:min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           <Trash2 size={14} /> Delete
                         </button>
@@ -1247,7 +1248,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   No branches registered in this district yet.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
                   {districtBranches.map(branch => {
                     const leaders = branchLeadershipMap.get(branch.id) || [];
                     const canEditBranch = scope.manageableBranchIds.includes(branch.id);
@@ -1262,16 +1263,16 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <h4 className="font-extrabold text-slate-900 text-base">{branch.name}</h4>
+                                <h4 className="font-extrabold text-slate-900 text-base break-words">{branch.name}</h4>
                                 {branch.is_main_branch && (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700">
                                     <Crown size={12} /> District HQ
                                   </span>
                                 )}
                               </div>
-                              <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
-                                <MapPin size={13} className="shrink-0 text-slate-400" />
-                                <span>{branch.address}, {branch.city}, {branch.state}</span>
+                              <p className="text-xs text-slate-500 mt-1 flex items-start gap-1.5 min-w-0">
+                                <MapPin size={13} className="shrink-0 text-slate-400 mt-0.5" />
+                                <span className="break-words">{branch.address}, {branch.city}, {branch.state}</span>
                               </p>
                             </div>
                           </div>
@@ -1297,13 +1298,13 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                                   return (
                                     <div
                                       key={assignment.id}
-                                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs"
+                                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs min-w-0"
                                     >
                                       <div className="min-w-0">
                                         <span className="font-bold text-slate-900 block truncate">
                                           {member ? `${member.first_name} ${member.last_name}` : assignment.profile_id}
                                         </span>
-                                        <span className="text-slate-500 font-semibold">
+                                        <span className="text-slate-500 font-semibold block truncate">
                                           {assignment.title}
                                         </span>
                                       </div>
@@ -1315,7 +1316,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                                               type="button"
                                               disabled={saving}
                                               onClick={() => void handleEndLeadershipAppointment(assignment)}
-                                              className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px] cursor-pointer"
+                                              className="min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px] cursor-pointer"
                                             >
                                               Confirm
                                             </button>
@@ -1323,7 +1324,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                                               type="button"
                                               disabled={saving}
                                               onClick={() => setConfirmEndAppointmentId(null)}
-                                              className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 font-semibold text-[11px] cursor-pointer"
+                                              className="min-h-[34px] sm:min-h-0 px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 font-semibold text-[11px] cursor-pointer"
                                             >
                                               Cancel
                                             </button>
@@ -1334,7 +1335,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                                             disabled={saving}
                                             onClick={() => setConfirmEndAppointmentId(assignment.id)}
                                             aria-label={`End ${member ? member.first_name : 'leader'} appointment at ${branch.name}`}
-                                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                                            className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
                                           >
                                             <Trash2 size={14} />
                                           </button>
@@ -1354,7 +1355,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                             <button
                               type="button"
                               onClick={() => openEditBranch(branch)}
-                              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                              className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                             >
                               <Edit3 size={14} /> Edit Branch
                             </button>
@@ -1364,7 +1365,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                             <button
                               type="button"
                               onClick={() => openAssignLeadership(branch)}
-                              className="ml-auto min-h-[44px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                              className="flex-1 sm:flex-initial sm:ml-auto min-h-[44px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                             >
                               <UserPlus size={14} /> Assign Leadership
                             </button>
@@ -1398,14 +1399,14 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                 <button
                   type="button"
                   onClick={() => openCreateBranch(null)}
-                  className="self-start lg:self-auto min-h-[40px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="w-full sm:w-auto self-start lg:self-auto min-h-[42px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <Plus size={14} /> Add Standalone Branch
                 </button>
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
               {filteredStandaloneBranchSummaries.map(({ branch, memberCount }) => {
                 const leaders = branchLeadershipMap.get(branch.id) || [];
                 const canEditBranch = scope.manageableBranchIds.includes(branch.id);
@@ -1421,16 +1422,16 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <h4 className="font-extrabold text-slate-900 text-base">{branch.name}</h4>
+                            <h4 className="font-extrabold text-slate-900 text-base break-words">{branch.name}</h4>
                             {branch.is_main_branch && (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700">
                                 <Crown size={12} /> Church Main Branch
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
-                            <MapPin size={13} className="shrink-0 text-slate-400" />
-                            <span>
+                          <p className="text-xs text-slate-500 mt-1 flex items-start gap-1.5 min-w-0">
+                            <MapPin size={13} className="shrink-0 text-slate-400 mt-0.5" />
+                            <span className="break-words">
                               {branch.address}, {branch.city}
                               {stateLabel ? `, ${stateLabel}` : ''} · {memberCount}{' '}
                               {memberCount === 1 ? 'member' : 'members'}
@@ -1458,14 +1459,14 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                               return (
                                 <div
                                   key={assignment.id}
-                                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs"
+                                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs min-w-0"
                                 >
                                   <div className="min-w-0">
                                     <span className="font-bold text-slate-900 block truncate">
                                       {member ? `${member.first_name} ${member.last_name}` : assignment.profile_id}
                                     </span>
-                                    <span className="text-slate-500 font-semibold">
-                                      {role ? formatRoleName(role.name) : 'Assigned Leader'}
+                                    <span className="text-slate-500 font-semibold block truncate">
+                                      {assignment.title}
                                     </span>
                                   </div>
                                   {canManageThisRole && (
@@ -1475,7 +1476,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                                           type="button"
                                           disabled={saving}
                                           onClick={() => void handleEndLeadershipAppointment(assignment)}
-                                          className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px] cursor-pointer"
+                                          className="min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px] cursor-pointer"
                                         >
                                           Confirm
                                         </button>
@@ -1483,7 +1484,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                                           type="button"
                                           disabled={saving}
                                           onClick={() => setConfirmEndAppointmentId(null)}
-                                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 font-semibold text-[11px] cursor-pointer"
+                                          className="min-h-[34px] sm:min-h-0 px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 font-semibold text-[11px] cursor-pointer"
                                         >
                                           Cancel
                                         </button>
@@ -1494,7 +1495,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                                         disabled={saving}
                                         onClick={() => setConfirmEndAppointmentId(assignment.id)}
                                         aria-label={`End ${member ? member.first_name : 'leader'} appointment at ${branch.name}`}
-                                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                                        className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
                                       >
                                         <Trash2 size={14} />
                                       </button>
@@ -1513,7 +1514,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                         <button
                           type="button"
                           onClick={() => openEditBranch(branch)}
-                          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                         >
                           <Edit3 size={14} /> Edit Branch
                         </button>
@@ -1522,7 +1523,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                         <button
                           type="button"
                           onClick={() => openAssignLeadership(branch)}
-                          className="ml-auto min-h-[44px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          className="flex-1 sm:flex-initial sm:ml-auto min-h-[44px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                         >
                           <UserPlus size={14} /> Assign Leadership
                         </button>
@@ -1552,15 +1553,15 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
             onClick={e => e.stopPropagation()}
             className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
           >
-            <div className="p-4 sm:p-6 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h3 id="district-modal-title" className="text-lg font-black text-slate-900">
+            <div className="p-4 sm:p-6 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <h3 id="district-modal-title" className="text-lg font-black text-slate-900 truncate">
                 {editingDistrict ? 'Customize District' : 'Create District'}
               </h3>
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => setShowDistrictModal(false)}
-                className="p-2 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer"
+                className="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer shrink-0"
                 aria-label="Close modal"
               >
                 <X size={18} />
@@ -1572,7 +1573,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   {districtModalError}
                 </div>
               )}
-              <label className="block text-sm font-bold text-slate-700">
+              <label className="block text-sm font-bold text-slate-700 min-w-0">
                 District Name
                 <input
                   required
@@ -1580,11 +1581,11 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   value={districtName}
                   onChange={e => setDistrictName(e.target.value)}
                   placeholder="e.g. Southern Heritage District"
-                  className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                  className="mt-1 w-full min-w-0 min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                 />
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block text-sm font-bold text-slate-700">
+                <label className="block text-sm font-bold text-slate-700 min-w-0">
                   Region
                   <input
                     required
@@ -1592,10 +1593,10 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     value={districtRegion}
                     onChange={e => setDistrictRegion(e.target.value)}
                     placeholder="e.g. Southeast"
-                    className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    className="mt-1 w-full min-w-0 min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                   />
                 </label>
-                <label className="block text-sm font-bold text-slate-700">
+                <label className="block text-sm font-bold text-slate-700 min-w-0">
                   Country
                   <input
                     required
@@ -1603,32 +1604,32 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     value={districtCountry}
                     onChange={e => setDistrictCountry(e.target.value)}
                     placeholder="e.g. United States"
-                    className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    className="mt-1 w-full min-w-0 min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                   />
                 </label>
               </div>
-              <label className="block text-sm font-bold text-slate-700">
+              <label className="block text-sm font-bold text-slate-700 min-w-0">
                 Description <span className="text-xs font-normal text-slate-400">(optional)</span>
                 <textarea
                   rows={2}
                   value={districtDescription}
                   onChange={e => setDistrictDescription(e.target.value)}
                   placeholder="Regional coverage, parish grouping, or oversight notes"
-                  className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium text-sm resize-y"
+                  className="mt-1 w-full min-w-0 px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium text-sm resize-y"
                 />
               </label>
 
               {editingDistrict && scope.hasChurchBranchAccess && (() => {
                 const candidateBranches = branches.filter(b => b.district_id === editingDistrict.id);
                 return (
-                  <div className="pt-1 space-y-1.5">
-                    <label className="block text-sm font-bold text-slate-700">
+                  <div className="pt-1 space-y-1.5 min-w-0">
+                    <label className="block text-sm font-bold text-slate-700 min-w-0">
                       District HQ Branch
                       <select
                         value={districtHqBranchId}
                         onChange={e => setDistrictHqBranchId(e.target.value)}
                         disabled={candidateBranches.length === 0}
-                        className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium disabled:bg-slate-50 disabled:text-slate-400"
+                        className="mt-1 w-full min-w-0 truncate min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium disabled:bg-slate-50 disabled:text-slate-400"
                       >
                         <option value="">No HQ designated</option>
                         {candidateBranches.map(b => (
@@ -1647,19 +1648,19 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                 );
               })()}
             </div>
-            <div className="p-4 sm:p-6 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2 shrink-0">
+            <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 border-t border-slate-200 bg-slate-50 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 shrink-0">
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => setShowDistrictModal(false)}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-bold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-bold cursor-pointer flex items-center justify-center"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-extrabold cursor-pointer disabled:opacity-50 flex items-center justify-center"
               >
                 {saving ? 'Saving…' : editingDistrict ? 'Save District Changes' : 'Create District'}
               </button>
@@ -1680,17 +1681,17 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
             aria-labelledby="branch-modal-title"
             onSubmit={handleSaveBranch}
             onClick={e => e.stopPropagation()}
-            className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+            className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
           >
-            <div className="p-4 sm:p-6 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h3 id="branch-modal-title" className="text-lg font-black text-slate-900">
+            <div className="p-4 sm:p-6 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <h3 id="branch-modal-title" className="text-lg font-black text-slate-900 truncate">
                 {editingBranch ? 'Edit Church Branch' : 'Create Church Branch'}
               </h3>
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => setShowBranchModal(false)}
-                className="p-2 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer"
+                className="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer shrink-0"
                 aria-label="Close modal"
               >
                 <X size={18} />
@@ -1704,7 +1705,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                 </div>
               )}
 
-              <label className="block text-sm font-bold text-slate-700">
+              <label className="block text-sm font-bold text-slate-700 min-w-0">
                 District {scope.hasChurchBranchAccess && <span className="text-xs font-normal text-slate-400">(optional)</span>}
                 <select
                   required={!scope.hasChurchBranchAccess}
@@ -1716,7 +1717,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     }
                     setBranchDistrictId(nextDistrictId);
                   }}
-                  className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                  className="mt-1 w-full min-w-0 truncate min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                 >
                   {scope.hasChurchBranchAccess ? (
                     <option value="">No District (Standalone / Church-Wide)</option>
@@ -1729,7 +1730,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                 </select>
               </label>
 
-              <label className="block text-sm font-bold text-slate-700">
+              <label className="block text-sm font-bold text-slate-700 min-w-0">
                 Branch Name
                 <input
                   required
@@ -1737,11 +1738,11 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   value={branchName}
                   onChange={e => setBranchName(e.target.value)}
                   placeholder="e.g. Harbor Light Chapel"
-                  className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                  className="mt-1 w-full min-w-0 min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                 />
               </label>
 
-              <label className="block text-sm font-bold text-slate-700">
+              <label className="block text-sm font-bold text-slate-700 min-w-0">
                 Street Address
                 <input
                   required
@@ -1749,12 +1750,12 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   value={branchAddress}
                   onChange={e => setBranchAddress(e.target.value)}
                   placeholder="e.g. 410 Harbor Boulevard"
-                  className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                  className="mt-1 w-full min-w-0 min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                 />
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block text-sm font-bold text-slate-700">
+                <label className="block text-sm font-bold text-slate-700 min-w-0">
                   City
                   <input
                     required
@@ -1762,10 +1763,10 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     value={branchCity}
                     onChange={e => setBranchCity(e.target.value)}
                     placeholder="e.g. Newark"
-                    className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    className="mt-1 w-full min-w-0 min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                   />
                 </label>
-                <label className="block text-sm font-bold text-slate-700">
+                <label className="block text-sm font-bold text-slate-700 min-w-0">
                   State / Province
                   <input
                     required
@@ -1773,7 +1774,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     value={branchState}
                     onChange={e => setBranchState(e.target.value)}
                     placeholder="e.g. NJ"
-                    className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    className="mt-1 w-full min-w-0 min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                   />
                 </label>
               </div>
@@ -1794,7 +1795,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                         type="checkbox"
                         checked={branchIsMain}
                         onChange={e => setBranchIsMain(e.target.checked)}
-                        className="w-4 h-4 accent-indigo-600 rounded"
+                        className="w-4 h-4 accent-indigo-600 rounded shrink-0"
                       />
                       <span>
                         {isStandaloneScope
@@ -1813,19 +1814,19 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
               })()}
             </div>
 
-            <div className="p-4 sm:p-6 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2 shrink-0">
+            <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 border-t border-slate-200 bg-slate-50 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 shrink-0">
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => setShowBranchModal(false)}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-bold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-bold cursor-pointer flex items-center justify-center"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-extrabold cursor-pointer disabled:opacity-50 flex items-center justify-center"
               >
                 {saving ? 'Saving…' : editingBranch ? 'Save Branch' : 'Create Branch'}
               </button>
@@ -1846,14 +1847,14 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
             aria-labelledby="assign-branch-leader-title"
             onSubmit={handleCreateLeadershipAppointment}
             onClick={e => e.stopPropagation()}
-            className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden"
+            className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
           >
-            <div className="p-4 sm:p-6 border-b border-slate-200 flex items-start justify-between gap-3">
-              <div>
+            <div className="p-4 sm:p-6 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0">
+              <div className="min-w-0">
                 <h3 id="assign-branch-leader-title" className="text-lg font-black text-slate-900">
                   {leadershipTarget.scope_type === 'branch' ? 'Appoint Branch Leader' : 'Appoint District Leader'}
                 </h3>
-                <p className="text-xs text-slate-500 mt-1">
+                <p className="text-xs text-slate-500 mt-1 truncate">
                   {leadershipTarget.scope_type === 'branch' ? 'Branch' : 'District'} scope: <strong className="text-slate-800">{leadershipTarget.scope_type === 'branch' ? leadershipTarget.branch.name : leadershipTarget.district.name}</strong>
                 </p>
               </div>
@@ -1861,27 +1862,27 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                 type="button"
                 disabled={saving}
                 onClick={() => setLeadershipTarget(null)}
-                className="p-2 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer"
+                className="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer shrink-0"
                 aria-label="Close modal"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="p-4 sm:p-6 space-y-4">
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               {leaderModalError && (
                 <div role="alert" className="p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
                   {leaderModalError}
                 </div>
               )}
 
-              <label className="block text-sm font-bold text-slate-700">
+              <label className="block text-sm font-bold text-slate-700 min-w-0">
                 Member Profile
                 <select
                   required
                   value={leaderProfileId}
                   onChange={e => setLeaderProfileId(e.target.value)}
-                  className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                  className="mt-1 w-full min-w-0 truncate min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                 >
                   <option value="">Select member</option>
                   {profiles.filter(member =>
@@ -1898,7 +1899,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                 </select>
               </label>
 
-              <label className="block text-sm font-bold text-slate-700">
+              <label className="block text-sm font-bold text-slate-700 min-w-0">
                 Leadership Title
                 <input
                   required
@@ -1907,17 +1908,17 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   value={leaderTitle}
                   onChange={e => setLeaderTitle(e.target.value)}
                   placeholder={leadershipTarget.scope_type === 'branch' ? 'e.g. Pastor, Branch Secretary' : 'e.g. District Overseer'}
-                  className="mt-1 w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                  className="mt-1 w-full min-w-0 min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                 />
               </label>
 
-              <label className="block text-sm font-bold text-slate-700">
+              <label className="block text-sm font-bold text-slate-700 min-w-0">
                 Responsibilities (optional)
                 <textarea
                   rows={3}
                   value={leaderResponsibilities}
                   onChange={e => setLeaderResponsibilities(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                  className="mt-1 w-full min-w-0 px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                   placeholder="Describe the responsibilities for this appointment."
                 />
               </label>
@@ -1927,19 +1928,19 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
               </p>
             </div>
 
-            <div className="p-4 sm:p-6 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+            <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 border-t border-slate-200 bg-slate-50 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 shrink-0">
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => setLeadershipTarget(null)}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-bold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-bold cursor-pointer flex items-center justify-center"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving || !leaderProfileId || !leaderTitle.trim()}
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-extrabold cursor-pointer disabled:opacity-50 flex items-center justify-center"
               >
                 {saving ? 'Saving…' : 'Save Appointment'}
               </button>

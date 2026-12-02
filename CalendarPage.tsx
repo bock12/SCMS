@@ -1170,7 +1170,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
             role="tab"
             aria-selected={viewMode === 'calendar'}
             onClick={() => setViewMode('calendar')}
-            className={`min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center ${
+            className={`min-h-[44px] sm:min-h-[40px] px-1.5 sm:px-4 py-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center ${
               viewMode === 'calendar'
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -1183,7 +1183,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
             role="tab"
             aria-selected={viewMode === 'agenda'}
             onClick={() => setViewMode('agenda')}
-            className={`min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center ${
+            className={`min-h-[44px] sm:min-h-[40px] px-1.5 sm:px-4 py-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center ${
               viewMode === 'agenda'
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -1196,7 +1196,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
             role="tab"
             aria-selected={viewMode === 'week'}
             onClick={() => setViewMode('week')}
-            className={`min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center ${
+            className={`min-h-[44px] sm:min-h-[40px] px-1.5 sm:px-4 py-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center ${
               viewMode === 'week'
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -2086,7 +2086,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                     onClick={() =>
                       setSelectedWeekDayKey(prev => (prev === day.key ? 'all' : day.key))
                     }
-                    className={`min-h-[60px] sm:min-h-[66px] p-1.5 sm:p-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                    className={`min-h-[58px] sm:min-h-[66px] px-1 py-1.5 sm:p-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-indigo-600 border-indigo-600 text-white'
                         : isToday

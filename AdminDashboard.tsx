@@ -133,6 +133,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
   const [churchProfile, setChurchProfile] = useState(() => getChurchProfile());
   const [rolesRefreshTick, setRolesRefreshTick] = useState(0);
   const [rolesRefreshing, setRolesRefreshing] = useState(false);
+  const [transfersRefreshTick, setTransfersRefreshTick] = useState(0);
+  const [transfersRefreshing, setTransfersRefreshing] = useState(false);
+  const [branchesRefreshTick, setBranchesRefreshTick] = useState(0);
+  const [branchesRefreshing, setBranchesRefreshing] = useState(false);
+  const [auditRefreshTick, setAuditRefreshTick] = useState(0);
+  const [auditRefreshing, setAuditRefreshing] = useState(false);
 
   useEffect(() => {
     const handleUpdate = (e: any) => {
@@ -198,18 +204,28 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
     t.permissions ? t.permissions.some(p => can(p)) : !t.permission || can(t.permission)
   );
 
-  // Primary bottom mobile tabs (Expanded by 2 to include Roles & Ministries)
+  // Phone (< sm) shows 4 primary tabs + More = 5 uncluttered slots; tablet (sm..<md) retains 6 primary tabs + More
+  const phonePrimaryTabs = ['overview', 'events', 'users', 'financials'];
   const primaryMobileTabs = ['overview', 'events', 'users', 'financials', 'roles', 'ministries'];
 
   const activeTabInfo = allTabs.find(t => t.id === currentTab) || tabs[0] || allTabs[0];
 
   return (
-    <div className="min-h-screen pb-24 md:pb-12 space-y-6">
+    <div className="min-h-screen pb-24 md:pb-12 space-y-4 sm:space-y-6">
       {/* Unified Page Header (Navigation handled by main portal Sidebar) */}
-      <div className={`relative bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row justify-between gap-3 ${
-        currentTab === 'roles' ? 'sm:items-start' : 'sm:items-center'
+      <div className={`relative bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row justify-between gap-2.5 sm:gap-3 ${
+        currentTab === 'roles' || currentTab === 'transfers' || currentTab === 'multitenant' || currentTab === 'audit'
+          ? 'sm:items-start'
+          : 'sm:items-center'
       }`}>
-        <div className={`flex items-center gap-3 min-w-0 ${currentTab === 'roles' && can('manage_roles') ? 'pr-12 sm:pr-0' : ''}`}>
+        <div className={`flex items-center gap-3 min-w-0 ${
+          (currentTab === 'roles' && can('manage_roles')) ||
+          (currentTab === 'transfers' && can('manage_member_transfers')) ||
+          (currentTab === 'multitenant' && can('manage_branches')) ||
+          (currentTab === 'audit' && can('view_audit_logs'))
+            ? 'pr-12 sm:pr-0'
+            : ''
+        }`}>
           <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-black shadow-md shadow-indigo-100 shrink-0">
             <Church size={20} />
           </div>
@@ -223,24 +239,61 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="px-3 py-1 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-800 text-[10px] font-black uppercase flex items-center gap-1.5 w-fit shrink-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>Single Church Mode</span>
+        {((currentTab === 'roles' && can('manage_roles')) ||
+          (currentTab === 'transfers' && can('manage_member_transfers')) ||
+          (currentTab === 'multitenant' && can('manage_branches')) ||
+          (currentTab === 'audit' && can('view_audit_logs'))) && (
+          <div className="flex items-center gap-2.5 shrink-0">
+            {currentTab === 'roles' && can('manage_roles') && (
+              <button
+                type="button"
+                onClick={() => setRolesRefreshTick(tick => tick + 1)}
+                disabled={rolesRefreshing}
+                aria-label="Refresh roles and permissions"
+                title="Refresh roles and permissions"
+                className="absolute top-3.5 right-3.5 sm:static w-10 h-10 sm:w-11 sm:h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                <RefreshCw size={16} className={rolesRefreshing ? 'animate-spin text-indigo-600' : ''} />
+              </button>
+            )}
+            {currentTab === 'transfers' && can('manage_member_transfers') && (
+              <button
+                type="button"
+                onClick={() => setTransfersRefreshTick(tick => tick + 1)}
+                disabled={transfersRefreshing}
+                aria-label="Refresh member transfers"
+                title="Refresh member transfers"
+                className="absolute top-3.5 right-3.5 sm:static w-10 h-10 sm:w-11 sm:h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                <RefreshCw size={16} className={transfersRefreshing ? 'animate-spin text-indigo-600' : ''} />
+              </button>
+            )}
+            {currentTab === 'multitenant' && can('manage_branches') && (
+              <button
+                type="button"
+                onClick={() => setBranchesRefreshTick(tick => tick + 1)}
+                disabled={branchesRefreshing}
+                aria-label="Refresh branches and districts"
+                title="Refresh branches and districts"
+                className="absolute top-3.5 right-3.5 sm:static w-10 h-10 sm:w-11 sm:h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                <RefreshCw size={16} className={branchesRefreshing ? 'animate-spin text-indigo-600' : ''} />
+              </button>
+            )}
+            {currentTab === 'audit' && can('view_audit_logs') && (
+              <button
+                type="button"
+                onClick={() => setAuditRefreshTick(tick => tick + 1)}
+                disabled={auditRefreshing}
+                aria-label="Refresh governance audit logs"
+                title="Refresh governance audit logs"
+                className="absolute top-3.5 right-3.5 sm:static w-10 h-10 sm:w-11 sm:h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                <RefreshCw size={16} className={auditRefreshing ? 'animate-spin text-indigo-600' : ''} />
+              </button>
+            )}
           </div>
-          {currentTab === 'roles' && can('manage_roles') && (
-            <button
-              type="button"
-              onClick={() => setRolesRefreshTick(tick => tick + 1)}
-              disabled={rolesRefreshing}
-              aria-label="Refresh roles and permissions"
-              title="Refresh roles and permissions"
-              className="absolute top-3.5 right-3.5 sm:static w-10 h-10 sm:w-11 sm:h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
-            >
-              <RefreshCw size={16} className={rolesRefreshing ? 'animate-spin text-indigo-600' : ''} />
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {/* MAIN CONTENT AREA */}
@@ -265,7 +318,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
           )}
           {currentTab === 'transfers' && (
             can('manage_member_transfers')
-              ? <MemberTransfersAdminTab profile={profile} />
+              ? <MemberTransfersAdminTab profile={profile} refreshTrigger={transfersRefreshTick} onRefreshingChange={setTransfersRefreshing} />
               : <PermissionRestrictedCard requiredPermission="manage_member_transfers" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'users' && (
@@ -299,10 +352,14 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
               : <PermissionRestrictedCard requiredPermission="manage_streams" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'multitenant' && (
-            can('manage_branches') ? <BranchesAndDistrictsTab profile={profile} /> : <PermissionRestrictedCard requiredPermission="manage_branches" profile={profile} resolution={resolution} />
+            can('manage_branches')
+              ? <BranchesAndDistrictsTab profile={profile} refreshTrigger={branchesRefreshTick} onRefreshingChange={setBranchesRefreshing} />
+              : <PermissionRestrictedCard requiredPermission="manage_branches" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'audit' && (
-            can('view_audit_logs') ? <AuditLogsAdminTab /> : <PermissionRestrictedCard requiredPermission="view_audit_logs" profile={profile} resolution={resolution} />
+            can('view_audit_logs')
+              ? <AuditLogsAdminTab refreshTrigger={auditRefreshTick} onRefreshingChange={setAuditRefreshing} />
+              : <PermissionRestrictedCard requiredPermission="view_audit_logs" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'settings' && (
             can('manage_branches') ? <ChurchSettingsTab /> : <PermissionRestrictedCard requiredPermission="manage_branches" profile={profile} resolution={resolution} />
@@ -310,81 +367,101 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
       </div>
 
       {/* MOBILE BOTTOM NAVIGATION BAR (Fixed at bottom on < md screens) */}
-      <nav className="block md:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-2xl px-1 py-1.5">
-        <div className="flex items-center justify-around max-w-lg mx-auto">
+      <nav
+        aria-label="Mobile admin navigation"
+        className="block md:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-2xl px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="flex items-stretch justify-between gap-0.5 sm:gap-1 max-w-xl mx-auto">
           {tabs.filter(t => primaryMobileTabs.includes(t.id)).map(t => {
             const Icon = t.icon;
             const isActive = currentTab === t.id;
+            const isPhoneHidden = !phonePrimaryTabs.includes(t.id);
             return (
               <button
                 key={t.id}
+                type="button"
                 onClick={() => setTab(t.id)}
-                className={`flex flex-col items-center justify-center py-1 px-1 sm:px-2 rounded-2xl transition-all cursor-pointer ${
-                  isActive ? 'text-indigo-600 font-black scale-105' : 'text-slate-400 hover:text-slate-600 font-semibold'
+                aria-current={isActive ? 'page' : undefined}
+                className={`${
+                  isPhoneHidden ? 'hidden sm:flex' : 'flex'
+                } flex-1 min-w-0 flex-col items-center justify-center min-h-[48px] py-1.5 px-0.5 sm:px-1.5 rounded-xl transition-colors cursor-pointer ${
+                  isActive ? 'bg-indigo-50 text-indigo-700 font-black' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50 font-semibold'
                 }`}
               >
-                <div className={`p-1.5 rounded-xl transition-colors ${isActive ? 'bg-indigo-50 text-indigo-600' : ''}`}>
-                  <Icon size={18} />
-                </div>
-                <span className="text-[9px] sm:text-[10px] mt-0.5">{t.shortLabel}</span>
+                <Icon size={18} className="shrink-0" />
+                <span className="text-[10px] leading-tight mt-1 truncate w-full text-center">{t.shortLabel}</span>
               </button>
             );
           })}
 
           {/* "More Menu" Toggle Button */}
           <button
+            type="button"
             onClick={() => setShowMobileMoreMenu(!showMobileMoreMenu)}
-            className={`flex flex-col items-center justify-center py-1 px-1 sm:px-2 rounded-2xl transition-all cursor-pointer ${
-              showMobileMoreMenu || !primaryMobileTabs.includes(currentTab) ? 'text-indigo-600 font-black scale-105' : 'text-slate-400 hover:text-slate-600 font-semibold'
+            aria-expanded={showMobileMoreMenu}
+            aria-label="More administration sections"
+            className={`flex flex-1 min-w-0 flex-col items-center justify-center min-h-[48px] py-1.5 px-0.5 sm:px-1.5 rounded-xl transition-colors cursor-pointer ${
+              showMobileMoreMenu || !primaryMobileTabs.includes(currentTab)
+                ? 'bg-indigo-50 text-indigo-700 font-black'
+                : !phonePrimaryTabs.includes(currentTab)
+                ? 'max-sm:bg-indigo-50 max-sm:text-indigo-700 max-sm:font-black text-slate-500 hover:text-slate-700 hover:bg-slate-50 font-semibold'
+                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50 font-semibold'
             }`}
           >
-            <div className={`p-1.5 rounded-xl transition-colors ${showMobileMoreMenu || !primaryMobileTabs.includes(currentTab) ? 'bg-indigo-50 text-indigo-600' : ''}`}>
-              <Sliders size={18} />
-            </div>
-            <span className="text-[9px] sm:text-[10px] mt-0.5">More</span>
+            <Sliders size={18} className="shrink-0" />
+            <span className="text-[10px] leading-tight mt-1 truncate w-full text-center">More</span>
           </button>
         </div>
       </nav>
 
       {/* MOBILE "MORE TABS" SLIDE-UP DRAWER SHEET */}
       {showMobileMoreMenu && (
-        <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-end justify-center p-0 md:hidden">
-          <div className="bg-white rounded-t-3xl border-t border-slate-200 w-full max-w-lg p-5 shadow-2xl space-y-4 animate-in slide-in-from-bottom duration-300">
+        <div
+          className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-end justify-center p-0 md:hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowMobileMoreMenu(false);
+          }}
+        >
+          <div className="bg-white rounded-t-3xl border-t border-slate-200 w-full max-w-lg p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4 animate-in slide-in-from-bottom duration-300">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0">
                   <Church size={18} />
                 </div>
-                <div>
-                  <h3 className="text-base font-black text-slate-900">Additional Administration Modules</h3>
-                  <p className="text-[11px] text-slate-500">Tap any section to navigate immediately</p>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-black text-slate-900 truncate">Additional Administration Modules</h3>
+                  <p className="text-[11px] text-slate-500 truncate">Tap any section to navigate immediately</p>
                 </div>
               </div>
               <button 
+                type="button"
+                aria-label="Close more menu"
                 onClick={() => setShowMobileMoreMenu(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 cursor-pointer"
+                className="min-w-[40px] min-h-[40px] p-1.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 cursor-pointer flex items-center justify-center shrink-0"
               >
                 <X size={20} />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 max-h-[60vh] overflow-y-auto pr-1">
-              {tabs.filter(t => !primaryMobileTabs.includes(t.id)).map(t => {
+            <div className="grid grid-cols-1 gap-2 max-h-[60vh] overflow-y-auto pr-1">
+              {tabs.filter(t => !phonePrimaryTabs.includes(t.id)).map(t => {
                 const Icon = t.icon;
                 const isActive = currentTab === t.id;
+                const hiddenOnTablet = primaryMobileTabs.includes(t.id);
                 return (
                   <button
                     key={t.id}
+                    type="button"
                     onClick={() => setTab(t.id)}
-                    className={`p-3 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+                    className={`${hiddenOnTablet ? 'sm:hidden ' : ''}min-h-[46px] p-3 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
                       isActive 
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm font-black' 
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold'
                     }`}
                   >
-                    <Icon size={18} className={isActive ? 'text-white' : 'text-slate-500'} />
+                    <Icon size={18} className={`shrink-0 ${isActive ? 'text-white' : 'text-slate-500'}`} />
                     <div className="min-w-0 flex-1">
-                      <span className="text-xs block truncate">{t.shortLabel}</span>
+                      <span className="text-xs block truncate">{t.label}</span>
                     </div>
                   </button>
                 );
@@ -401,37 +478,49 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
 
 const StatsCard = ({ title, value, icon: Icon, color, subtitle, compact = false }: any) => (
   <div
-    className={`bg-white border border-slate-200 shadow-sm hover:shadow-md transition-shadow h-full flex flex-col justify-between ${
-      compact ? 'p-2.5 sm:p-4 lg:p-6 rounded-2xl lg:rounded-3xl' : 'p-6 rounded-3xl'
+    className={`bg-white border border-slate-200 shadow-sm hover:shadow-md transition-shadow h-full min-w-0 ${
+      compact
+        ? 'p-3.5 sm:p-4 lg:p-6 rounded-2xl lg:rounded-3xl flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0'
+        : 'p-3.5 sm:p-5 lg:p-6 rounded-2xl sm:rounded-3xl flex flex-col justify-between'
     }`}
   >
-    <div className={`flex items-center justify-between ${compact ? 'mb-2 sm:mb-3 lg:mb-4' : 'mb-4'}`}>
+    <div
+      className={`flex items-center justify-between ${
+        compact ? 'sm:mb-3 lg:mb-4 gap-3 sm:gap-0 min-w-0 flex-1 sm:flex-initial' : 'mb-2.5 sm:mb-4'
+      }`}
+    >
       <div
         className={`flex items-center justify-center ${color} text-white shadow-sm shrink-0 ${
-          compact ? 'w-8 h-8 sm:w-10 sm:h-10 lg:w-12 lg:h-12 rounded-xl lg:rounded-2xl' : 'w-12 h-12 rounded-2xl'
+          compact
+            ? 'w-9 h-9 sm:w-10 sm:h-10 lg:w-12 lg:h-12 rounded-xl lg:rounded-2xl'
+            : 'w-9 h-9 sm:w-11 sm:h-11 lg:w-12 lg:h-12 rounded-xl sm:rounded-2xl'
         }`}
       >
-        <Icon className={compact ? 'w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6' : 'w-6 h-6'} />
+        <Icon className={compact ? 'w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6' : 'w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6'} />
       </div>
-      <span
-        className={`font-black text-slate-400 uppercase tracking-wider ${
-          compact ? 'hidden sm:inline text-[10px]' : 'text-[10px]'
-        }`}
-      >
+      {compact && (
+        <div className="min-w-0 flex-1 sm:hidden">
+          <div className="font-bold text-slate-800 text-xs leading-snug truncate">{title}</div>
+          {subtitle && (
+            <p className="text-[11px] text-slate-400 leading-tight truncate mt-0.5">{subtitle}</p>
+          )}
+        </div>
+      )}
+      <span className="hidden sm:inline font-black text-slate-400 uppercase tracking-wider text-[10px]">
         Metrics
       </span>
     </div>
-    <div>
+    <div className={compact ? 'shrink-0 sm:shrink text-right sm:text-left' : 'min-w-0'}>
       <div
-        className={`font-black text-slate-900 tracking-tight tabular-nums leading-none ${
-          compact ? 'text-xl sm:text-2xl lg:text-3xl' : 'text-3xl'
+        className={`font-black text-slate-900 tracking-tight tabular-nums leading-none break-words ${
+          compact ? 'text-xl sm:text-2xl lg:text-3xl' : 'text-xl sm:text-2xl lg:text-3xl'
         }`}
       >
         {value}
       </div>
       <div
         className={`font-bold text-slate-700 leading-snug ${
-          compact ? 'text-[11px] sm:text-xs lg:text-sm mt-1.5' : 'text-sm mt-1'
+          compact ? 'hidden sm:block text-xs lg:text-sm mt-1.5' : 'text-xs sm:text-sm mt-1.5'
         }`}
       >
         {title}
@@ -439,7 +528,7 @@ const StatsCard = ({ title, value, icon: Icon, color, subtitle, compact = false 
       {subtitle && (
         <p
           className={`text-slate-400 mt-0.5 leading-tight ${
-            compact ? 'hidden sm:block text-[11px] lg:text-xs' : 'text-xs'
+            compact ? 'hidden sm:block text-[11px] lg:text-xs' : 'text-[11px] sm:text-xs line-clamp-2 sm:line-clamp-none'
           }`}
         >
           {subtitle}
@@ -481,8 +570,8 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
   if (loading) return <div className="p-10 text-center text-slate-400">Loading church metrics...</div>;
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
         <StatsCard title="Active Congregants" value={stats.members} subtitle="Registered church members" icon={Users} color="bg-indigo-600" />
         <StatsCard title="Active Ministries" value={stats.ministries} subtitle="Worship, Youth, Media, Ushers" icon={Building2} color="bg-emerald-600" />
         <StatsCard title="Month-To-Date Giving" value={stats.donations === null ? '—' : stats.donations.toLocaleString()} subtitle={stats.donations === null ? 'Finance scope unavailable' : 'Posted income only'} icon={DollarSign} color="bg-amber-600" />
@@ -494,7 +583,7 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
           <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Resources & Event Feedback</h3>
           <p className="text-xs text-slate-500 mt-1">Live totals from the local development database</p>
         </div>
-        <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4 lg:gap-5">
           <button type="button" onClick={() => onSwitchTab('resources')} className="text-left h-full w-full min-w-0 cursor-pointer">
             <StatsCard compact title="Published Resources" value={stats.resources} subtitle="Available in the member portal" icon={FileText} color="bg-cyan-600" />
           </button>
@@ -508,67 +597,70 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
       </section>
 
       {/* Quick Administration Actions */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div>
-              <h3 className="font-bold text-slate-900 text-lg">Weekly Ministry Snapshot</h3>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+        <div className="lg:col-span-2 bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 text-base sm:text-lg">Weekly Ministry Snapshot</h3>
               <p className="text-xs text-slate-500">Key benchmarks for Grace Cathedral this week</p>
             </div>
             <button 
+              type="button"
               onClick={() => onSwitchTab('financials')}
-              className="text-xs font-bold text-indigo-600 hover:text-indigo-800"
+              className="self-start sm:self-center text-xs font-bold text-indigo-600 hover:text-indigo-800 whitespace-nowrap py-1 cursor-pointer"
             >
               View Giving Ledger &rarr;
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
-              <span className="text-xs font-bold text-slate-400 uppercase">Average Attendance</span>
-              <div className="text-2xl font-black text-slate-900 mt-1">285 Worshippers</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-4">
+            <div className="p-3.5 sm:p-4 bg-slate-50 rounded-2xl border border-slate-100 min-w-0">
+              <span className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase block">Average Attendance</span>
+              <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tabular-nums">285 Worshippers</div>
               <p className="text-xs text-emerald-600 font-semibold mt-1">&uarr; +12% from last Sunday</p>
             </div>
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
-              <span className="text-xs font-bold text-slate-400 uppercase">Online Stream Reach</span>
-              <div className="text-2xl font-black text-slate-900 mt-1">1,450 Views</div>
+            <div className="p-3.5 sm:p-4 bg-slate-50 rounded-2xl border border-slate-100 min-w-0">
+              <span className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase block">Online Stream Reach</span>
+              <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tabular-nums">1,450 Views</div>
               <p className="text-xs text-indigo-600 font-semibold mt-1">YouTube & Sanctuary Stream</p>
             </div>
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
-              <span className="text-xs font-bold text-slate-400 uppercase">Prayer Requests Received</span>
-              <div className="text-2xl font-black text-slate-900 mt-1">18 Petitions</div>
+            <div className="p-3.5 sm:p-4 bg-slate-50 rounded-2xl border border-slate-100 min-w-0">
+              <span className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase block">Prayer Requests Received</span>
+              <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tabular-nums">18 Petitions</div>
               <p className="text-xs text-slate-500 font-semibold mt-1">Handled by Intercessory Team</p>
             </div>
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
-              <span className="text-xs font-bold text-slate-400 uppercase">Volunteer Workers</span>
-              <div className="text-2xl font-black text-slate-900 mt-1">68 Servants</div>
+            <div className="p-3.5 sm:p-4 bg-slate-50 rounded-2xl border border-slate-100 min-w-0">
+              <span className="text-[11px] sm:text-xs font-bold text-slate-400 uppercase block">Volunteer Workers</span>
+              <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tabular-nums">68 Servants</div>
               <p className="text-xs text-emerald-600 font-semibold mt-1">Active across 6 departments</p>
             </div>
           </div>
         </div>
 
         {/* Quick Launch Panel */}
-        <div className="bg-gradient-to-br from-indigo-700 to-indigo-900 rounded-3xl p-6 text-white shadow-lg flex flex-col justify-between">
+        <div className="bg-gradient-to-br from-indigo-700 to-indigo-900 rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white shadow-lg flex flex-col justify-between">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 rounded-full text-xs font-bold uppercase tracking-wider mb-4">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 rounded-full text-xs font-bold uppercase tracking-wider mb-3 sm:mb-4">
               <Sparkles size={14} /> Quick Pastoral Tools
             </div>
-            <h3 className="text-xl font-black mb-2">Pastoral Management</h3>
-            <p className="text-indigo-200 text-xs leading-relaxed mb-6">
+            <h3 className="text-lg sm:text-xl font-black mb-2">Pastoral Management</h3>
+            <p className="text-indigo-200 text-xs leading-relaxed mb-5 sm:mb-6">
               Manage your local congregation with ease. Elevate team roles, record Sunday offerings, schedule livestream broadcasts, or prepare for multi-tenant branch expansion.
             </p>
           </div>
 
           <div className="space-y-2">
             <button 
+              type="button"
               onClick={() => onSwitchTab('financials')}
-              className="w-full py-2.5 bg-white text-indigo-950 font-bold text-xs rounded-xl hover:bg-indigo-50 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[44px] sm:min-h-[40px] py-2.5 bg-white text-indigo-950 font-bold text-xs rounded-xl hover:bg-indigo-50 transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               <DollarSign size={16} /> Record Tithes & Offerings
             </button>
             <button 
+              type="button"
               onClick={() => onSwitchTab('streaming')}
-              className="w-full py-2.5 bg-indigo-800 text-white font-bold text-xs rounded-xl hover:bg-indigo-600 transition-colors flex items-center justify-center gap-2 cursor-pointer border border-indigo-500/50"
+              className="w-full min-h-[44px] sm:min-h-[40px] py-2.5 bg-indigo-800 text-white font-bold text-xs rounded-xl hover:bg-indigo-600 transition-colors flex items-center justify-center gap-2 cursor-pointer border border-indigo-500/50"
             >
               <Video size={16} /> Schedule Live Broadcast
             </button>
@@ -577,42 +669,42 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
       </div>
 
       {/* Upcoming Birthdays (Next 30 Days) Widget */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
+      <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-3.5 sm:space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center font-black text-lg">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center font-black text-lg shrink-0">
               🎂
             </div>
-            <div>
-              <h3 className="font-bold text-slate-900 text-base">Upcoming Birthdays (Next 30 Days)</h3>
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 text-sm sm:text-base truncate">Upcoming Birthdays (Next 30 Days)</h3>
               <p className="text-xs text-slate-500">Grace Cathedral congregants celebrating milestone birthdays soon</p>
             </div>
           </div>
-          <span className="text-xs font-extrabold px-3 py-1 bg-rose-50 text-rose-700 rounded-full border border-rose-100 self-start sm:self-auto">
+          <span className="text-xs font-extrabold px-3 py-1 bg-rose-50 text-rose-700 rounded-full border border-rose-100 self-start sm:self-auto whitespace-nowrap shrink-0">
             3 Birthdays Coming Up
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
           {[
             { name: "Grace Campbell", role: "Active Member", date: "Nov 5", daysLeft: 7, email: "member@faithconnect.church", avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=100&q=80" },
             { name: "Hannah Adams", role: "Worship Leader", date: "Nov 14", daysLeft: 16, email: "worship@faithconnect.church", avatar: "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=100&q=80" },
             { name: "Min. Samuel Okonkwo", role: "Youth Leader", date: "Nov 22", daysLeft: 24, email: "youth@faithconnect.church", avatar: "https://picsum.photos/seed/samuel/100/100" }
           ].map((bday, idx) => (
-            <div key={idx} className="p-4 bg-slate-50 hover:bg-rose-50/50 rounded-2xl border border-slate-100 hover:border-rose-200 transition-all flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-rose-200 flex-shrink-0">
+            <div key={idx} className="p-3 sm:p-4 bg-slate-50 hover:bg-rose-50/50 rounded-2xl border border-slate-100 hover:border-rose-200 transition-all flex items-center justify-between gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden border-2 border-rose-200 flex-shrink-0">
                   <img src={bday.avatar} alt="" className="w-full h-full object-cover" />
                 </div>
-                <div>
-                  <h4 className="font-bold text-slate-900 text-xs">{bday.name}</h4>
-                  <p className="text-[10px] text-indigo-600 font-semibold">{bday.role}</p>
-                  <a href={`mailto:${bday.email}`} className="text-[10px] text-slate-400 hover:underline">Send Blessing</a>
+                <div className="min-w-0 flex-1">
+                  <h4 className="font-bold text-slate-900 text-xs truncate">{bday.name}</h4>
+                  <p className="text-[10px] text-indigo-600 font-semibold truncate">{bday.role}</p>
+                  <a href={`mailto:${bday.email}`} className="text-[10px] text-slate-400 hover:underline block truncate">Send Blessing</a>
                 </div>
               </div>
-              <div className="text-right">
-                <span className="font-black text-rose-600 text-sm block">{bday.date}</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 bg-rose-100 text-rose-800 rounded-full">
+              <div className="text-right shrink-0">
+                <span className="font-black text-rose-600 text-sm block tabular-nums">{bday.date}</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 bg-rose-100 text-rose-800 rounded-full whitespace-nowrap">
                   in {bday.daysLeft} days
                 </span>
               </div>
@@ -622,46 +714,46 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
       </div>
 
       {/* Upcoming Baptism Anniversaries (This Month) Widget */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
+      <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-3.5 sm:space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-amber-100 text-amber-700 rounded-2xl flex items-center justify-center font-black text-lg">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 bg-amber-100 text-amber-700 rounded-2xl flex items-center justify-center font-black text-lg shrink-0">
               🌊
             </div>
-            <div>
-              <h3 className="font-bold text-slate-900 text-base">Upcoming Baptism Anniversaries (This Month)</h3>
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 text-sm sm:text-base truncate">Upcoming Baptism Anniversaries (This Month)</h3>
               <p className="text-xs text-slate-500">Grace Cathedral congregants celebrating water baptism milestones stored in user profiles</p>
             </div>
           </div>
-          <span className="text-xs font-extrabold px-3 py-1 bg-amber-50 text-amber-800 rounded-full border border-amber-200 self-start sm:self-auto">
+          <span className="text-xs font-extrabold px-3 py-1 bg-amber-50 text-amber-800 rounded-full border border-amber-200 self-start sm:self-auto whitespace-nowrap shrink-0">
             4 Anniversaries This Month
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {[
             { name: "Grace Campbell", role: "Active Member", bDate: "Oct 17, 2022", years: 4, officiant: "Rev. Sarah Johnson", email: "member@faithconnect.church", avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=100&q=80" },
             { name: "Min. Samuel Okonkwo", role: "Youth Leader", bDate: "Oct 28, 2021", years: 5, officiant: "Bishop Marcus Vance", email: "youth@faithconnect.church", avatar: "https://picsum.photos/seed/samuel/100/100" },
             { name: "Elijah Wright", role: "Worship Worker", bDate: "Oct 10, 2020", years: 6, officiant: "Rev. Sarah Johnson", email: "ewright@gmail.com", avatar: "https://picsum.photos/seed/elijah/100/100" },
             { name: "Rebecca Foster", role: "Communion Servant", bDate: "Oct 22, 2023", years: 3, officiant: "Pastor David Miller", email: "rfoster@gmail.com", avatar: "https://picsum.photos/seed/rebecca/200/200" }
           ].map((ann, idx) => (
-            <div key={idx} className="p-4 bg-slate-50 hover:bg-amber-50/50 rounded-2xl border border-slate-100 hover:border-amber-200 transition-all flex flex-col justify-between space-y-3">
-              <div className="flex items-center gap-3">
+            <div key={idx} className="p-3 sm:p-4 bg-slate-50 hover:bg-amber-50/50 rounded-2xl border border-slate-100 hover:border-amber-200 transition-all flex flex-col justify-between space-y-3 min-w-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-amber-300 flex-shrink-0">
                   <img src={ann.avatar} alt="" className="w-full h-full object-cover" />
                 </div>
-                <div>
-                  <h4 className="font-bold text-slate-900 text-xs">{ann.name}</h4>
-                  <p className="text-[10px] text-indigo-600 font-semibold">{ann.role}</p>
-                  <p className="text-[10px] text-slate-400">By {ann.officiant}</p>
+                <div className="min-w-0 flex-1">
+                  <h4 className="font-bold text-slate-900 text-xs truncate">{ann.name}</h4>
+                  <p className="text-[10px] text-indigo-600 font-semibold truncate">{ann.role}</p>
+                  <p className="text-[10px] text-slate-400 truncate">By {ann.officiant}</p>
                 </div>
               </div>
-              <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between">
-                <div>
+              <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between gap-2">
+                <div className="min-w-0">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block">Baptized</span>
-                  <span className="text-xs font-black text-amber-900">{ann.bDate}</span>
+                  <span className="text-xs font-black text-amber-900 tabular-nums">{ann.bDate}</span>
                 </div>
-                <span className="px-2 py-1 bg-amber-100 text-amber-800 rounded-lg text-[10px] font-extrabold">
+                <span className="px-2 py-1 bg-amber-100 text-amber-800 rounded-lg text-[10px] font-extrabold whitespace-nowrap shrink-0 tabular-nums">
                   {ann.years} Years in Christ
                 </span>
               </div>
@@ -987,7 +1079,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
   };
 
   const renderMemberCards = (userList: Profile[]) => (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
       {userList.map((user) => {
         const userStatus = user.status || 'active';
         const isSuspended = userStatus === 'suspended';
@@ -999,22 +1091,22 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
         return (
           <div
             key={user.id}
-            className={`bg-white rounded-3xl border p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-4 ${
+            className={`bg-white rounded-2xl sm:rounded-3xl border p-4 sm:p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-3.5 sm:space-y-4 min-w-0 ${
               isSuspended ? 'border-rose-300 bg-rose-50/20' : isArchived ? 'border-amber-300 bg-amber-50/20' : 'border-slate-200'
             }`}
           >
-            <div>
-              <div className="flex items-start justify-between gap-3 mb-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-full overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+            <div className="min-w-0">
+              <div className="flex items-start justify-between gap-2.5 sm:gap-3 mb-3">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
                     <img 
                       src={user.avatar_url || `https://picsum.photos/seed/${user.id}/100/100`} 
                       alt="" 
                       className="w-full h-full object-cover" 
                     />
                   </div>
-                  <div>
-                    <h4 className="font-black text-slate-900 text-base leading-tight">
+                  <div className="min-w-0 flex-1">
+                    <h4 className="font-black text-slate-900 text-sm sm:text-base leading-tight truncate">
                       {user.first_name} {user.last_name}
                     </h4>
                     <div className="flex flex-wrap items-center gap-1 mt-1">
@@ -1038,17 +1130,18 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                 <button
                   type="button"
                   onClick={() => setViewingUser(user)}
-                  className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                  aria-label={`View ${user.first_name} ${user.last_name} record`}
+                  className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer shrink-0 flex items-center justify-center"
                 >
                   <Eye size={18} />
                 </button>
               </div>
 
               {/* Badges Bar */}
-              <div className="flex flex-wrap items-center gap-1.5 my-3">
+              <div className="flex flex-wrap items-center gap-1.5 my-2.5 sm:my-3">
                 {isBaptized ? (
                   <span className="px-2.5 py-1 bg-amber-50 text-amber-900 text-[10px] font-extrabold rounded-lg border border-amber-200 flex items-center gap-1">
-                    <Sparkles size={11} className="text-amber-600" />
+                    <Sparkles size={11} className="text-amber-600 shrink-0" />
                     Baptized {bDate ? `(${new Date(bDate).toLocaleDateString([], { month: 'short', year: 'numeric' })})` : ''}
                   </span>
                 ) : (
@@ -1065,7 +1158,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                         ? 'bg-amber-50 text-amber-800 border-amber-200'
                         : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   }`}>
-                    <Key size={11} />
+                    <Key size={11} className="shrink-0" />
                     {user.portal_access_status === 'suspended'
                       ? 'Portal Suspended'
                       : user.portal_access_status === 'invited'
@@ -1080,34 +1173,34 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               </div>
 
               {/* Contact Info */}
-              <div className="space-y-1.5 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                <p className="flex items-center gap-2 truncate">
+              <div className="space-y-1.5 text-xs text-slate-600 pt-2 border-t border-slate-100 min-w-0">
+                <p className="flex items-center gap-2 min-w-0">
                   <Mail size={14} className="text-slate-400 shrink-0" />
-                  <span className="font-mono text-slate-800 truncate">{user.email || 'No email recorded'}</span>
+                  <span className="font-mono text-slate-800 truncate min-w-0">{user.email || 'No email recorded'}</span>
                 </p>
-                <p className="flex items-center gap-2">
+                <p className="flex items-center gap-2 min-w-0">
                   <Phone size={14} className="text-slate-400 shrink-0" />
-                  <span>{user.phone || 'No phone recorded'}</span>
+                  <span className="truncate min-w-0 tabular-nums">{user.phone || 'No phone recorded'}</span>
                 </p>
               </div>
             </div>
 
             {/* Card Action Controls */}
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-2">
               <div className="min-w-0 flex-1">{renderAssignedRoleBadges(user.id)}</div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5 sm:gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => openEditModal(user)}
-                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg text-xs transition-colors cursor-pointer"
+                  className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg text-xs transition-colors cursor-pointer text-center"
                 >
                   Edit
                 </button>
                 <button
                   type="button"
                   onClick={() => handleToggleSuspend(user)}
-                  className={`px-2.5 py-1 font-bold rounded-lg text-xs transition-colors cursor-pointer ${
+                  className={`flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 font-bold rounded-lg text-xs transition-colors cursor-pointer text-center ${
                     isSuspended ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
                   }`}
                 >
@@ -1149,46 +1242,46 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
   const credentialUsersCount = users.filter(u => hasPortalAccess(u)).length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Overview Metrics Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
-            <Users size={20} />
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
+            <Users size={18} className="sm:w-5 sm:h-5" />
           </div>
-          <div>
-            <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block">Total Roster</span>
-            <span className="text-xl font-black text-slate-900 tabular-nums">{totalCount}</span>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
-            <Sparkles size={20} />
-          </div>
-          <div>
-            <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block">Water Baptized</span>
-            <span className="text-xl font-black text-slate-900 tabular-nums">{baptizedCount}</span>
+          <div className="min-w-0">
+            <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block truncate">Total Roster</span>
+            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{totalCount}</span>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
-            <ShieldCheck size={20} />
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
+            <Sparkles size={18} className="sm:w-5 sm:h-5" />
           </div>
-          <div>
-            <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block">Ministers & Workers</span>
-            <span className="text-xl font-black text-slate-900 tabular-nums">{leadershipCount}</span>
+          <div className="min-w-0">
+            <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block truncate">Water Baptized</span>
+            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{baptizedCount}</span>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
-            <Key size={20} />
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
+            <ShieldCheck size={18} className="sm:w-5 sm:h-5" />
           </div>
-          <div>
-            <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block">Portal Logins</span>
-            <span className="text-xl font-black text-slate-900 tabular-nums">{credentialUsersCount}</span>
+          <div className="min-w-0">
+            <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block truncate">Ministers &amp; Workers</span>
+            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{leadershipCount}</span>
+          </div>
+        </div>
+
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
+            <Key size={18} className="sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block truncate">Portal Logins</span>
+            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{credentialUsersCount}</span>
           </div>
         </div>
       </div>
@@ -1239,15 +1332,15 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
 
       {canManageRoles && userTabSubView === 'assign_roles' ? (
         /* DEDICATED ASSIGN ROLES SECTION */
-        <div className="space-y-6">
-          <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+        <div className="space-y-4 sm:space-y-6">
+          <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 pb-4 border-b border-slate-100">
               <div>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 flex items-center gap-1.5 w-fit mb-2">
                   <Shield size={12} className="text-indigo-600" />
                   Governance & Access Matrix
                 </span>
-                <h3 className="text-2xl font-black text-slate-900 tracking-tight">Assign Member Roles</h3>
+                <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">Assign Member Roles</h3>
                 <p className="text-xs text-slate-500 mt-1 max-w-2xl">
                   Assign one or more system roles through <code className="bg-slate-100 px-1 py-0.5 rounded text-indigo-700 font-mono">profile_role_assignments</code>. Role definitions are maintained separately from member profile data.
                 </p>
@@ -1261,7 +1354,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                   placeholder="Filter members by name or email..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full min-h-[42px] sm:min-h-0 pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 {search && (
                   <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
@@ -1272,7 +1365,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
             </div>
 
             {/* Role Privilege Descriptions Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 pt-1">
               <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/60">
                 <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-100 text-amber-800">finance_officer</span>
                 <p className="text-xs font-bold text-slate-800 mt-1.5">Finance Officer / Treasury</p>
@@ -1296,19 +1389,53 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
             </div>
           </div>
 
-          {/* Members Role Selection Table */}
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          {/* Members Role Selection List (Cards on Phone < md; Table on Tablet/Desktop md+) */}
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="p-3.5 sm:p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
               <h4 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
                 <span>Member Governance List</span>
-                <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-100">
+                <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-100 tabular-nums">
                   {filteredUsers.length} Congregants
                 </span>
               </h4>
-              <span className="text-xs text-slate-500 font-medium">Assignments are saved separately from member profile data</span>
+              <span className="text-[11px] sm:text-xs text-slate-500 font-medium">Assignments are saved separately from member profile data</span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredUsers.map((user) => (
+                <div key={user.id} className="p-3.5 space-y-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+                      <img src={user.avatar_url || `https://picsum.photos/seed/${user.id}/100/100`} alt="" className="w-full h-full object-cover" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-extrabold text-slate-900 text-sm truncate">
+                        {user.first_name} {user.last_name}
+                      </div>
+                      <p className="text-[11px] font-mono text-slate-600 truncate">{user.email || 'No email'}</p>
+                      <p className="text-[10px] text-slate-400 font-mono truncate">{user.phone || 'No phone recorded'}</p>
+                    </div>
+                  </div>
+                  <div>{renderAssignedRoleBadges(user.id)}</div>
+                  {canManageRoles && (
+                    <select
+                      value={roleSelections[user.id] || ''}
+                      onChange={(e) => {
+                        const roleId = e.target.value;
+                        setRoleSelections(prev => ({ ...prev, [user.id]: roleId }));
+                        if (roleId) handleRoleChange(user.id, roleId);
+                      }}
+                      className="w-full min-h-[42px] px-3 py-2 bg-slate-50 hover:bg-slate-100 border border-indigo-200 rounded-xl font-extrabold text-xs text-indigo-800 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                    >
+                      <option value="">Assign a system role...</option>
+                      {systemRoles.map(role => <option key={role.id} value={role.id}>{role.name.replace(/_/g, ' ')}</option>)}
+                    </select>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-slate-100/70 text-slate-500 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
                   <tr>
@@ -1354,11 +1481,11 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
       ) : (
         <>
       {/* Control Header & Add Member Button */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-3xl border border-slate-200 shadow-xs">
-        <div>
-          <h3 className="font-extrabold text-slate-900 text-lg flex items-center gap-2">
-            Congregation Directory & Roster
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs">
+        <div className="min-w-0">
+          <h3 className="font-extrabold text-slate-900 text-base sm:text-lg flex flex-wrap items-center gap-2">
+            <span>Congregation Directory &amp; Roster</span>
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 tabular-nums">
               {filteredUsers.length} Listed
             </span>
           </h3>
@@ -1367,12 +1494,12 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+        <div className="w-full md:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
           {/* Status Dropdown Filter */}
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as any)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shrink-0"
+            className="w-full sm:w-auto min-w-0 min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shrink-0 truncate"
           >
             <option value="active">Status: Active</option>
             <option value="suspended">Status: Suspended</option>
@@ -1384,7 +1511,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           <select
             value={baptismFilter}
             onChange={(e) => setBaptismFilter(e.target.value as any)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-amber-900 bg-amber-50/50 border border-amber-200/80 outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer shrink-0"
+            className="w-full sm:w-auto min-w-0 min-h-[42px] sm:min-h-0 px-3 py-2 bg-amber-50/50 border border-amber-200/80 rounded-xl text-xs font-bold text-amber-900 outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer shrink-0 truncate"
           >
             <option value="all">Baptism: All</option>
             <option value="baptized">Water Baptized</option>
@@ -1418,7 +1545,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           <button
             type="button"
             onClick={openAddModal}
-            className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100 flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0"
+            className="col-span-2 sm:col-span-1 w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100 flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
             <UserPlus size={16} />
             <span>Add Member</span>
@@ -1427,17 +1554,17 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
       </div>
 
       {/* Search Bar & Role Filter */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5 sm:gap-3">
           {/* Search Box */}
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
             <input
               type="text"
               placeholder="Search by first name, last name, email, or phone..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
+              className="w-full min-h-[42px] sm:min-h-0 pl-10 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
             />
             {search && (
               <button 
@@ -1451,7 +1578,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
 
           {/* Role Filter Dropdown */}
           <div className="w-full md:w-52 shrink-0">
-            <select value={selectedRole} onChange={(e) => setSelectedRole(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
+            <select value={selectedRole} onChange={(e) => setSelectedRole(e.target.value)} className="w-full min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
               <option value="all">All Assigned Roles</option>
               {systemRoles.map(role => <option key={role.id} value={role.id}>{role.name.replace(/_/g, ' ')}</option>)}
             </select>
@@ -1653,15 +1780,15 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
 
       {/* --- ADD / EDIT MEMBER MODAL --- */}
       {(showAddModal || editingUser) && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-10 z-[100] overflow-y-auto">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-3 sm:p-6 pt-4 sm:pt-20 pb-8 sm:pb-10 z-[100] overflow-y-auto">
           <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 max-w-xl w-full p-4 sm:p-6 md:p-8 shadow-2xl my-auto space-y-4 sm:space-y-6">
             <div className="flex items-start justify-between pb-3 sm:pb-4 border-b border-slate-100 gap-3">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
                   <UserPlus size={20} />
                 </div>
-                <div>
-                  <h3 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-xl font-black text-slate-900 tracking-tight truncate">
                     {editingUser ? 'Edit Congregant Profile' : 'Add New Church Member'}
                   </h3>
                   <p className="text-[11px] sm:text-xs text-slate-500">Record congregant personal details, baptism milestones, and portal access.</p>
@@ -1669,8 +1796,9 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               </div>
               <button 
                 type="button"
+                aria-label="Close member form"
                 onClick={() => { setShowAddModal(false); setEditingUser(null); }}
-                className="p-1.5 sm:p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 cursor-pointer shrink-0"
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 cursor-pointer shrink-0 flex items-center justify-center"
               >
                 <X size={20} />
               </button>
@@ -1748,14 +1876,14 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               <div className="p-3.5 sm:p-4 bg-emerald-50/50 border border-emerald-200 rounded-2xl space-y-3">
                 <span className="text-xs font-extrabold text-emerald-950 block">⛪ Church Membership Details</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider block mb-1">
                       Branch
                     </label>
                     <select
                       value={formBranchId}
                       onChange={(e) => setFormBranchId(e.target.value)}
-                      className="w-full p-2.5 bg-white border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                      className="w-full min-w-0 min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer truncate"
                     >
                       {branches.length > 0 ? branches.map(b => (
                         <option key={b.id} value={b.id}>{b.name}</option>
@@ -1764,21 +1892,21 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                       )}
                     </select>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider block mb-1">
                       Gender
                     </label>
                     <select
                       value={formGender}
                       onChange={(e) => setFormGender(e.target.value as any)}
-                      className="w-full p-2.5 bg-white border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                      className="w-full min-w-0 min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                     >
                       <option value="female">Female</option>
                       <option value="male">Male</option>
                       <option value="other">Other</option>
                     </select>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider block mb-1">
                       Membership Date *
                     </label>
@@ -1787,17 +1915,17 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                       required
                       value={formMembershipDate}
                       onChange={(e) => setFormMembershipDate(e.target.value)}
-                      className="w-full p-2.5 bg-white border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full min-w-0 min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider block mb-1">
                       Church Membership Status
                     </label>
                     <select
                       value={formMembershipStatus}
                       onChange={(e) => setFormMembershipStatus(e.target.value as MembershipStatus)}
-                      className="w-full p-2.5 bg-white border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                      className="w-full min-w-0 min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                     >
                       <option value="active">Active Member</option>
                       <option value="inactive">Inactive</option>
@@ -2009,14 +2137,14 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                 <button
                   type="button"
                   onClick={() => { setShowAddModal(false); setEditingUser(null); }}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer text-center"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer text-center"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="w-full sm:w-auto px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl text-xs font-black shadow-md shadow-indigo-100 transition-all cursor-pointer text-center"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl text-xs font-black shadow-md shadow-indigo-100 transition-all cursor-pointer text-center"
                 >
                   {saving ? 'Saving...' : editingUser ? 'Save Member Updates' : 'Add Member to Directory'}
                 </button>
@@ -2028,15 +2156,20 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
 
       {/* --- VIEW MEMBER DETAILS MODAL --- */}
       {viewingUser && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-10 z-[100] overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 sm:space-y-5 my-auto">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-14 h-14 rounded-full overflow-hidden border-2 border-indigo-200">
+        <div
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-6 pt-4 sm:pt-20 pb-8 sm:pb-10 z-[100] overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setViewingUser(null);
+          }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4 sm:space-y-5 my-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 border-indigo-200 shrink-0">
                   <img src={viewingUser.avatar_url || `https://picsum.photos/seed/${viewingUser.id}/100`} alt="" className="w-full h-full object-cover" />
                 </div>
-                <div>
-                  <h3 className="font-black text-slate-900 text-lg leading-tight">
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-black text-slate-900 text-base sm:text-lg leading-tight break-words">
                     {viewingUser.first_name} {viewingUser.last_name}
                   </h3>
                   <span className="inline-block px-2 py-0.5 mt-1 bg-indigo-50 text-indigo-700 font-extrabold text-[10px] rounded uppercase">
@@ -2046,71 +2179,79 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               </div>
               <button 
                 type="button"
+                aria-label="Close member profile"
                 onClick={() => setViewingUser(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer"
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-1.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 cursor-pointer flex items-center justify-center shrink-0"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs bg-slate-50 p-4 rounded-2xl border border-slate-100">
-              <div className="flex justify-between">
-                <span className="text-slate-400 font-medium">Email:</span>
-                <span className="font-mono text-slate-800 font-bold">{viewingUser.email}</span>
+            <div className="space-y-2.5 sm:space-y-3 text-xs bg-slate-50 p-3.5 sm:p-4 rounded-2xl border border-slate-100">
+              <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 font-medium shrink-0">Email:</span>
+                <span className="font-mono text-slate-800 font-bold text-right break-all min-w-0">{viewingUser.email || 'Not set'}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400 font-medium">Phone:</span>
-                <span className="text-slate-800 font-bold">{viewingUser.phone || 'N/A'}</span>
+              <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 font-medium shrink-0">Phone:</span>
+                <span className="text-slate-800 font-bold text-right break-words min-w-0 tabular-nums">{viewingUser.phone || 'N/A'}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400 font-medium">Date of Birth:</span>
-                <span className="text-purple-700 font-bold">
+              <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 font-medium shrink-0">Date of Birth:</span>
+                <span className="text-purple-700 font-bold text-right min-w-0 tabular-nums">
                   {(viewingUser as any).date_of_birth ? new Date((viewingUser as any).date_of_birth).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not set'}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400 font-medium">Marital Status:</span>
-                <span className="text-slate-800 font-bold">{(viewingUser as any).marital_status || 'Single'}</span>
+              <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 font-medium shrink-0">Marital Status:</span>
+                <span className="text-slate-800 font-bold text-right min-w-0">{(viewingUser as any).marital_status || 'Single'}</span>
               </div>
               {(viewingUser as any).marital_status === 'Married' && (
-                <div className="flex justify-between">
-                  <span className="text-slate-400 font-medium">Marriage Anniversary:</span>
-                  <span className="text-purple-800 font-bold">
+                <div className="flex justify-between items-start gap-3">
+                  <span className="text-slate-400 font-medium shrink-0">Marriage Anniversary:</span>
+                  <span className="text-purple-800 font-bold text-right min-w-0 tabular-nums">
                     {(viewingUser as any).marriage_date ? new Date((viewingUser as any).marriage_date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : 'N/A'}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between">
-                <span className="text-slate-400 font-medium">Water Baptized:</span>
-                <span className="font-bold text-amber-800">
+              <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 font-medium shrink-0">Water Baptized:</span>
+                <span className="font-bold text-amber-800 text-right break-words min-w-0">
                   {(viewingUser as any).is_baptized ? `Yes (${(viewingUser as any).baptism_date || 'Date logged'})` : 'No'}
                 </span>
               </div>
               {(viewingUser as any).is_baptized && (viewingUser as any).baptized_by && (
-                <div className="flex justify-between">
-                  <span className="text-slate-400 font-medium">Officiated By:</span>
-                  <span className="text-slate-800 font-bold">{(viewingUser as any).baptized_by}</span>
+                <div className="flex justify-between items-start gap-3">
+                  <span className="text-slate-400 font-medium shrink-0">Officiated By:</span>
+                  <span className="text-slate-800 font-bold text-right break-words min-w-0">{(viewingUser as any).baptized_by}</span>
                 </div>
               )}
-              <div className="flex justify-between">
-                <span className="text-slate-400 font-medium">Church Membership:</span>
-                <span className="font-bold capitalize text-slate-800">
+              <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 font-medium shrink-0">Church Membership:</span>
+                <span className="font-bold capitalize text-slate-800 text-right min-w-0">
                   {viewingUser.membership_status || 'active'}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400 font-medium">Portal Access:</span>
-                <span className={`font-bold ${hasPortalAccess(viewingUser) ? 'text-emerald-700' : 'text-slate-500'}`}>
+              <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 font-medium shrink-0">Portal Access:</span>
+                <span className={`font-bold text-right break-words min-w-0 ${hasPortalAccess(viewingUser) ? 'text-emerald-700' : 'text-slate-500'}`}>
                   {hasPortalAccess(viewingUser) ? `Enabled (${viewingUser.status || 'active'})` : 'Directory Only'}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setViewingUser(null)}
+                className="sm:hidden w-full min-h-[44px] px-4 py-2.5 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs hover:bg-slate-200 cursor-pointer text-center"
+              >
+                Close
+              </button>
               <button
                 type="button"
                 onClick={() => { const u = viewingUser; setViewingUser(null); openEditModal(u); }}
-                className="px-4 py-2 bg-indigo-600 text-white font-extrabold rounded-xl text-xs hover:bg-indigo-700 cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:py-2 bg-indigo-600 text-white font-extrabold rounded-xl text-xs hover:bg-indigo-700 cursor-pointer text-center"
               >
                 Edit Member Profile
               </button>
@@ -2121,8 +2262,8 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
 
       {/* --- PORTAL ACTIVATION INVITATION MODAL (ZERO PLAINTEXT PASSWORDS) --- */}
       {portalInviteModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-10 z-[100] overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 my-auto text-center">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-6 pt-6 sm:pt-20 pb-8 sm:pb-10 z-[100] overflow-y-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 max-w-md w-full p-4 sm:p-6 shadow-2xl space-y-4 my-auto text-center">
             <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-2xl flex items-center justify-center mx-auto">
               <Key size={24} />
             </div>
@@ -2139,7 +2280,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               </p>
             </div>
 
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-left space-y-2 text-xs">
+            <div className="p-3.5 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200 text-left space-y-2 text-xs">
               <div>
                 <span className="text-slate-400 font-bold block">Portal Email:</span>
                 <span className="font-mono text-slate-800 font-bold break-all">{portalInviteModal.invite.email}</span>
@@ -2156,7 +2297,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               )}
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
               {portalInviteModal.invite.delivery_method !== 'email' && (
                 <button
                   type="button"
@@ -2166,7 +2307,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                     setCopiedInvite(true);
                     setTimeout(() => setCopiedInvite(false), 2000);
                   }}
-                  className="flex-1 py-2.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full sm:w-auto sm:flex-1 min-h-[44px] sm:min-h-0 py-2.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Copy size={14} />
                   <span>{copiedInvite ? 'Copied Activation Link!' : 'Copy Activation Link'}</span>
@@ -2175,7 +2316,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               <button
                 type="button"
                 onClick={() => { setPortalInviteModal(null); setCopiedInvite(false); }}
-                className="py-2.5 px-5 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl text-xs cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 py-2.5 px-5 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl text-xs cursor-pointer"
               >
                 Done
               </button>
@@ -2732,36 +2873,34 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       {/* Header & Main Actions */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center flex-wrap gap-2 mb-1">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 flex items-center gap-1">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 sm:gap-4 bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs min-w-0">
+        <div className="min-w-0">
+          <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 mb-1.5">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 flex items-center gap-1 shrink-0">
               <Building2 size={12} />
               {ministries.length} Groups Active
             </span>
             {totalPendingJoinCount > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 shrink-0">
                 {totalPendingJoinCount} Pending Join {totalPendingJoinCount === 1 ? 'Request' : 'Requests'}
               </span>
             )}
-            <span className="text-xs text-slate-400 font-semibold">• Grace Cathedral Groups & Departments</span>
           </div>
-          <h3 className="font-extrabold text-slate-900 text-2xl tracking-tight">Church Ministries & Departments</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Differentiate Social Fellowships (Women's, Youth, Men's) from Service Departments (Media, Choir, Ushers), assign leaders, and manage team roles.
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Differentiate Social Fellowships (Women&apos;s, Youth, Men&apos;s) from Service Departments (Media, Choir, Ushers), assign leaders, and manage team roles.
           </p>
         </div>
 
-        <div className="flex flex-row items-center gap-2.5 w-full md:w-auto">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto shrink-0">
           {/* Category Dropdown Filter */}
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 shadow-2xs flex-1 md:flex-initial min-w-0 sm:min-w-[220px]">
+          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 sm:px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 shadow-2xs flex-1 md:flex-initial min-w-0 sm:min-w-[220px] min-h-[44px] sm:min-h-0">
             <Filter size={15} className="text-slate-400 shrink-0" />
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="bg-transparent font-bold text-xs text-slate-800 outline-none cursor-pointer w-full pr-1 truncate"
+              className="bg-transparent font-bold text-xs text-slate-800 outline-none cursor-pointer w-full min-w-0 pr-1 truncate"
             >
               <option value="All">All Categories ({ministries.length})</option>
               {allCategories.map(cat => {
@@ -2775,7 +2914,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
             </select>
           </div>
 
-          {/* Add Ministry Button - Strictly on the Right of Dropdown */}
+          {/* Add Ministry Button - Strictly on the Right of Dropdown on sm+ */}
           <button 
             type="button"
             onClick={() => {
@@ -2783,7 +2922,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
               setInlineCategoryInput('');
               setShowAddMinistryModal(true);
             }} 
-            className="px-4 sm:px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100 transition-all cursor-pointer flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 sm:px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100 transition-all cursor-pointer flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0"
           >
             <Plus size={16} />
             <span>Add Ministry</span>
@@ -2796,45 +2935,48 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
         <button
           type="button"
           onClick={() => setSelectedType('All')}
-          className={`px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 truncate ${
+          className={`min-h-[42px] sm:min-h-0 px-1.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 ${
             selectedType === 'All'
               ? 'bg-white text-slate-900 shadow-sm font-black'
               : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
           }`}
         >
           <Building2 size={14} className={`shrink-0 ${selectedType === 'All' ? 'text-indigo-600' : 'text-slate-400'}`} />
-          <span className="truncate">All Types ({ministries.length})</span>
+          <span className="sm:hidden truncate tabular-nums">All ({ministries.length})</span>
+          <span className="hidden sm:inline truncate tabular-nums">All Types ({ministries.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSelectedType('social_fellowship')}
-          className={`px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 truncate ${
+          className={`min-h-[42px] sm:min-h-0 px-1.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 ${
             selectedType === 'social_fellowship'
               ? 'bg-amber-600 text-white shadow-md shadow-amber-100 font-black'
               : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
           }`}
         >
           <Users size={14} className={`shrink-0 ${selectedType === 'social_fellowship' ? 'text-white' : 'text-amber-600'}`} />
-          <span className="truncate">👥 Social Fellowships ({socialCount})</span>
+          <span className="sm:hidden truncate tabular-nums">Fellowships ({socialCount})</span>
+          <span className="hidden sm:inline truncate tabular-nums">👥 Social Fellowships ({socialCount})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSelectedType('service_department')}
-          className={`px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 truncate ${
+          className={`min-h-[42px] sm:min-h-0 px-1.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 ${
             selectedType === 'service_department'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100 font-black'
               : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
           }`}
         >
           <Building2 size={14} className={`shrink-0 ${selectedType === 'service_department' ? 'text-white' : 'text-indigo-600'}`} />
-          <span className="truncate">🛠️ Service Departments ({serviceCount})</span>
+          <span className="sm:hidden truncate tabular-nums">Teams ({serviceCount})</span>
+          <span className="hidden sm:inline truncate tabular-nums">🛠️ Service Departments ({serviceCount})</span>
         </button>
       </div>
 
       {/* Ministries Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
         {filteredMinistries.map((m) => {
           const leaderProfile = profiles.find(p => p.id === m.leader_id);
           const rolesList = m.roles_and_responsibilities || [];
@@ -2845,8 +2987,8 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
           ).length;
 
           return (
-            <div key={m.id} className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-4">
-              <div>
+            <div key={m.id} className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-4 sm:p-6 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-4 min-w-0">
+              <div className="min-w-0">
                 <div className="flex items-center justify-between mb-3 flex-wrap gap-1.5">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {/* Ministry Type Badge */}
@@ -2865,21 +3007,21 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
                   <div className="flex items-center gap-1.5">
                     {deptPendingCount > 0 && (
-                      <span className="text-[10px] font-black text-amber-800 bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full">
+                      <span className="text-[10px] font-black text-amber-800 bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full tabular-nums">
                         {deptPendingCount} Pending
                       </span>
                     )}
-                    <span className="text-xs font-extrabold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">
+                    <span className="text-xs font-extrabold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full tabular-nums">
                       {m.member_count} Servants
                     </span>
                   </div>
                 </div>
 
-                <h4 className="font-extrabold text-slate-900 text-lg mb-1 leading-snug">{m.name}</h4>
+                <h4 className="font-extrabold text-slate-900 text-base sm:text-lg mb-1 leading-snug break-words">{m.name}</h4>
                 <p className="text-xs text-slate-500 leading-relaxed mb-4">{m.description}</p>
 
                 {/* Assigned Leader Card */}
-                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 flex items-center gap-3 mb-4">
+                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 flex items-center gap-3 mb-4 min-w-0">
                   <div className="w-10 h-10 rounded-full overflow-hidden bg-indigo-100 border border-indigo-200 shrink-0">
                     <img 
                       src={leaderProfile?.avatar_url || `https://picsum.photos/seed/${m.id}/100/100`} 
@@ -2910,7 +3052,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
                   return (
                     <div className="space-y-2 pt-2 border-t border-slate-100">
-                      <div className="flex items-center justify-between text-[10px] font-extrabold uppercase text-slate-400 tracking-wider">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-extrabold uppercase text-slate-400 tracking-wider">
                         <span>Department Roles ({deptRoles.length})</span>
                         <Link 
                           to="/portal/admin?tab=roles" 
@@ -2924,11 +3066,11 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                         {deptRoles.map((r) => {
                           const assigned = deptAssignments.filter(a => a.role_id === r.id);
                           return (
-                            <div key={r.id} className="px-2.5 py-1 bg-indigo-50 border border-indigo-100 text-indigo-900 text-[10px] font-bold rounded-lg flex items-center gap-1.5">
+                            <div key={r.id} className="px-2.5 py-1 bg-indigo-50 border border-indigo-100 text-indigo-900 text-[10px] font-bold rounded-lg flex items-center gap-1.5 max-w-full">
                               <ShieldCheck size={11} className="text-indigo-600 shrink-0" />
-                              <span>{r.name}</span>
+                              <span className="truncate">{r.name}</span>
                               {assigned.length > 0 && (
-                                <span className="px-1.5 py-0.2 bg-indigo-600 text-white rounded-full text-[9px] font-black shrink-0">
+                                <span className="px-1.5 py-0.2 bg-indigo-600 text-white rounded-full text-[9px] font-black shrink-0 tabular-nums">
                                   {assigned.length}
                                 </span>
                               )}
@@ -2949,7 +3091,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                 <button 
                   type="button"
                   onClick={() => handleOpenDepartmentDetail(m)}
-                  className="w-full py-2.5 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full min-h-[44px] sm:min-h-0 py-2.5 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Eye size={14} />
                   <span>
@@ -2964,16 +3106,16 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
       {/* --- ADD NEW MINISTRY MODAL --- */}
       {showAddMinistryModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-10 z-[100] overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 max-w-lg w-full p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-start justify-center p-0 sm:p-6 sm:pt-20 sm:pb-10 z-[100] overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 max-w-lg w-full p-4 sm:p-6 shadow-2xl space-y-4 sm:my-auto max-h-[94vh] sm:max-h-none overflow-y-auto">
+            <div className="flex justify-between items-center gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0">
                   <Building2 size={18} />
                 </div>
-                <div>
-                  <h3 className="text-lg font-black text-slate-900 tracking-tight">Add New Department / Team</h3>
-                  <p className="text-[11px] text-slate-500">Create a new ministry group and assign a team leader.</p>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight truncate">Add New Department / Team</h3>
+                  <p className="text-[11px] text-slate-500 leading-snug">Create a new ministry group and assign a team leader.</p>
                 </div>
               </div>
               <button 
@@ -2982,16 +3124,17 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                   setMinistryFormError(null);
                   setShowAddMinistryModal(false);
                 }} 
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
+                aria-label="Close modal"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 cursor-pointer shrink-0"
               >
                 <X size={20} />
               </button>
             </div>
 
             {ministryFormError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
-                <span>{ministryFormError}</span>
-                <button type="button" onClick={() => setMinistryFormError(null)} className="text-rose-500 hover:text-rose-700 cursor-pointer">
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-bold flex items-start justify-between gap-2">
+                <span className="min-w-0 break-words">{ministryFormError}</span>
+                <button type="button" onClick={() => setMinistryFormError(null)} className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0 p-0.5">
                   <X size={14} />
                 </button>
               </div>
@@ -3000,7 +3143,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
             <form onSubmit={handleCreateMinistry} className="space-y-4 text-xs">
               {/* Ministry Name & Category */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
+                <div className="min-w-0">
                   <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
                     Ministry Name *
                   </label>
@@ -3010,19 +3153,19 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                     placeholder="e.g. Media & Sound Engineering"
                     value={newMinistry.name}
                     onChange={(e) => setNewMinistry({ ...newMinistry, name: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
                     Category *
                   </label>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <select 
                       value={newMinistry.category}
                       onChange={(e) => setNewMinistry({ ...newMinistry, category: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                      className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                     >
                       {allCategories.map(cat => (
                         <option key={cat} value={cat}>{cat}</option>
@@ -3032,7 +3175,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       type="button"
                       onClick={() => setShowInlineCategoryAdd(prev => !prev)}
                       title="Add Custom Category"
-                      className="px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl border border-indigo-200 flex items-center justify-center gap-1 shrink-0 cursor-pointer transition-all text-xs"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl border border-indigo-200 flex items-center justify-center gap-1 shrink-0 cursor-pointer transition-all text-xs"
                     >
                       <Plus size={15} />
                       <span className="hidden sm:inline">New</span>
@@ -3045,7 +3188,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       <label className="text-[10px] font-extrabold uppercase text-indigo-900 tracking-wider block">
                         Create & Select New Category
                       </label>
-                      <div className="flex gap-1.5">
+                      <div className="flex gap-1.5 min-w-0">
                         <input
                           type="text"
                           placeholder="e.g. Senior Saints, Evangelism"
@@ -3057,13 +3200,13 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                               handleSaveInlineCategory('add');
                             }
                           }}
-                          className="flex-1 p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                          className="flex-1 min-w-0 min-h-[40px] sm:min-h-0 p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                           autoFocus
                         />
                         <button
                           type="button"
                           onClick={() => handleSaveInlineCategory('add')}
-                          className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs whitespace-nowrap"
+                          className="min-h-[40px] sm:min-h-0 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs whitespace-nowrap shrink-0"
                         >
                           Save
                         </button>
@@ -3073,7 +3216,8 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                             setInlineCategoryInput('');
                             setShowInlineCategoryAdd(false);
                           }}
-                          className="p-2 bg-slate-200 hover:bg-slate-300 text-slate-600 font-bold rounded-lg text-xs cursor-pointer"
+                          aria-label="Cancel new category"
+                          className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 bg-slate-200 hover:bg-slate-300 text-slate-600 font-bold rounded-lg text-xs cursor-pointer shrink-0"
                         >
                           <X size={14} />
                         </button>
@@ -3088,34 +3232,34 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                 <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block">
                   Ministry Group Type *
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setNewMinistry({ ...newMinistry, type: 'social_fellowship' })}
-                    className={`p-2.5 rounded-xl border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                    className={`p-2.5 min-h-[48px] sm:min-h-0 rounded-xl border text-left flex items-center gap-2.5 transition-all cursor-pointer min-w-0 ${
                       newMinistry.type === 'social_fellowship'
                         ? 'bg-amber-50 border-amber-400 text-amber-950 font-black shadow-xs'
                         : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
                     }`}
                   >
-                    <Users size={16} className={newMinistry.type === 'social_fellowship' ? 'text-amber-600' : 'text-slate-400'} />
-                    <div>
+                    <Users size={16} className={`shrink-0 ${newMinistry.type === 'social_fellowship' ? 'text-amber-600' : 'text-slate-400'}`} />
+                    <div className="min-w-0">
                       <span className="block text-xs">👥 Social Fellowship</span>
-                      <span className="block text-[9px] text-slate-400 font-normal">Women's, Youth, Men's, Children's</span>
+                      <span className="block text-[9px] text-slate-400 font-normal">Women&apos;s, Youth, Men&apos;s, Children&apos;s</span>
                     </div>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setNewMinistry({ ...newMinistry, type: 'service_department' })}
-                    className={`p-2.5 rounded-xl border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                    className={`p-2.5 min-h-[48px] sm:min-h-0 rounded-xl border text-left flex items-center gap-2.5 transition-all cursor-pointer min-w-0 ${
                       newMinistry.type === 'service_department'
                         ? 'bg-indigo-50 border-indigo-400 text-indigo-950 font-black shadow-xs'
                         : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
                     }`}
                   >
-                    <Building2 size={16} className={newMinistry.type === 'service_department' ? 'text-indigo-600' : 'text-slate-400'} />
-                    <div>
+                    <Building2 size={16} className={`shrink-0 ${newMinistry.type === 'service_department' ? 'text-indigo-600' : 'text-slate-400'}`} />
+                    <div className="min-w-0">
                       <span className="block text-xs">🛠️ Service Department</span>
                       <span className="block text-[9px] text-slate-400 font-normal">Media, Choir, Ushers, Prayer, etc.</span>
                     </div>
@@ -3124,7 +3268,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
               </div>
 
               {/* Department Leader Selection */}
-              <div>
+              <div className="min-w-0">
                 <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
                   Department Leader (From Member Roster)
                 </label>
@@ -3138,7 +3282,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       leader_name: chosen ? `${chosen.first_name} ${chosen.last_name}` : ''
                     });
                   }}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                  className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                 >
                   <option value="">-- Select Member from Congregation Roster --</option>
                   {profiles.filter(isMemberEligibleForRoster).map(p => (
@@ -3155,7 +3299,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
               {/* Schedule & Description */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
+                <div className="min-w-0">
                   <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
                     Meeting Schedule
                   </label>
@@ -3164,11 +3308,11 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                     placeholder="e.g. Saturdays at 4:00 PM"
                     value={newMinistry.meeting_time}
                     onChange={(e) => setNewMinistry({ ...newMinistry, meeting_time: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
                     Description
                   </label>
@@ -3177,24 +3321,24 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                     placeholder="Brief department mission statement..."
                     value={newMinistry.description}
                     onChange={(e) => setNewMinistry({ ...newMinistry, description: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
               </div>
 
               {/* Roles & Responsibilities Section */}
-              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-2">
+              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-2 min-w-0">
                 <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block">
                   Assign Roles & Responsibilities
                 </span>
 
-                <div className="flex gap-2">
+                <div className="flex gap-2 min-w-0">
                   <input 
                     type="text" 
                     placeholder="e.g. Section Leader, Sound Engineer"
                     value={newRoleInput}
                     onChange={(e) => setNewRoleInput(e.target.value)}
-                    className="flex-1 p-2 bg-white border border-slate-200 rounded-xl text-xs outline-none"
+                    className="flex-1 min-w-0 min-h-[44px] sm:min-h-0 p-2.5 sm:p-2 bg-white border border-slate-200 rounded-xl text-xs outline-none"
                   />
                   <button 
                     type="button" 
@@ -3204,7 +3348,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                         setNewRoleInput('');
                       }
                     }}
-                    className="px-3 py-2 bg-indigo-50 text-indigo-700 font-bold rounded-xl text-xs hover:bg-indigo-100 cursor-pointer"
+                    className="min-h-[44px] sm:min-h-0 px-3.5 sm:px-3 py-2 bg-indigo-50 text-indigo-700 font-bold rounded-xl text-xs hover:bg-indigo-100 cursor-pointer shrink-0"
                   >
                     Add
                   </button>
@@ -3226,17 +3370,17 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-2 border-t border-slate-100">
                 <button 
                   type="button" 
                   onClick={() => setShowAddMinistryModal(false)} 
-                  className="px-4 py-2.5 bg-slate-100 text-slate-700 font-bold rounded-xl hover:bg-slate-200 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-slate-100 text-slate-700 font-bold rounded-xl hover:bg-slate-200 cursor-pointer flex items-center justify-center"
                 >
                   Cancel
                 </button>
                 <button 
                   type="submit" 
-                  className="px-6 py-2.5 bg-indigo-600 text-white font-black rounded-xl hover:bg-indigo-700 shadow-md shadow-indigo-100 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-0 px-4 sm:px-6 py-2.5 bg-indigo-600 text-white font-black rounded-xl hover:bg-indigo-700 shadow-md shadow-indigo-100 cursor-pointer flex items-center justify-center"
                 >
                   Create Department
                 </button>
@@ -3256,8 +3400,8 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
         const editingMinistryHistoryReqs = editingMinistryAllReqs.filter(r => r.status !== 'pending');
 
         return (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 pt-12 sm:pt-16 pb-10 z-[100] overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 max-w-3xl w-full p-5 sm:p-8 shadow-2xl space-y-6 my-auto relative">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-start justify-center p-0 sm:p-6 sm:pt-16 sm:pb-10 z-[100] overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 max-w-3xl w-full p-4 sm:p-8 shadow-2xl space-y-5 sm:space-y-6 sm:my-auto max-h-[94vh] sm:max-h-none overflow-y-auto relative">
             
             {/* Top-Right Close Button */}
             <button 
@@ -3265,19 +3409,19 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
               onClick={() => setEditingMinistry(null)}
               aria-label="Close dialog"
               title="Close Department Detail"
-              className="absolute top-4 right-4 sm:top-6 sm:right-6 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-900 flex items-center justify-center transition-all cursor-pointer z-30 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="absolute top-3.5 right-3.5 sm:top-6 sm:right-6 w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-900 flex items-center justify-center transition-all cursor-pointer z-30 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <X size={20} />
             </button>
 
             {/* Dialog Header */}
-            <div className="pb-4 border-b border-slate-100 pr-10 sm:pr-12">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-black shadow-md shadow-indigo-100 shrink-0">
-                  <Building2 size={24} />
+            <div className="pb-3.5 sm:pb-4 border-b border-slate-100 pr-12">
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
+                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-black shadow-md shadow-indigo-100 shrink-0">
+                  <Building2 size={20} className="sm:w-6 sm:h-6" />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                     <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border flex items-center gap-1 ${
                       editingMinistry.type === 'social_fellowship'
                         ? 'bg-amber-100 text-amber-900 border-amber-300'
@@ -3288,9 +3432,9 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-slate-100 text-slate-700 border border-slate-200">
                       {editingMinistry.category}
                     </span>
-                    <span className="text-xs text-slate-400 font-bold">• Grace Cathedral</span>
+                    <span className="text-[11px] sm:text-xs text-slate-400 font-bold">• Grace Cathedral</span>
                   </div>
-                  <h3 className="text-2xl font-black text-slate-900 tracking-tight mt-0.5">{editingMinistry.name}</h3>
+                  <h3 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight mt-1 sm:mt-0.5 break-words">{editingMinistry.name}</h3>
                 </div>
               </div>
             </div>
@@ -3300,16 +3444,17 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
               <button
                 type="button"
                 onClick={() => setDetailModalTab('members')}
-                className={`py-2 px-2 sm:px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 truncate ${
+                className={`min-h-[42px] sm:min-h-0 py-2 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 ${
                   detailModalTab === 'members'
                     ? 'bg-white text-indigo-950 shadow-sm font-black'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                 }`}
               >
-                <Users size={15} className={detailModalTab === 'members' ? 'text-indigo-600' : 'text-slate-400'} />
-                <span className="truncate">👥 Department Members ({deptRoster.length})</span>
+                <Users size={14} className={`shrink-0 sm:w-[15px] sm:h-[15px] ${detailModalTab === 'members' ? 'text-indigo-600' : 'text-slate-400'}`} />
+                <span className="sm:hidden truncate tabular-nums">Members ({deptRoster.length})</span>
+                <span className="hidden sm:inline truncate tabular-nums">👥 Department Members ({deptRoster.length})</span>
                 {editingMinistryPendingReqs.length > 0 && (
-                  <span className="px-1.5 py-0.5 bg-amber-500 text-white rounded-full text-[9px] font-black shrink-0">
+                  <span className="px-1.5 py-0.5 bg-amber-500 text-white rounded-full text-[9px] font-black shrink-0 tabular-nums">
                     +{editingMinistryPendingReqs.length}
                   </span>
                 )}
@@ -3318,70 +3463,72 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
               <button
                 type="button"
                 onClick={() => setDetailModalTab('leadership')}
-                className={`py-2 px-2 sm:px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 truncate ${
+                className={`min-h-[42px] sm:min-h-0 py-2 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 ${
                   detailModalTab === 'leadership'
                     ? 'bg-white text-indigo-950 shadow-sm font-black'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                 }`}
               >
-                <ShieldCheck size={15} className={detailModalTab === 'leadership' ? 'text-indigo-600' : 'text-slate-400'} />
-                <span className="truncate">👑 Leadership Structure</span>
+                <ShieldCheck size={14} className={`shrink-0 sm:w-[15px] sm:h-[15px] ${detailModalTab === 'leadership' ? 'text-indigo-600' : 'text-slate-400'}`} />
+                <span className="sm:hidden truncate">Leadership</span>
+                <span className="hidden sm:inline truncate">👑 Leadership Structure</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setDetailModalTab('settings')}
-                className={`py-2 px-2 sm:px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 truncate ${
+                className={`min-h-[42px] sm:min-h-0 py-2 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 ${
                   detailModalTab === 'settings'
                     ? 'bg-white text-indigo-950 shadow-sm font-black'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                 }`}
               >
-                <Settings size={15} className={detailModalTab === 'settings' ? 'text-indigo-600' : 'text-slate-400'} />
-                <span className="truncate">📌 Department Settings</span>
+                <Settings size={14} className={`shrink-0 sm:w-[15px] sm:h-[15px] ${detailModalTab === 'settings' ? 'text-indigo-600' : 'text-slate-400'}`} />
+                <span className="sm:hidden truncate">Settings</span>
+                <span className="hidden sm:inline truncate">📌 Department Settings</span>
               </button>
             </div>
 
             {/* TAB 1: MEMBERS & ROSTER */}
             {detailModalTab === 'members' && (
-              <div className="space-y-5 animate-in fade-in duration-150">
+              <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-150 min-w-0">
                 {/* Add Member Box */}
-                <div className="p-4 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
-                      <UserPlus size={16} className="text-indigo-600" />
-                      Add Member to {editingMinistry.name} Roster
+                <div className="p-3.5 sm:p-4 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl space-y-3 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5 min-w-0">
+                      <UserPlus size={16} className="text-indigo-600 shrink-0" />
+                      <span className="break-words">Add Member to {editingMinistry.name} Roster</span>
                     </span>
-                    <span className="text-[10px] text-indigo-700 font-bold">Pick from Congregation Roster</span>
+                    <span className="text-[10px] text-indigo-700 font-bold shrink-0">Pick from Congregation Roster</span>
                   </div>
 
                   {rosterSuccessNotice && (
-                    <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
-                      <span>{rosterSuccessNotice}</span>
-                      <button type="button" onClick={() => setRosterSuccessNotice(null)} className="text-emerald-600 hover:text-emerald-800 cursor-pointer">
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-start justify-between gap-2">
+                      <span className="min-w-0 break-words">{rosterSuccessNotice}</span>
+                      <button type="button" onClick={() => setRosterSuccessNotice(null)} className="text-emerald-600 hover:text-emerald-800 cursor-pointer shrink-0 p-0.5">
                         <X size={14} />
                       </button>
                     </div>
                   )}
 
                   {rosterNotice && (
-                    <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
-                      <span>{rosterNotice}</span>
-                      <button type="button" onClick={() => setRosterNotice(null)} className="text-rose-500 hover:text-rose-700 cursor-pointer">
+                    <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-bold flex items-start justify-between gap-2">
+                      <span className="min-w-0 break-words">{rosterNotice}</span>
+                      <button type="button" onClick={() => setRosterNotice(null)} className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0 p-0.5">
                         <X size={14} />
                       </button>
                     </div>
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
+                    <div className="min-w-0">
                       <label className="text-[10px] font-bold text-slate-500 block mb-1">
                         Select Member from Church Directory *
                       </label>
                       <select
                         value={selectedRosterMemberId}
                         onChange={(e) => setSelectedRosterMemberId(e.target.value)}
-                        className="w-full p-2.5 bg-white border border-indigo-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                        className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-white border border-indigo-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                       >
                         <option value="">-- Choose Member --</option>
                         {churchMembers
@@ -3398,7 +3545,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       </select>
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label className="text-[10px] font-bold text-slate-500 block mb-1">
                         Assigned Position / Service Duty *
                       </label>
@@ -3407,7 +3554,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                         placeholder="e.g. Soprano Section Lead, Sound Engineer"
                         value={addMemberDutyInput}
                         onChange={(e) => setAddMemberDutyInput(e.target.value)}
-                        className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
                   </div>
@@ -3417,7 +3564,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       type="button"
                       onClick={handleAddAdminRosterMember}
                       disabled={!selectedRosterMemberId || rosterBusy}
-                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
                     >
                       <UserPlus size={14} />
                       <span>Add Member to Roster</span>
@@ -3427,22 +3574,22 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
                 {/* Join Requests & Review Log */}
                 {(editingMinistryPendingReqs.length > 0 || editingMinistryHistoryReqs.length > 0) && (
-                  <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl space-y-3">
+                  <div className="p-3.5 sm:p-4 bg-amber-50/70 border border-amber-200 rounded-2xl space-y-3 min-w-0">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-xs font-extrabold text-amber-950 uppercase tracking-wider flex items-center gap-1.5">
-                          <Clock size={14} className="text-amber-600" />
+                          <Clock size={14} className="text-amber-600 shrink-0" />
                           Join Requests &amp; Review Log
                         </span>
                         <span className="text-[10px] font-bold text-amber-800 block">
                           Approve to appoint directly onto this department roster or audit past decisions
                         </span>
                       </div>
-                      <div className="flex items-center gap-1 bg-white/80 p-1 rounded-xl border border-amber-200 self-start sm:self-auto">
+                      <div className="flex items-center gap-1 bg-white/80 p-1 rounded-xl border border-amber-200 self-start sm:self-auto shrink-0">
                         <button
                           type="button"
                           onClick={() => setAdminJoinTab('pending')}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${
+                          className={`min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${
                             adminJoinTab === 'pending'
                               ? 'bg-amber-600 text-white shadow-2xs'
                               : 'text-amber-900 hover:bg-amber-100'
@@ -3453,7 +3600,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                         <button
                           type="button"
                           onClick={() => setAdminJoinTab('history')}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${
+                          className={`min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${
                             adminJoinTab === 'history'
                               ? 'bg-slate-800 text-white shadow-2xs'
                               : 'text-amber-900 hover:bg-amber-100'
@@ -3470,9 +3617,9 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                           No pending join requests right now.
                         </p>
                       ) : (
-                        <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                        <div className="space-y-2.5 max-h-72 overflow-y-auto pr-0.5 sm:pr-1">
                           {editingMinistryPendingReqs.map(req => (
-                            <div key={req.id} className="p-3.5 bg-white rounded-2xl border border-amber-200/80 space-y-2">
+                            <div key={req.id} className="p-3 sm:p-3.5 bg-white rounded-2xl border border-amber-200/80 space-y-2 min-w-0">
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                 <div className="min-w-0">
                                   <h5 className="font-extrabold text-slate-900 text-xs truncate">{req.applicant_name}</h5>
@@ -3480,18 +3627,18 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                                     {[req.applicant_email, req.applicant_phone].filter(Boolean).join(' · ') || 'Church Member'} · {new Date(req.created_at).toLocaleDateString()}
                                   </p>
                                 </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
+                                <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:gap-1.5 w-full sm:w-auto shrink-0">
                                   <button
                                     type="button"
                                     onClick={() => openAdminDeclineJoinModal(req)}
-                                    className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold rounded-xl text-[11px] cursor-pointer transition-colors"
+                                    className="min-h-[40px] sm:min-h-0 px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold rounded-xl text-[11px] cursor-pointer transition-colors flex items-center justify-center"
                                   >
                                     Decline
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => openAdminApproveJoinModal(req)}
-                                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-[11px] cursor-pointer flex items-center gap-1 shadow-2xs transition-colors"
+                                    className="min-h-[40px] sm:min-h-0 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-[11px] cursor-pointer flex items-center justify-center gap-1 shadow-2xs transition-colors"
                                   >
                                     <Check size={13} />
                                     <span>Approve &amp; Appoint</span>
@@ -3575,46 +3722,47 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
                 {/* Inline Edit Roster Assignment Form */}
                 {editingRosterItem && (
-                  <form onSubmit={handleSaveAdminRosterEdit} className="p-4 bg-slate-50 border border-indigo-200 rounded-2xl space-y-3 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-slate-900">
+                  <form onSubmit={handleSaveAdminRosterEdit} className="p-3.5 sm:p-4 bg-slate-50 border border-indigo-200 rounded-2xl space-y-3 text-xs min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-slate-900 truncate">
                         Edit Assignment: {editingRosterItem.name}
                       </span>
                       <button
                         type="button"
                         onClick={() => setEditingRosterItem(null)}
-                        className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                        aria-label="Close edit assignment"
+                        className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
                       >
                         <X size={15} />
                       </button>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div>
+                      <div className="min-w-0">
                         <label className="text-[10px] font-bold text-slate-500 block mb-1">Role Title</label>
                         <input
                           type="text"
                           required
                           value={editRosterRoleInput}
                           onChange={e => setEditRosterRoleInput(e.target.value)}
-                          className="w-full p-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                          className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 sm:p-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label className="text-[10px] font-bold text-slate-500 block mb-1">Service Duty</label>
                         <input
                           type="text"
                           required
                           value={editRosterDutyInput}
                           onChange={e => setEditRosterDutyInput(e.target.value)}
-                          className="w-full p-2 bg-white border border-slate-200 rounded-xl font-medium text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                          className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 sm:p-2 bg-white border border-slate-200 rounded-xl font-medium text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label className="text-[10px] font-bold text-slate-500 block mb-1">Status</label>
                         <select
                           value={editRosterStatusInput}
                           onChange={e => setEditRosterStatusInput(e.target.value as 'active' | 'in_training' | 'on_leave')}
-                          className="w-full p-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                          className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 sm:p-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                         >
                           <option value="active">Active</option>
                           <option value="in_training">In Training</option>
@@ -3622,17 +3770,17 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                         </select>
                       </div>
                     </div>
-                    <div className="flex justify-end gap-2">
+                    <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setEditingRosterItem(null)}
-                        className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
+                        className="min-h-[40px] sm:min-h-0 px-3 py-1.5 bg-white border border-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer flex items-center justify-center"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
-                        className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl cursor-pointer"
+                        className="min-h-[40px] sm:min-h-0 px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl cursor-pointer flex items-center justify-center"
                       >
                         Save Assignment
                       </button>
@@ -3642,9 +3790,9 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
                 {/* Member Roster List */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
-                      Department Servants & Volunteers ({deptRoster.length})
+                      Department Servants &amp; Volunteers ({deptRoster.length})
                     </span>
                     <span className="text-[10px] text-slate-400 font-semibold">Active Roster</span>
                   </div>
@@ -3656,15 +3804,15 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       <p className="text-[10px]">Use the selection panel above to assign church members to this team.</p>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-80 overflow-y-auto pr-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 max-h-80 overflow-y-auto pr-0.5 sm:pr-1">
                       {deptRoster.map((mem) => (
-                        <div key={mem.id} className="p-3 bg-white rounded-2xl border border-slate-200 hover:border-indigo-200 transition-all flex items-center justify-between gap-3 shadow-2xs">
-                          <div className="flex items-center gap-2.5 min-w-0">
+                        <div key={mem.id} className="p-3 bg-white rounded-2xl border border-slate-200 hover:border-indigo-200 transition-all flex items-center justify-between gap-2 sm:gap-3 shadow-2xs min-w-0">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <div className="w-10 h-10 rounded-full overflow-hidden bg-indigo-100 border border-indigo-200 shrink-0">
                               <img src={mem.avatar_url || `https://picsum.photos/seed/${mem.id}/100/100`} alt="" className="w-full h-full object-cover" />
                             </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
                                 <h5 className="font-bold text-slate-900 text-xs truncate">{mem.name}</h5>
                                 {mem.status && mem.status !== 'active' && (
                                   <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded text-[8px] font-black uppercase shrink-0">
@@ -3672,7 +3820,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                                   </span>
                                 )}
                               </div>
-                              <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded text-[9px] font-extrabold block w-fit truncate mt-0.5">
+                              <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded text-[9px] font-extrabold block max-w-full w-fit truncate mt-0.5">
                                 {mem.role || 'Member'} · {mem.duty}
                               </span>
                               <p className="text-[10px] text-slate-400 truncate mt-0.5">{mem.email || mem.phone || 'Congregant'}</p>
@@ -3684,7 +3832,8 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                               type="button"
                               onClick={() => openEditAdminRosterItem(mem)}
                               title="Edit role, duty & status"
-                              className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-indigo-50 cursor-pointer transition-colors"
+                              aria-label="Edit role, duty and status"
+                              className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-indigo-50 cursor-pointer transition-colors"
                             >
                               <Edit size={15} />
                             </button>
@@ -3693,7 +3842,8 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                               disabled={rosterBusy}
                               onClick={() => handleRemoveAdminRosterMember(mem)}
                               title="Remove member from department"
-                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer transition-colors disabled:opacity-50"
+                              aria-label="Remove member from department"
+                              className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer transition-colors disabled:opacity-50"
                             >
                               <Trash2 size={15} />
                             </button>
@@ -3708,54 +3858,54 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
             {/* TAB 2: LEADERSHIP STRUCTURE */}
             {detailModalTab === 'leadership' && (
-              <div className="space-y-5 animate-in fade-in duration-150">
+              <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-150 min-w-0">
                 {rosterSuccessNotice && (
-                  <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
-                    <span>{rosterSuccessNotice}</span>
-                    <button type="button" onClick={() => setRosterSuccessNotice(null)} className="text-emerald-600 hover:text-emerald-800 cursor-pointer">
+                  <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-start justify-between gap-2">
+                    <span className="min-w-0 break-words">{rosterSuccessNotice}</span>
+                    <button type="button" onClick={() => setRosterSuccessNotice(null)} className="text-emerald-600 hover:text-emerald-800 cursor-pointer shrink-0 p-0.5">
                       <X size={14} />
                     </button>
                   </div>
                 )}
 
                 {rosterNotice && (
-                  <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
-                    <span>{rosterNotice}</span>
-                    <button type="button" onClick={() => setRosterNotice(null)} className="text-rose-500 hover:text-rose-700 cursor-pointer">
+                  <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-bold flex items-start justify-between gap-2">
+                    <span className="min-w-0 break-words">{rosterNotice}</span>
+                    <button type="button" onClick={() => setRosterNotice(null)} className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0 p-0.5">
                       <X size={14} />
                     </button>
                   </div>
                 )}
 
                 {/* Primary Leader Panel */}
-                <div className="p-4 bg-amber-50/80 border border-amber-200 rounded-2xl space-y-3">
-                  <div className="flex items-center justify-between">
+                <div className="p-3.5 sm:p-4 bg-amber-50/80 border border-amber-200 rounded-2xl space-y-3 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
-                      <Award size={18} className="text-amber-600" />
+                      <Award size={18} className="text-amber-600 shrink-0" />
                       Primary Department Head / Leader
                     </span>
-                    <span className="text-[10px] text-amber-800 font-bold">Ministry Roster Appointment</span>
+                    <span className="text-[10px] text-amber-800 font-bold shrink-0">Ministry Roster Appointment</span>
                   </div>
 
                   {(() => {
                     const lProfile = profiles.find(p => p.id === editingMinistry.leader_id);
                     return (
-                      <div className="p-3 bg-white rounded-xl border border-amber-200 flex items-center gap-3">
+                      <div className="p-3 bg-white rounded-xl border border-amber-200 flex items-center gap-3 min-w-0">
                         <div className="w-12 h-12 rounded-full overflow-hidden bg-amber-100 border-2 border-amber-300 shrink-0">
                           <img src={lProfile?.avatar_url || `https://picsum.photos/seed/${editingMinistry.id}/100/100`} alt="" className="w-full h-full object-cover" />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <h4 className="font-extrabold text-slate-900 text-sm">{editingMinistry.leader_name}</h4>
-                          <p className="text-[10px] text-amber-800 font-semibold">{editingMinistry.meeting_time}</p>
-                          <p className="text-[10px] text-slate-400">{lProfile?.email || 'Appointed Head'}</p>
+                          <h4 className="font-extrabold text-slate-900 text-sm truncate">{editingMinistry.leader_name}</h4>
+                          <p className="text-[10px] text-amber-800 font-semibold truncate">{editingMinistry.meeting_time}</p>
+                          <p className="text-[10px] text-slate-400 truncate">{lProfile?.email || 'Appointed Head'}</p>
                         </div>
                       </div>
                     );
                   })()}
 
-                  <div className="space-y-2 pt-1">
+                  <div className="space-y-2 pt-1 min-w-0">
                     <label className="text-[10px] font-bold text-amber-900 block">Reassign Primary Leader from Registered Members:</label>
-                    <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2 min-w-0">
                       <select 
                         value={editingMinistry.leader_id || ''}
                         onChange={(e) => {
@@ -3766,7 +3916,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                             leader_name: chosen ? `${chosen.first_name} ${chosen.last_name}` : editingMinistry.leader_name
                           });
                         }}
-                        className="flex-1 p-2.5 bg-white border border-amber-200 rounded-xl font-bold text-xs text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
+                        className="w-full sm:flex-1 min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl font-bold text-xs text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
                       >
                         <option value="">-- Select Leader from Congregation --</option>
                         {profiles
@@ -3781,7 +3931,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                         type="button"
                         disabled={!editingMinistry.leader_id || rosterBusy}
                         onClick={handleSaveLeaderAppointment}
-                        className="px-4 py-2.5 bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 text-white font-bold rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+                        className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 text-white font-bold rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center"
                       >
                         Save Leader Appointment
                       </button>
@@ -3793,15 +3943,15 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                 </div>
 
                 {/* Governance Roles & Appointed Leaders */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                <div className="space-y-3 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                      <ShieldCheck size={16} className="text-indigo-600" />
-                      Department Governance Roles & Appointed Officers
+                      <ShieldCheck size={16} className="text-indigo-600 shrink-0" />
+                      <span>Department Governance Roles &amp; Appointed Officers</span>
                     </span>
                     <Link 
                       to="/portal/admin?tab=roles"
-                      className="text-xs text-indigo-600 hover:underline font-extrabold"
+                      className="text-xs text-indigo-600 hover:underline font-extrabold shrink-0"
                     >
                       Manage Governance Roles &rarr;
                     </Link>
@@ -3868,18 +4018,18 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
             {/* TAB 3: DEPARTMENT SETTINGS */}
             {detailModalTab === 'settings' && (
-              <form onSubmit={handleSaveMinistryEdit} className="space-y-5 text-xs animate-in fade-in duration-150">
+              <form onSubmit={handleSaveMinistryEdit} className="space-y-4 sm:space-y-5 text-xs animate-in fade-in duration-150 min-w-0">
                 {rosterNotice && (
-                  <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
-                    <span>{rosterNotice}</span>
-                    <button type="button" onClick={() => setRosterNotice(null)} className="text-rose-500 hover:text-rose-700 cursor-pointer">
+                  <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-bold flex items-start justify-between gap-2">
+                    <span className="min-w-0 break-words">{rosterNotice}</span>
+                    <button type="button" onClick={() => setRosterNotice(null)} className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0 p-0.5">
                       <X size={14} />
                     </button>
                   </div>
                 )}
                 {/* Title & Category */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
                       Department Title *
                     </label>
@@ -3888,19 +4038,19 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       required
                       value={editingMinistry.name}
                       onChange={(e) => setEditingMinistry({ ...editingMinistry, name: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
                       Category *
                     </label>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <select 
                         value={editingMinistry.category}
                         onChange={(e) => setEditingMinistry({ ...editingMinistry, category: e.target.value })}
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                        className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                       >
                         {allCategories.map(cat => (
                           <option key={cat} value={cat}>{cat}</option>
@@ -3910,7 +4060,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                         type="button"
                         onClick={() => setShowInlineCategoryAdd(prev => !prev)}
                         title="Add Custom Category"
-                        className="px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl border border-indigo-200 flex items-center justify-center gap-1 shrink-0 cursor-pointer transition-all text-xs"
+                        className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl border border-indigo-200 flex items-center justify-center gap-1 shrink-0 cursor-pointer transition-all text-xs"
                       >
                         <Plus size={15} />
                         <span className="hidden sm:inline">New</span>
@@ -3922,19 +4072,19 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                         <label className="text-[10px] font-extrabold uppercase text-indigo-900 tracking-wider block">
                           Create Custom Category
                         </label>
-                        <div className="flex gap-1.5">
+                        <div className="flex gap-1.5 min-w-0">
                           <input
                             type="text"
                             placeholder="e.g. Outreach, Missions"
                             value={inlineCategoryInput}
                             onChange={(e) => setInlineCategoryInput(e.target.value)}
-                            className="flex-1 p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none"
+                            className="flex-1 min-w-0 min-h-[40px] sm:min-h-0 p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none"
                             autoFocus
                           />
                           <button
                             type="button"
                             onClick={() => handleSaveInlineCategory('edit')}
-                            className="px-3 py-2 bg-indigo-600 text-white font-bold rounded-lg text-xs"
+                            className="min-h-[40px] sm:min-h-0 px-3 py-2 bg-indigo-600 text-white font-bold rounded-lg text-xs shrink-0"
                           >
                             Save
                           </button>
@@ -3949,18 +4099,18 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                   <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block">
                     Ministry Group Classification *
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setEditingMinistry({ ...editingMinistry, type: 'social_fellowship' })}
-                      className={`p-2.5 rounded-xl border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                      className={`p-2.5 min-h-[48px] sm:min-h-0 rounded-xl border text-left flex items-center gap-2.5 transition-all cursor-pointer min-w-0 ${
                         editingMinistry.type === 'social_fellowship'
                           ? 'bg-amber-50 border-amber-400 text-amber-950 font-black shadow-xs'
                           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
                       }`}
                     >
-                      <Users size={16} className={editingMinistry.type === 'social_fellowship' ? 'text-amber-600' : 'text-slate-400'} />
-                      <div>
+                      <Users size={16} className={`shrink-0 ${editingMinistry.type === 'social_fellowship' ? 'text-amber-600' : 'text-slate-400'}`} />
+                      <div className="min-w-0">
                         <span className="block text-xs font-bold">👥 Social Fellowship</span>
                         <span className="block text-[9px] text-slate-400">Demographic groups</span>
                       </div>
@@ -3969,14 +4119,14 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                     <button
                       type="button"
                       onClick={() => setEditingMinistry({ ...editingMinistry, type: 'service_department' })}
-                      className={`p-2.5 rounded-xl border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                      className={`p-2.5 min-h-[48px] sm:min-h-0 rounded-xl border text-left flex items-center gap-2.5 transition-all cursor-pointer min-w-0 ${
                         (editingMinistry.type || 'service_department') === 'service_department'
                           ? 'bg-indigo-50 border-indigo-400 text-indigo-950 font-black shadow-xs'
                           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
                       }`}
                     >
-                      <Building2 size={16} className={(editingMinistry.type || 'service_department') === 'service_department' ? 'text-indigo-600' : 'text-slate-400'} />
-                      <div>
+                      <Building2 size={16} className={`shrink-0 ${(editingMinistry.type || 'service_department') === 'service_department' ? 'text-indigo-600' : 'text-slate-400'}`} />
+                      <div className="min-w-0">
                         <span className="block text-xs font-bold">🛠️ Service Department</span>
                         <span className="block text-[9px] text-slate-400">Volunteer service teams</span>
                       </div>
@@ -3986,7 +4136,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
                 {/* Schedule & Description */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
                       Meeting Schedule
                     </label>
@@ -3994,11 +4144,11 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       type="text" 
                       value={editingMinistry.meeting_time}
                       onChange={(e) => setEditingMinistry({ ...editingMinistry, meeting_time: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 outline-none"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
                       Active Member Count Override
                     </label>
@@ -4006,42 +4156,42 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       type="number" 
                       value={editingMinistry.member_count}
                       onChange={(e) => setEditingMinistry({ ...editingMinistry, member_count: Number(e.target.value) })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 tabular-nums outline-none"
                     />
                   </div>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
-                    Department Objectives & Mission
+                    Department Objectives &amp; Mission
                   </label>
                   <textarea 
                     rows={2}
                     value={editingMinistry.description}
                     onChange={(e) => setEditingMinistry({ ...editingMinistry, description: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full min-w-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
                 {/* Responsibilities Editor */}
-                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold text-slate-900">Department Positions & Duties</span>
-                    <span className="text-[10px] font-bold text-slate-400">{(editingMinistry.roles_and_responsibilities || []).length} Defined</span>
+                <div className="p-3 sm:p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-xs font-extrabold text-slate-900">Department Positions &amp; Duties</span>
+                    <span className="text-[10px] font-bold text-slate-400 tabular-nums">{(editingMinistry.roles_and_responsibilities || []).length} Defined</span>
                   </div>
 
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2 min-w-0">
                     <input 
                       type="text" 
                       placeholder="Add position e.g. Sound Engineer, Soloist"
                       value={editRoleInput}
                       onChange={(e) => setEditRoleInput(e.target.value)}
-                      className="flex-1 p-2 bg-white border border-slate-200 rounded-xl text-xs outline-none"
+                      className="flex-1 min-w-0 min-h-[44px] sm:min-h-0 p-2.5 sm:p-2 bg-white border border-slate-200 rounded-xl text-xs outline-none"
                     />
                     <button 
                       type="button"
                       onClick={handleAddRoleToEditing}
-                      className="px-3 py-2 bg-indigo-600 text-white font-bold rounded-xl text-xs"
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3 py-2 bg-indigo-600 text-white font-bold rounded-xl text-xs shrink-0 cursor-pointer"
                     >
                       Add Position
                     </button>
@@ -4064,27 +4214,27 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                 </div>
 
                 {/* Save / Delete Controls */}
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                <div className="pt-3 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-2">
                   <button
                     type="button"
                     onClick={() => handleDeleteMinistry(editingMinistry.id)}
-                    className="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 size={14} />
                     <span>Delete Department</span>
                   </button>
 
-                  <div className="flex items-center gap-2">
+                  <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => setEditingMinistry(null)}
-                      className="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl hover:bg-slate-200 text-xs"
+                      className="min-h-[44px] sm:min-h-0 px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl hover:bg-slate-200 text-xs flex items-center justify-center cursor-pointer"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl text-xs shadow-md shadow-indigo-100 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-0 px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl text-xs shadow-md shadow-indigo-100 cursor-pointer flex items-center justify-center"
                     >
                       Save Changes
                     </button>
@@ -4101,14 +4251,14 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
       {/* --- ADMIN APPROVE / DECLINE JOIN REQUEST MODAL --- */}
       {adminReviewingReq && (
         <div
-          className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-[120] flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
           onClick={(e) => {
             if (e.target === e.currentTarget && !adminReviewBusy) {
               setAdminReviewingReq(null);
             }
           }}
         >
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-200 space-y-5 my-auto text-xs animate-in fade-in">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4 sm:space-y-5 sm:my-auto max-h-[94vh] sm:max-h-[92vh] overflow-y-auto text-xs animate-in fade-in">
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
               <div className="min-w-0">
                 <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
@@ -4118,7 +4268,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                 }`}>
                   {adminReviewingReq.mode === 'approve' ? 'Approve & Appoint to Roster' : 'Decline Join Request'}
                 </span>
-                <h3 className="text-lg font-black text-slate-900 mt-1 truncate">
+                <h3 className="text-base sm:text-lg font-black text-slate-900 mt-1 truncate">
                   {adminReviewingReq.req.applicant_name}
                 </h3>
                 <p className="text-[11px] text-slate-500 font-medium truncate">
@@ -4130,15 +4280,15 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                 disabled={adminReviewBusy}
                 onClick={() => setAdminReviewingReq(null)}
                 aria-label="Close review dialog"
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full cursor-pointer shrink-0 disabled:opacity-50"
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full cursor-pointer shrink-0 disabled:opacity-50"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+            <div className="p-3 sm:p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 min-w-0">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
-                <span><strong className="text-slate-800">Email:</strong> {adminReviewingReq.req.applicant_email || '—'}</span>
+                <span className="break-all"><strong className="text-slate-800">Email:</strong> {adminReviewingReq.req.applicant_email || '—'}</span>
                 <span><strong className="text-slate-800">Phone:</strong> {adminReviewingReq.req.applicant_phone || '—'}</span>
               </div>
               <div className="text-[11px] text-slate-600">
@@ -4173,7 +4323,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                 </div>
               )}
               {adminReviewingReq.req.note && (
-                <p className="text-[11px] text-slate-600 italic bg-white p-2.5 rounded-xl border border-slate-200">
+                <p className="text-[11px] text-slate-600 italic bg-white p-2.5 rounded-xl border border-slate-200 break-words">
                   &ldquo;{adminReviewingReq.req.note}&rdquo;
                 </p>
               )}
@@ -4182,7 +4332,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
             <form onSubmit={handleAdminConfirmJoinReview} className="space-y-4">
               {adminReviewingReq.mode === 'approve' && (
                 <>
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-extrabold text-slate-700 block mb-1">Appointed Team Role *</label>
                     <input
                       type="text"
@@ -4190,7 +4340,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       value={adminReviewRole}
                       onChange={e => setAdminReviewRole(e.target.value)}
                       placeholder="e.g. Camera Operator, Soprano Vocalist"
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                     {(editingMinistry?.roles_and_responsibilities || []).length > 0 && (
                       <div className="flex flex-wrap gap-1.5 mt-2">
@@ -4213,7 +4363,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
+                    <div className="min-w-0">
                       <label className="font-extrabold text-slate-700 block mb-1">Assigned Service Duty *</label>
                       <input
                         type="text"
@@ -4221,15 +4371,15 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                         value={adminReviewDuty}
                         onChange={e => setAdminReviewDuty(e.target.value)}
                         placeholder="e.g. Sunday 1st Service Camera"
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <label className="font-extrabold text-slate-700 block mb-1">Initial Roster Status</label>
                       <select
                         value={adminReviewStatus}
                         onChange={e => setAdminReviewStatus(e.target.value as 'active' | 'in_training' | 'on_leave')}
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                        className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                       >
                         <option value="active">Active Team Member</option>
                         <option value="in_training">In Training / Onboarding</option>
@@ -4240,7 +4390,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                 </>
               )}
 
-              <div>
+              <div className="min-w-0">
                 <label className="font-extrabold text-slate-700 block mb-1">
                   {adminReviewingReq.mode === 'approve'
                     ? 'Welcome / Onboarding Note (Optional)'
@@ -4255,23 +4405,23 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                       ? 'Welcome to the team! Rehearsal starts this Saturday at 4:00 PM.'
                       : 'Thank you for volunteering. Our onboarding cohort opens next month, or check out Hospitality.'
                   }
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                  className="w-full min-w-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
                 />
               </div>
 
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="pt-2 border-t border-slate-100 grid grid-cols-2 sm:flex items-center justify-end gap-2">
                 <button
                   type="button"
                   disabled={adminReviewBusy}
                   onClick={() => setAdminReviewingReq(null)}
-                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold rounded-xl cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold rounded-xl cursor-pointer disabled:opacity-50 flex items-center justify-center"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={adminReviewBusy}
-                  className={`px-5 py-2.5 text-white font-extrabold rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-60 ${
+                  className={`min-h-[44px] sm:min-h-0 px-4 sm:px-5 py-2.5 text-white font-extrabold rounded-xl shadow-xs cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 ${
                     adminReviewingReq.mode === 'approve'
                       ? 'bg-emerald-600 hover:bg-emerald-700'
                       : 'bg-rose-600 hover:bg-rose-700'
@@ -4560,21 +4710,13 @@ const ChurchSettingsTab = () => {
     : undefined;
 
   return (
-    <div className="space-y-5 sm:space-y-6">
-      {/* Unified Settings Workspace Header & Responsive Segmented Switcher */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 sm:space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-semibold">
-              <span className="text-indigo-700 font-bold">System Settings</span>
-              <span aria-hidden="true">·</span>
-              <span className="truncate">{profileData.name || 'Grace Cathedral'}</span>
-            </div>
-            <h2 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">
-              Church Profile, GPS &amp; Payment Channels
-            </h2>
+    <div className="space-y-4 sm:space-y-6 min-w-0 w-full">
+      {/* Settings Workspace Controls & Responsive Segmented Switcher */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-6 space-y-3.5 sm:space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 min-w-0">
+          <div className="min-w-0">
             <p className="text-xs sm:text-sm text-slate-500 max-w-2xl leading-relaxed">
-              Manage church branding, sanctuary coordinates, weekly worship schedules, and database-backed payment channels.
+              Manage church branding, sanctuary GPS coordinates, weekly worship schedules, and database-backed payment channels.
             </p>
           </div>
 
@@ -4582,7 +4724,7 @@ const ChurchSettingsTab = () => {
             <button
               type="submit"
               form="church-profile-settings-form"
-              className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[42px] px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
             >
               <Check size={16} />
               <span>Save Profile &amp; GPS</span>
@@ -4591,11 +4733,11 @@ const ChurchSettingsTab = () => {
         </div>
 
         {/* Sub-Navigation Segmented Control */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-slate-100 p-1.5 rounded-xl text-xs font-bold">
+        <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1.5 rounded-xl text-xs font-bold">
           <button
             type="button"
             onClick={() => setSettingsTab('profile')}
-            className={`min-h-[40px] px-3 py-2 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap ${
+            className={`min-h-[42px] sm:min-h-[40px] px-2 sm:px-3 py-2 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap min-w-0 ${
               settingsTab === 'profile'
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -4608,14 +4750,15 @@ const ChurchSettingsTab = () => {
           <button
             type="button"
             onClick={() => setSettingsTab('channels')}
-            className={`min-h-[40px] px-3 py-2 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap ${
+            className={`min-h-[42px] sm:min-h-[40px] px-2 sm:px-3 py-2 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap min-w-0 ${
               settingsTab === 'channels'
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Landmark size={15} className={`shrink-0 ${settingsTab === 'channels' ? 'text-indigo-600' : ''}`} />
-            <span className="truncate">Payment Channels &amp; Funds</span>
+            <span className="sm:hidden truncate">Payment Channels</span>
+            <span className="hidden sm:inline truncate">Payment Channels &amp; Funds</span>
           </button>
         </div>
       </div>
@@ -4646,12 +4789,12 @@ const ChurchSettingsTab = () => {
 
       {/* TAB 1: CHURCH PROFILE, LOGO & GPS (Responsive Mobile 1-Col -> Tablet 2-Col Side Cards -> Desktop 12-Col Split) */}
       {settingsTab === 'profile' && (
-        <form id="church-profile-settings-form" onSubmit={handleSaveChurchProfile} className="space-y-5 sm:space-y-6 text-xs">
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 sm:gap-6 items-start">
+        <form id="church-profile-settings-form" onSubmit={handleSaveChurchProfile} className="space-y-4 sm:space-y-6 text-xs min-w-0">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
             {/* LEFT PRIMARY COLUMN (7 cols on xl+): General Info + Branding */}
-            <div className="xl:col-span-7 space-y-5 sm:space-y-6 min-w-0">
+            <div className="xl:col-span-7 space-y-4 sm:space-y-6 min-w-0">
               {/* SECTION 1: CHURCH IDENTITY & ADDRESS */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-5">
+              <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-6 space-y-4 sm:space-y-5 min-w-0">
                 <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
                   <Church className="text-indigo-600 shrink-0" size={19} />
                   <div className="min-w-0">
@@ -4660,8 +4803,8 @@ const ChurchSettingsTab = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+                  <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Main Header Title *</label>
                     <input
                       type="text"
@@ -4669,12 +4812,12 @@ const ChurchSettingsTab = () => {
                       placeholder="e.g. FaithConnect"
                       value={profileData.main_title || ''}
                       onChange={e => setProfileData(prev => ({ ...prev, main_title: e.target.value }))}
-                      className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                     <span className="text-[11px] text-slate-400 mt-1 block">Displayed in the portal navigation header</span>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Subtle Subtitle Title *</label>
                     <input
                       type="text"
@@ -4682,12 +4825,12 @@ const ChurchSettingsTab = () => {
                       placeholder="e.g. Grace Cathedral"
                       value={profileData.subtle_title || ''}
                       onChange={e => setProfileData(prev => ({ ...prev, subtle_title: e.target.value }))}
-                      className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                     <span className="text-[11px] text-slate-400 mt-1 block">Campus or cathedral tagline under main title</span>
                   </div>
 
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-2 min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Full Church Legal Name *</label>
                     <input
                       type="text"
@@ -4695,106 +4838,106 @@ const ChurchSettingsTab = () => {
                       placeholder="e.g. FaithConnect Grace Cathedral"
                       value={profileData.name}
                       onChange={e => setProfileData(prev => ({ ...prev, name: e.target.value }))}
-                      className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Senior Pastor(s) / Lead Minister *</label>
                     <input
                       type="text"
                       required
                       value={profileData.senior_pastor}
                       onChange={e => setProfileData(prev => ({ ...prev, senior_pastor: e.target.value }))}
-                      className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Contact Phone *</label>
                     <input
                       type="text"
                       required
                       value={profileData.phone}
                       onChange={e => setProfileData(prev => ({ ...prev, phone: e.target.value }))}
-                      className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none tabular-nums"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none tabular-nums"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Contact Email *</label>
                     <input
                       type="email"
                       required
                       value={profileData.email}
                       onChange={e => setProfileData(prev => ({ ...prev, email: e.target.value }))}
-                      className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-mono text-slate-900 font-bold focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-mono text-slate-900 font-bold focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Website URL</label>
                     <input
                       type="url"
                       value={profileData.website || ''}
                       onChange={e => setProfileData(prev => ({ ...prev, website: e.target.value }))}
                       placeholder="https://faithconnect.church"
-                      className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-mono text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-mono text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-2 min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Physical Address *</label>
                     <input
                       type="text"
                       required
                       value={profileData.address}
                       onChange={e => setProfileData(prev => ({ ...prev, address: e.target.value }))}
-                      className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-medium text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-medium text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">City *</label>
                     <input
                       type="text"
                       required
                       value={profileData.city}
                       onChange={e => setProfileData(prev => ({ ...prev, city: e.target.value }))}
-                      className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">State / Region / Country *</label>
                     <input
                       type="text"
                       required
                       value={profileData.state_country}
                       onChange={e => setProfileData(prev => ({ ...prev, state_country: e.target.value }))}
-                      className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-2 min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Mission Statement / Vision</label>
                     <textarea
                       rows={2}
                       value={profileData.mission_statement || ''}
                       onChange={e => setProfileData(prev => ({ ...prev, mission_statement: e.target.value }))}
                       placeholder="Empowering believer communities, promoting transformation..."
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
                 </div>
               </div>
 
               {/* SECTION 2: LOGO & CHURCH BRANDING THEME */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-6">
+              <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-6 space-y-5 sm:space-y-6 min-w-0">
                 <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
                   <Palette className="text-indigo-600 shrink-0" size={19} />
                   <div className="min-w-0">
-                    <h3 className="text-base font-black text-slate-900">Church Logo & Theme Branding</h3>
+                    <h3 className="text-base font-black text-slate-900">Church Logo &amp; Theme Branding</h3>
                     <p className="text-xs text-slate-500">Upload emblem logo and configure primary and secondary portal brand colors.</p>
                   </div>
                 </div>
@@ -4813,7 +4956,7 @@ const ChurchSettingsTab = () => {
                       <button
                         type="button"
                         onClick={() => setProfileData(prev => ({ ...prev, logo_url: '' }))}
-                        className="absolute -top-2 -right-2 w-7 h-7 bg-rose-600 text-white rounded-full flex items-center justify-center hover:bg-rose-700 shadow-xs cursor-pointer"
+                        className="absolute -top-2 -right-2 w-8 h-8 sm:w-7 sm:h-7 bg-rose-600 text-white rounded-full flex items-center justify-center hover:bg-rose-700 shadow-xs cursor-pointer"
                         title="Remove Logo"
                         aria-label="Remove Logo"
                       >
@@ -4831,20 +4974,20 @@ const ChurchSettingsTab = () => {
                           placeholder="https://..."
                           value={profileData.logo_url}
                           onChange={e => setProfileData(prev => ({ ...prev, logo_url: e.target.value }))}
-                          className="flex-1 min-w-0 min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-sm sm:text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                          className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-sm sm:text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => setShowPresetLogoPicker(!showPresetLogoPicker)}
-                          className="min-h-[40px] px-3.5 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          className="min-h-[44px] sm:min-h-[40px] px-3.5 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center"
                         >
                           {showPresetLogoPicker ? 'Hide Presets' : 'Preset Logos'}
                         </button>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                      <label className="min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3">
+                      <label className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap">
                         <Upload size={14} />
                         <span>Upload Logo File</span>
                         <input type="file" accept="image/*" onChange={handleLogoFileUpload} className="hidden" />
@@ -4867,7 +5010,7 @@ const ChurchSettingsTab = () => {
                                   setShowPresetLogoPicker(false);
                                   showToast(`Selected "${preset.name}" logo.`);
                                 }}
-                                className={`p-2.5 rounded-xl border transition-colors flex flex-col items-center gap-1.5 cursor-pointer ${
+                                className={`p-2.5 rounded-xl border transition-colors flex flex-col items-center gap-1.5 cursor-pointer min-w-0 ${
                                   isSelected
                                     ? 'bg-indigo-50/60 border-indigo-600 ring-1 ring-indigo-600'
                                     : 'bg-slate-50 border-slate-200 hover:border-indigo-500 hover:bg-indigo-50/40'
@@ -4891,47 +5034,47 @@ const ChurchSettingsTab = () => {
                     <p className="text-[11px] text-slate-500 mt-0.5">Pick custom hex colors or apply a preset palette across buttons and accents.</p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
                         <label className="font-bold text-slate-700 text-xs">Primary Accent Color *</label>
-                        <span className="font-mono text-[11px] font-bold text-slate-500 uppercase tabular-nums">{profileData.primary_color || '#4f46e5'}</span>
+                        <span className="font-mono text-[11px] font-bold text-slate-500 uppercase tabular-nums shrink-0">{profileData.primary_color || '#4f46e5'}</span>
                       </div>
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <input
                           type="color"
                           value={profileData.primary_color || '#4f46e5'}
                           onChange={e => setProfileData(prev => ({ ...prev, primary_color: e.target.value }))}
-                          className="w-11 h-10 rounded-lg cursor-pointer border border-slate-200 bg-white p-0.5 shrink-0"
+                          className="w-11 h-11 sm:h-10 rounded-lg cursor-pointer border border-slate-200 bg-white p-0.5 shrink-0"
                         />
                         <input
                           type="text"
                           value={profileData.primary_color || '#4f46e5'}
                           onChange={e => setProfileData(prev => ({ ...prev, primary_color: e.target.value }))}
                           placeholder="#4f46e5"
-                          className="flex-1 min-w-0 min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-sm sm:text-xs focus:bg-white focus:border-indigo-500 focus:outline-none"
+                          className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-sm sm:text-xs focus:bg-white focus:border-indigo-500 focus:outline-none"
                         />
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
                         <label className="font-bold text-slate-700 text-xs">Secondary Accent Color *</label>
-                        <span className="font-mono text-[11px] font-bold text-slate-500 uppercase tabular-nums">{profileData.secondary_color || '#10b981'}</span>
+                        <span className="font-mono text-[11px] font-bold text-slate-500 uppercase tabular-nums shrink-0">{profileData.secondary_color || '#10b981'}</span>
                       </div>
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <input
                           type="color"
                           value={profileData.secondary_color || '#10b981'}
                           onChange={e => setProfileData(prev => ({ ...prev, secondary_color: e.target.value }))}
-                          className="w-11 h-10 rounded-lg cursor-pointer border border-slate-200 bg-white p-0.5 shrink-0"
+                          className="w-11 h-11 sm:h-10 rounded-lg cursor-pointer border border-slate-200 bg-white p-0.5 shrink-0"
                         />
                         <input
                           type="text"
                           value={profileData.secondary_color || '#10b981'}
                           onChange={e => setProfileData(prev => ({ ...prev, secondary_color: e.target.value }))}
                           placeholder="#10b981"
-                          className="flex-1 min-w-0 min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-sm sm:text-xs focus:bg-white focus:border-indigo-500 focus:outline-none"
+                          className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-sm sm:text-xs focus:bg-white focus:border-indigo-500 focus:outline-none"
                         />
                       </div>
                     </div>
@@ -4957,17 +5100,17 @@ const ChurchSettingsTab = () => {
                               }));
                               showToast(`Applied "${theme.name}" theme palette.`);
                             }}
-                            className={`p-2.5 rounded-xl border transition-colors text-left flex flex-col gap-1.5 cursor-pointer ${
+                            className={`p-2.5 rounded-xl border transition-colors text-left flex flex-col gap-1.5 cursor-pointer min-w-0 ${
                               isSelected
                                 ? 'bg-indigo-50/50 border-indigo-600 ring-1 ring-indigo-600'
                                 : 'bg-slate-50 hover:bg-slate-100 border-slate-200'
                             }`}
                           >
                             <div className="flex items-center gap-1.5">
-                              <span className="w-4 h-4 rounded-md border border-black/10" style={{ backgroundColor: theme.primary }} />
-                              <span className="w-4 h-4 rounded-md border border-black/10" style={{ backgroundColor: theme.secondary }} />
+                              <span className="w-4 h-4 rounded-md border border-black/10 shrink-0" style={{ backgroundColor: theme.primary }} />
+                              <span className="w-4 h-4 rounded-md border border-black/10 shrink-0" style={{ backgroundColor: theme.secondary }} />
                             </div>
-                            <span className="text-[11px] font-bold text-slate-800 leading-tight truncate">{theme.name}</span>
+                            <span className="text-[11px] font-bold text-slate-800 leading-tight truncate w-full">{theme.name}</span>
                           </button>
                         );
                       })}
@@ -4975,7 +5118,7 @@ const ChurchSettingsTab = () => {
                   </div>
 
                   {/* Live Theme & Brand Preview Strip */}
-                  <div className="p-4 bg-slate-900 rounded-xl text-white space-y-3">
+                  <div className="p-3.5 sm:p-4 bg-slate-900 rounded-xl text-white space-y-3 min-w-0">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="w-7 h-7 rounded-lg bg-white/10 overflow-hidden flex items-center justify-center shrink-0 text-[10px] font-black">
@@ -4990,11 +5133,11 @@ const ChurchSettingsTab = () => {
                           <p className="text-[10px] text-slate-400 truncate leading-tight">{profileData.subtle_title || 'Grace Cathedral'}</p>
                         </div>
                       </div>
-                      <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                      <span className="text-[11px] font-mono text-slate-400 tabular-nums truncate">
                         {profileData.primary_color || '#4f46e5'} / {profileData.secondary_color || '#10b981'}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                       <button
                         type="button"
                         className="px-3.5 py-2 rounded-lg font-bold text-white text-xs whitespace-nowrap"
@@ -5022,14 +5165,14 @@ const ChurchSettingsTab = () => {
             </div>
 
             {/* RIGHT SIDE COLUMN: 2-Col Side-by-Side on Tablet/Laptop (md–lg), Stacked 5-Col Sidebar on Desktop (xl+) */}
-            <div className="xl:col-span-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-5 sm:gap-6 min-w-0">
+            <div className="xl:col-span-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4 sm:gap-6 min-w-0">
               {/* SECTION 3: GPS LOCATION & INTERACTIVE MAP CONFIGURATION */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 min-w-0">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-6 space-y-4 min-w-0">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 border-b border-slate-100 pb-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <MapPin className="text-indigo-600 shrink-0" size={19} />
                     <div className="min-w-0">
-                      <h3 className="text-base font-black text-slate-900">GPS Coordinates & Map</h3>
+                      <h3 className="text-base font-black text-slate-900">GPS Coordinates &amp; Map</h3>
                       <p className="text-xs text-slate-500">Sanctuary coordinates for congregation maps.</p>
                     </div>
                   </div>
@@ -5038,7 +5181,7 @@ const ChurchSettingsTab = () => {
                     type="button"
                     onClick={handleGetCurrentGps}
                     disabled={gpsLoading}
-                    className="min-h-[38px] px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center gap-2 shrink-0 text-xs whitespace-nowrap"
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2 shrink-0 text-xs whitespace-nowrap"
                   >
                     {gpsLoading ? <RefreshCw size={14} className="animate-spin text-emerald-600" /> : <Compass size={14} className="text-emerald-600" />}
                     <span>{gpsLoading ? 'Locating...' : 'Use Device GPS'}</span>
@@ -5092,8 +5235,8 @@ const ChurchSettingsTab = () => {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Latitude *</label>
                     <input
                       type="number"
@@ -5110,11 +5253,11 @@ const ChurchSettingsTab = () => {
                           setProfileData(prev => ({ ...prev, latitude: parsed }));
                         }
                       }}
-                      className="w-full min-h-[42px] px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-sm sm:text-xs text-slate-900 tabular-nums focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-sm sm:text-xs text-slate-900 tabular-nums focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Longitude *</label>
                     <input
                       type="number"
@@ -5131,11 +5274,11 @@ const ChurchSettingsTab = () => {
                           setProfileData(prev => ({ ...prev, longitude: parsed }));
                         }
                       }}
-                      className="w-full min-h-[42px] px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-sm sm:text-xs text-slate-900 tabular-nums focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 min-h-[44px] sm:min-h-[42px] px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-sm sm:text-xs text-slate-900 tabular-nums focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
 
-                  <div className="col-span-2">
+                  <div className="col-span-2 min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Quick Location Preset Selector</label>
                     <select
                       onChange={e => {
@@ -5151,7 +5294,7 @@ const ChurchSettingsTab = () => {
                           showToast(`Set GPS location to "${p.name}".`);
                         }
                       }}
-                      className="w-full min-h-[42px] px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm sm:text-xs text-slate-800 cursor-pointer focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-w-0 truncate min-h-[44px] sm:min-h-[42px] px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm sm:text-xs text-slate-800 cursor-pointer focus:bg-white focus:border-indigo-500 focus:outline-none"
                     >
                       <option value="">-- Choose Preset Location --</option>
                       {PRESET_GPS_LOCATIONS.map((loc, idx) => (
@@ -5161,7 +5304,7 @@ const ChurchSettingsTab = () => {
                       ))}
                     </select>
                   </div>
-                  <div className="col-span-2 pt-3 border-t border-slate-100 space-y-3">
+                  <div className="col-span-2 pt-3 border-t border-slate-100 space-y-3 min-w-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <LocateFixed size={15} className="text-indigo-600 shrink-0" />
@@ -5193,7 +5336,7 @@ const ChurchSettingsTab = () => {
                               )
                             }));
                           }}
-                          className="w-20 min-h-[36px] px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold text-xs text-slate-900 tabular-nums text-right focus:bg-white focus:border-indigo-500 focus:outline-none"
+                          className="w-20 min-h-[40px] sm:min-h-[36px] px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold text-xs text-slate-900 tabular-nums text-right focus:bg-white focus:border-indigo-500 focus:outline-none"
                         />
                         <span className="text-xs font-bold text-slate-500 font-mono">m</span>
                       </div>
@@ -5235,7 +5378,7 @@ const ChurchSettingsTab = () => {
                                 geofence_radius_meters: preset.value
                               }))
                             }
-                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                            className={`min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
                               active
                                 ? 'bg-indigo-600 border-indigo-600 text-white'
                                 : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
@@ -5250,7 +5393,7 @@ const ChurchSettingsTab = () => {
                 </div>
 
                 {/* Interactive Location Map Preview */}
-                <div className="space-y-2 pt-1">
+                <div className="space-y-2 pt-1 min-w-0 overflow-hidden">
                   <span className="font-bold text-slate-700 block text-xs">Live Map Preview</span>
                   <LocationMap
                     latitude={profileData.latitude}
@@ -5264,7 +5407,7 @@ const ChurchSettingsTab = () => {
               </div>
 
               {/* SECTION 4: WEEKLY SERVICE TIMES */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 min-w-0 flex flex-col justify-between">
+              <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-6 space-y-4 min-w-0 flex flex-col justify-between">
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -5287,7 +5430,7 @@ const ChurchSettingsTab = () => {
                           <button
                             type="button"
                             onClick={() => handleRemoveServiceTime(i)}
-                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0"
+                            className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0"
                             title="Remove Service Time"
                             aria-label={`Remove ${st}`}
                           >
@@ -5313,12 +5456,12 @@ const ChurchSettingsTab = () => {
                         handleAddServiceTime();
                       }
                     }}
-                    className="flex-1 min-w-0 min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-medium focus:bg-white focus:border-indigo-500 focus:outline-none"
+                    className="flex-1 min-w-0 min-h-[44px] sm:min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-medium focus:bg-white focus:border-indigo-500 focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleAddServiceTime}
-                    className="min-h-[42px] px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-[42px] px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <Plus size={15} />
                     <span>Add Service</span>
@@ -5335,7 +5478,7 @@ const ChurchSettingsTab = () => {
               className="w-full sm:w-auto min-h-[44px] px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs shadow-xs transition-colors cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <Check size={16} />
-              <span>Save Church Profile & GPS Settings</span>
+              <span>Save Church Profile &amp; GPS Settings</span>
             </button>
           </div>
         </form>
@@ -5343,13 +5486,13 @@ const ChurchSettingsTab = () => {
 
       {/* TAB 2: PERSISTED PAYMENT CHANNELS & FUNDS */}
       {settingsTab === 'channels' && (
-        <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div>
+        <div className="space-y-4 min-w-0">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between min-w-0">
+            <div className="min-w-0">
               <label htmlFor="settings-payment-channel-scope" className="block text-xs font-bold text-slate-900">
                 Finance organizational scope
               </label>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">
                 Payment channels link directly to active financial accounts and funds in your authenticated finance scope.
               </p>
             </div>
@@ -5365,7 +5508,7 @@ const ChurchSettingsTab = () => {
                 );
               }}
               disabled={financeScopeLoading || availableFinanceScopes.length <= 1}
-              className="min-w-56 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 disabled:opacity-60"
+              className="w-full sm:w-auto min-w-0 sm:min-w-56 min-h-[44px] sm:min-h-0 rounded-xl sm:rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 disabled:opacity-60 truncate"
             >
               {availableFinanceScopes.map(item => (
                 <option
@@ -5381,17 +5524,17 @@ const ChurchSettingsTab = () => {
           </div>
 
           {financeScopeLoading ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-5 text-xs text-slate-600">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs text-slate-600">
               Loading authorized finance scopes…
             </div>
           ) : financeScopeError || !selectedFinanceScope ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-xs text-amber-950 space-y-2">
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5 text-xs text-amber-950 space-y-2.5">
               <p className="font-bold">Unable to load payment-channel configuration scope</p>
               <p>{financeScopeError || 'Your authenticated account has no finance scope assigned.'}</p>
               <button
                 type="button"
                 onClick={() => navigate('/portal/finance?tab=gateways')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-700 cursor-pointer"
+                className="w-full sm:w-auto min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-700 cursor-pointer"
               >
                 Open Finance Operations
               </button>
@@ -6088,7 +6231,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
         return (
           <div
             key={evt.id}
-            className={`rounded-3xl border overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between group ${
+            className={`rounded-2xl sm:rounded-3xl border overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between group min-w-0 ${
               isPastOneTime
                 ? 'bg-slate-50/75 border-slate-200/90 opacity-85 hover:opacity-100'
                 : 'bg-white border-slate-200'
@@ -6244,19 +6387,19 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   return (
                     <div 
                       onClick={() => setWorkspaceEvent(evt)}
-                      className="p-2.5 bg-slate-50 hover:bg-emerald-50/50 rounded-2xl border border-slate-100 hover:border-emerald-200 transition-all flex items-center justify-between text-xs cursor-pointer"
+                      className="p-2.5 bg-slate-50 hover:bg-emerald-50/50 rounded-2xl border border-slate-100 hover:border-emerald-200 transition-all flex items-center justify-between gap-2 text-xs cursor-pointer min-w-0"
                       title="Open Workspace to manage this dedicated event funding account"
                     >
-                      <div className="flex items-center gap-1.5 font-bold text-slate-700">
+                      <div className="flex items-center gap-1.5 font-bold text-slate-700 min-w-0 flex-1">
                         <Landmark size={14} className="text-emerald-600 shrink-0" />
-                        <div>
-                          <span className="font-mono text-[11px] text-slate-900 block font-extrabold">{evt.account_number || acc.account_number}</span>
+                        <div className="min-w-0">
+                          <span className="font-mono text-[11px] text-slate-900 block font-extrabold truncate">{evt.account_number || acc.account_number}</span>
                           <span className="text-[9px] text-slate-400 block font-normal">Dedicated Fund</span>
                         </div>
                       </div>
-                      <div className="text-right">
+                      <div className="text-right shrink-0">
                         <span className="text-[9px] text-slate-400 block font-bold uppercase leading-none">Cash Balance</span>
-                        <span className="text-xs font-black text-emerald-700 font-mono">
+                        <span className="text-xs font-black text-emerald-700 font-mono tabular-nums">
                           SLE {acc.current_balance.toLocaleString()}
                         </span>
                       </div>
@@ -6268,10 +6411,10 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
             {/* Card Footer Actions */}
             <div className="p-3 sm:p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   onClick={() => setWorkspaceEvent(evt)}
-                  className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="min-h-[40px] sm:min-h-0 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
                   title="Open Event Workspace"
                 >
                   <Layers size={14} />
@@ -6279,25 +6422,27 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                 </button>
                 <button
                   onClick={() => setShowRosterModal(evt)}
-                  className="px-2.5 py-2 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 text-indigo-700 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+                  className="min-h-[40px] sm:min-h-0 px-2.5 py-2 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 text-indigo-700 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer tabular-nums"
                 >
                   <Users size={14} />
                   <span>RSVPs ({registeredCount})</span>
                 </button>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   onClick={() => openEditModal(evt)}
                   title="Edit Event"
-                  className="p-2 text-slate-600 hover:text-indigo-600 hover:bg-white rounded-xl border border-transparent hover:border-slate-200 transition-all cursor-pointer"
+                  aria-label="Edit Event"
+                  className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 text-slate-600 hover:text-indigo-600 hover:bg-white rounded-xl border border-transparent hover:border-slate-200 transition-all cursor-pointer flex items-center justify-center"
                 >
                   <Edit size={15} />
                 </button>
                 <button
                   onClick={() => handleDeleteEvent(evt.id)}
                   title="Delete Event"
-                  className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer"
+                  aria-label="Delete Event"
+                  className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer flex items-center justify-center"
                 >
                   <Trash2 size={15} />
                 </button>
@@ -6690,36 +6835,37 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     });
 
     return (
-      <div className="space-y-5">
+      <div className="space-y-4 sm:space-y-5">
         {/* TOP TOOLBAR: MONTH NAVIGATION & MODE TOGGLE */}
-        <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-indigo-100 shrink-0">
               <CalendarIcon size={20} />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h4 className="font-extrabold text-slate-900 text-lg">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h4 className="font-extrabold text-slate-900 text-base sm:text-lg">
                   {monthNames[viewMonth]} {viewYear}
                 </h4>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-100 text-indigo-800 border border-indigo-200">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-100 text-indigo-800 border border-indigo-200 tabular-nums">
                   {filteredOccs.length} Dates Calculated
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Interactive church schedule calendar. Click any day to inspect programs, log headcount, or override occurrences.
+              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+                Interactive church schedule calendar. Tap any day to inspect programs, log headcount, or override occurrences.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-2.5">
+          <div className="flex flex-col xs:flex-row sm:flex-row flex-wrap items-stretch sm:items-center justify-between sm:justify-end gap-2">
             {/* Prev / Today / Next Controls */}
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
+            <div className="flex items-center justify-between sm:justify-start gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
               <button
                 type="button"
                 onClick={() => setCalCurrentDate(new Date(viewYear, viewMonth - 1, 1))}
-                className="p-2 rounded-xl text-slate-700 hover:bg-white hover:shadow-2xs transition-all cursor-pointer"
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl text-slate-700 hover:bg-white hover:shadow-2xs transition-all cursor-pointer flex items-center justify-center"
                 title="Previous Month"
+                aria-label="Previous Month"
               >
                 <ChevronLeft size={16} />
               </button>
@@ -6730,26 +6876,27 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   setCalCurrentDate(now);
                   setSelectedCalDateStr(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
                 }}
-                className="px-3 py-1.5 rounded-xl text-xs font-black text-indigo-700 hover:bg-white hover:shadow-2xs transition-all cursor-pointer"
+                className="min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl text-xs font-black text-indigo-700 hover:bg-white hover:shadow-2xs transition-all cursor-pointer"
               >
                 Today
               </button>
               <button
                 type="button"
                 onClick={() => setCalCurrentDate(new Date(viewYear, viewMonth + 1, 1))}
-                className="p-2 rounded-xl text-slate-700 hover:bg-white hover:shadow-2xs transition-all cursor-pointer"
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl text-slate-700 hover:bg-white hover:shadow-2xs transition-all cursor-pointer flex items-center justify-center"
                 title="Next Month"
+                aria-label="Next Month"
               >
                 <ChevronRight size={16} />
               </button>
             </div>
 
             {/* View Mode Toggle: Calendar vs List */}
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
+            <div className="grid grid-cols-2 sm:flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
               <button
                 type="button"
                 onClick={() => setOccDisplayMode('calendar')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                   occDisplayMode === 'calendar' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -6759,7 +6906,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
               <button
                 type="button"
                 onClick={() => setOccDisplayMode('list')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                   occDisplayMode === 'list' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -6772,22 +6919,22 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
         {/* CALENDAR DISPLAY MODE */}
         {occDisplayMode === 'calendar' ? (
-          <div className="space-y-6">
+          <div className="space-y-4 sm:space-y-6">
             {/* MONTHLY CALENDAR GRID */}
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-3 sm:p-5 space-y-3">
+            <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs p-2.5 sm:p-5 space-y-2.5 sm:space-y-3">
               {/* Day Headers */}
               <div className="grid grid-cols-7 text-center font-extrabold text-[11px] sm:text-xs text-slate-500 uppercase tracking-wider pb-2 border-b border-slate-100">
-                <div className="text-rose-600">Sun</div>
-                <div>Mon</div>
-                <div>Tue</div>
-                <div>Wed</div>
-                <div>Thu</div>
-                <div>Fri</div>
-                <div className="text-indigo-600">Sat</div>
+                <div className="text-rose-600"><span className="sm:hidden">Su</span><span className="hidden sm:inline">Sun</span></div>
+                <div><span className="sm:hidden">Mo</span><span className="hidden sm:inline">Mon</span></div>
+                <div><span className="sm:hidden">Tu</span><span className="hidden sm:inline">Tue</span></div>
+                <div><span className="sm:hidden">We</span><span className="hidden sm:inline">Wed</span></div>
+                <div><span className="sm:hidden">Th</span><span className="hidden sm:inline">Thu</span></div>
+                <div><span className="sm:hidden">Fr</span><span className="hidden sm:inline">Fri</span></div>
+                <div className="text-indigo-600"><span className="sm:hidden">Sa</span><span className="hidden sm:inline">Sat</span></div>
               </div>
 
               {/* 7-Column Days Grid */}
-              <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5">
+              <div className="grid grid-cols-7 gap-1 sm:gap-2.5">
                 {gridCells.map((cell, idx) => {
                   const isToday = cell.dateStr === todayStr;
                   const isPastCell = cell.isCurrentMonth && cell.dateStr < todayStr;
@@ -6797,7 +6944,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     <div
                       key={`${cell.dateStr}-${idx}`}
                       onClick={() => setSelectedCalDateStr(cell.dateStr)}
-                      className={`min-h-[85px] sm:min-h-[115px] p-1.5 sm:p-2.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
+                      className={`min-h-[54px] sm:min-h-[115px] p-1 sm:p-2.5 rounded-xl sm:rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
                         !cell.isCurrentMonth
                           ? 'bg-slate-50/50 border-slate-100 text-slate-400 opacity-60'
                           : isSelected
@@ -6810,12 +6957,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                       }`}
                     >
                       {/* Top Date Header */}
-                      <div className="flex items-center justify-between gap-1">
-                        <span className={`text-xs sm:text-sm font-black ${
+                      <div className="flex items-center justify-center sm:justify-between gap-1">
+                        <span className={`text-xs sm:text-sm font-black tabular-nums ${
                           isToday
-                            ? 'bg-amber-500 text-slate-950 px-2 py-0.5 rounded-lg shadow-2xs'
+                            ? 'bg-amber-500 text-slate-950 px-1.5 sm:px-2 py-0.5 rounded-lg shadow-2xs'
                             : isSelected
-                            ? 'bg-indigo-600 text-white px-2 py-0.5 rounded-lg shadow-2xs'
+                            ? 'bg-indigo-600 text-white px-1.5 sm:px-2 py-0.5 rounded-lg shadow-2xs'
                             : !cell.isCurrentMonth || isPastCell
                             ? 'text-slate-400'
                             : 'text-slate-800'
@@ -6824,7 +6971,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                         </span>
 
                         {cell.events.length > 0 && (
-                          <span className={`text-[10px] font-black px-1.5 py-0.2 rounded-full ${
+                          <span className={`hidden sm:inline-block text-[10px] font-black px-1.5 py-0.2 rounded-full tabular-nums ${
                             isPastCell ? 'bg-slate-200 text-slate-600' : 'bg-indigo-100 text-indigo-800'
                           }`}>
                             {cell.events.length}
@@ -6832,8 +6979,40 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                         )}
                       </div>
 
-                      {/* Event Badges List in Cell */}
-                      <div className="space-y-1 my-1 overflow-hidden flex-1">
+                      {/* Mobile Compact Event Dots (< sm) */}
+                      {cell.events.length > 0 && (
+                        <div className="flex sm:hidden items-center justify-center gap-0.5 pt-1">
+                          {cell.events.slice(0, 3).map((occ) => {
+                            const occTemporal = getEventTemporalStatus(occ.start_time, occ.end_time, Date.now(), occ.status);
+                            const isPastOcc = occTemporal === 'past' && occ.status !== 'cancelled';
+                            const isLiveOcc = occTemporal === 'ongoing' && occ.status !== 'cancelled';
+                            return (
+                              <span
+                                key={occ.id}
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  occ.status === 'cancelled'
+                                    ? 'bg-rose-400'
+                                    : isPastOcc
+                                    ? 'bg-slate-400'
+                                    : isLiveOcc
+                                    ? 'bg-emerald-500'
+                                    : occ.is_combined_service
+                                    ? 'bg-amber-500'
+                                    : 'bg-indigo-600'
+                                }`}
+                              />
+                            );
+                          })}
+                          {cell.events.length > 3 && (
+                            <span className="text-[8px] font-black text-indigo-700 leading-none">
+                              +{cell.events.length - 3}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Event Badges List in Cell (sm+ tablet & desktop) */}
+                      <div className="hidden sm:block space-y-1 my-1 overflow-hidden flex-1">
                         {cell.events.slice(0, 2).map((occ) => {
                           const timeFormatted = new Date(occ.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                           const occTemporal = getEventTemporalStatus(occ.start_time, occ.end_time, Date.now(), occ.status);
@@ -6878,14 +7057,14 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
             </div>
 
             {/* SELECTED DAY INSPECTOR PANEL */}
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
+            <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs p-4 sm:p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center font-bold shadow-xs shrink-0">
                     <Clock size={20} />
                   </div>
-                  <div>
-                    <h3 className="font-extrabold text-slate-900 text-base sm:text-lg">
+                  <div className="min-w-0">
+                    <h3 className="font-extrabold text-slate-900 text-sm sm:text-lg leading-snug">
                       Scheduled Events for {formattedSelectedDate}
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -6898,20 +7077,20 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
                 <button
                   onClick={openAddModal}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100 transition-all flex items-center gap-1.5 cursor-pointer self-start sm:self-auto shrink-0"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100 transition-all flex items-center justify-center gap-1.5 cursor-pointer sm:self-auto shrink-0"
                 >
                   <Plus size={15} /> Schedule Event
                 </button>
               </div>
 
               {selectedDayEvents.length === 0 ? (
-                <div className="p-10 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 text-slate-400 italic text-xs space-y-2">
+                <div className="p-8 sm:p-10 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 text-slate-400 italic text-xs space-y-2">
                   <CalendarIcon size={32} className="mx-auto text-slate-300" />
                   <p className="font-semibold text-slate-600">No events scheduled for {activeSelectedDate}</p>
-                  <p className="text-[11px] text-slate-400">Click "Schedule Event" or select another date on the calendar above.</p>
+                  <p className="text-[11px] text-slate-400">Tap "Schedule Event" or select another date on the calendar above.</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
                   {selectedDayEvents.map(occ => {
                     const parentEvt = events.find(e => e.id === occ.event_id);
                     const occDateObj = new Date(occ.start_time);
@@ -6922,16 +7101,16 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     return (
                       <div
                         key={occ.id}
-                        className={`rounded-3xl border p-5 shadow-xs flex flex-col justify-between space-y-3 transition-all ${
+                        className={`rounded-2xl sm:rounded-3xl border p-4 sm:p-5 shadow-xs flex flex-col justify-between space-y-3 transition-all min-w-0 ${
                           occ.status === 'cancelled' ? 'border-rose-200 bg-rose-50/20 opacity-75' :
                           isPast ? 'border-slate-200 bg-slate-50/75 opacity-80' :
                           isLive ? 'border-emerald-300 bg-emerald-50/30' :
                           occ.is_modified ? 'border-purple-300 bg-purple-50/20' : 'bg-white border-slate-200 hover:border-indigo-300'
                         }`}
                       >
-                        <div className="space-y-2">
+                        <div className="space-y-2 min-w-0">
                           <div className="flex items-center justify-between gap-2">
-                            <span className={`px-2.5 py-1 font-mono text-[11px] font-black rounded-lg ${
+                            <span className={`px-2.5 py-1 font-mono text-[11px] font-black rounded-lg tabular-nums ${
                               isPast ? 'bg-slate-200 text-slate-600' : 'bg-slate-900 text-amber-300'
                             }`}>
                               {occ.occurrence_date}
@@ -6973,18 +7152,18 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                           </div>
 
                           <div className="space-y-1 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                            <div className="flex items-center gap-1.5 font-bold">
+                            <div className="flex items-center gap-1.5 font-bold tabular-nums">
                               <Clock size={13} className="text-indigo-600 shrink-0" />
                               <span>{occDateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                             </div>
-                            <div className="flex items-center gap-1.5 truncate">
+                            <div className="flex items-center gap-1.5 min-w-0">
                               <MapPin size={13} className="text-indigo-600 shrink-0" />
                               <span className="truncate">{occ.override_location || occ.location || 'Main Sanctuary'}</span>
                             </div>
                             {occ.account_number && (
-                              <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
+                              <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500 min-w-0">
                                 <Landmark size={13} className="text-emerald-600 shrink-0" />
-                                <span>{occ.account_number}</span>
+                                <span className="truncate">{occ.account_number}</span>
                               </div>
                             )}
                             {occ.modified_notes && (
@@ -6997,12 +7176,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                           {/* Attendance Headcount Badge */}
                           <div className="p-2.5 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between text-xs">
                             <span className="text-[10px] font-extrabold uppercase text-slate-400">Headcount</span>
-                            <span className="font-black text-indigo-900">{occ.attendance_count || 0} Attended</span>
+                            <span className="font-black text-indigo-900 tabular-nums">{occ.attendance_count || 0} Attended</span>
                           </div>
                         </div>
 
                         {/* Actions */}
-                        <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-1.5">
+                        <div className="pt-3 border-t border-slate-100 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -7012,7 +7191,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                               setOverrideNotes(occ.modified_notes || '');
                               setShowOverrideModal(occ);
                             }}
-                            className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer flex items-center gap-1"
+                            className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
                             title="Override start time, location, or cancel for this date only"
                           >
                             <Clock size={12} />
@@ -7025,7 +7204,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                               setAttendanceHeadcount(occ.attendance_count || 0);
                               setShowAttendanceModal(occ);
                             }}
-                            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer flex items-center gap-1"
+                            className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
                             title="Log door attendance headcount"
                           >
                             <Users size={12} />
@@ -7036,7 +7215,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             <button
                               type="button"
                               onClick={() => setWorkspaceEvent(parentEvt)}
-                              className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer shadow-xs flex items-center gap-1"
+                              className="w-full sm:w-auto min-h-[40px] sm:min-h-0 px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1 whitespace-nowrap"
                               title="Open Event Workspace"
                             >
                               <Layers size={12} />
@@ -7070,16 +7249,16 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   return (
                     <div
                       key={occ.id}
-                      className={`rounded-3xl border p-5 shadow-xs flex flex-col justify-between space-y-3 transition-all ${
+                      className={`rounded-2xl sm:rounded-3xl border p-4 sm:p-5 shadow-xs flex flex-col justify-between space-y-3 transition-all min-w-0 ${
                         occ.status === 'cancelled' ? 'border-rose-200 bg-rose-50/20 opacity-75' :
                         isPast ? 'border-slate-200 bg-slate-50/75 opacity-80' :
                         isLive ? 'border-emerald-300 bg-emerald-50/30' :
                         occ.is_modified ? 'border-purple-300 bg-purple-50/20' : 'bg-white border-slate-200 hover:border-indigo-300'
                       }`}
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-2 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <span className={`px-2.5 py-1 font-mono text-[11px] font-black rounded-lg ${
+                          <span className={`px-2.5 py-1 font-mono text-[11px] font-black rounded-lg tabular-nums ${
                             isPast ? 'bg-slate-200 text-slate-600' : 'bg-slate-900 text-amber-300'
                           }`}>
                             {occ.occurrence_date}
@@ -7121,18 +7300,18 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                         </div>
 
                         <div className="space-y-1 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                          <div className="flex items-center gap-1.5 font-bold">
+                          <div className="flex items-center gap-1.5 font-bold tabular-nums">
                             <Clock size={13} className="text-indigo-600 shrink-0" />
                             <span>{occDateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                           </div>
-                          <div className="flex items-center gap-1.5 truncate">
+                          <div className="flex items-center gap-1.5 min-w-0">
                             <MapPin size={13} className="text-indigo-600 shrink-0" />
                             <span className="truncate">{occ.override_location || occ.location || 'Sanctuary'}</span>
                           </div>
                           {occ.account_number && (
-                            <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
+                            <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500 min-w-0">
                               <Landmark size={13} className="text-emerald-600 shrink-0" />
-                              <span>{occ.account_number}</span>
+                              <span className="truncate">{occ.account_number}</span>
                             </div>
                           )}
                           {occ.modified_notes && (
@@ -7144,11 +7323,11 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
                         <div className="p-2.5 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between text-xs">
                           <span className="text-[10px] font-extrabold uppercase text-slate-400">Recorded Headcount</span>
-                          <span className="font-black text-indigo-900">{occ.attendance_count || 0} Attended</span>
+                          <span className="font-black text-indigo-900 tabular-nums">{occ.attendance_count || 0} Attended</span>
                         </div>
                       </div>
 
-                      <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-1.5">
+                      <div className="pt-3 border-t border-slate-100 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5">
                         <button
                           type="button"
                           onClick={() => {
@@ -7158,7 +7337,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             setOverrideNotes(occ.modified_notes || '');
                             setShowOverrideModal(occ);
                           }}
-                          className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer flex items-center gap-1"
+                          className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
                         >
                           <Clock size={12} />
                           <span>Override Date</span>
@@ -7170,7 +7349,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             setAttendanceHeadcount(occ.attendance_count || 0);
                             setShowAttendanceModal(occ);
                           }}
-                          className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer flex items-center gap-1"
+                          className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
                         >
                           <Users size={12} />
                           <span>Headcount</span>
@@ -7180,7 +7359,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                           <button
                             type="button"
                             onClick={() => setWorkspaceEvent(parentEvt)}
-                            className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer shadow-xs flex items-center gap-1"
+                            className="w-full sm:w-auto min-h-[40px] sm:min-h-0 px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-[11px] transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1 whitespace-nowrap"
                           >
                             <Layers size={12} />
                             <span>Workspace</span>
@@ -7220,61 +7399,61 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
   return (
     <div className="space-y-6">
       {/* METRICS STAT CARDS (POSITIONED AT TOP) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
-        <div className="bg-white p-4 sm:p-6 rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
+        <div className="bg-white p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-4 min-w-0">
           <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-indigo-100 shrink-0">
             <CalendarIcon size={20} className="sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-black text-slate-900">{events.length}</div>
-            <div className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-tight">Total Church Events</div>
-            <p className="text-[10px] text-slate-400 font-semibold">{upcomingCount} upcoming programs</p>
+          <div className="min-w-0 w-full">
+            <div className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums">{events.length}</div>
+            <div className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-tight leading-tight">Total Church Events</div>
+            <p className="text-[10px] text-slate-400 font-semibold truncate">{upcomingCount} upcoming programs</p>
           </div>
         </div>
 
-        <div className="bg-white p-4 sm:p-6 rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
+        <div className="bg-white p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-4 min-w-0">
           <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-amber-600 text-white flex items-center justify-center font-bold shadow-md shadow-amber-100 shrink-0">
             <Users size={20} className="sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-black text-slate-900">{totalRegistrations}</div>
-            <div className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-tight">Congregant RSVPs</div>
-            <p className="text-[10px] text-slate-400 font-semibold">Active registrations</p>
+          <div className="min-w-0 w-full">
+            <div className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums">{totalRegistrations}</div>
+            <div className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-tight leading-tight">Congregant RSVPs</div>
+            <p className="text-[10px] text-slate-400 font-semibold truncate">Active registrations</p>
           </div>
         </div>
 
-        <div className="bg-white p-4 sm:p-6 rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
+        <div className="bg-white p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-4 min-w-0">
           <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center font-bold shadow-md shadow-emerald-100 shrink-0">
             <Video size={20} className="sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-black text-slate-900">{virtualCount}</div>
-            <div className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-tight">Virtual Streams</div>
-            <p className="text-[10px] text-slate-400 font-semibold">Broadcast enabled</p>
+          <div className="min-w-0 w-full">
+            <div className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums">{virtualCount}</div>
+            <div className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-tight leading-tight">Virtual Streams</div>
+            <p className="text-[10px] text-slate-400 font-semibold truncate">Broadcast enabled</p>
           </div>
         </div>
 
-        <div className="bg-white p-4 sm:p-6 rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
+        <div className="bg-white p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-4 min-w-0">
           <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-rose-600 text-white flex items-center justify-center font-bold shadow-md shadow-rose-100 shrink-0">
             <Sparkles size={20} className="sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-black text-slate-900">{events.filter(e => e.registration_required).length}</div>
-            <div className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-tight">RSVP Events</div>
-            <p className="text-[10px] text-slate-400 font-semibold">Capacity managed</p>
+          <div className="min-w-0 w-full">
+            <div className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums">{events.filter(e => e.registration_required).length}</div>
+            <div className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-tight leading-tight">RSVP Events</div>
+            <p className="text-[10px] text-slate-400 font-semibold truncate">Capacity managed</p>
           </div>
         </div>
       </div>
 
       {/* MAIN ACTION BAR & FILTERS */}
-      <div className="bg-white p-4 sm:p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-          <div>
+      <div className="bg-white p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 pb-3.5 sm:pb-4 border-b border-slate-100">
+          <div className="min-w-0">
             <h3 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">Church Events & Program Roster</h3>
             <p className="text-xs text-slate-500 mt-0.5">Schedule worship services, conferences, youth rallies, and fellowship gatherings.</p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full md:w-auto">
             {eventsSubView === 'definitions' && (
               <div className="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
                 <button
@@ -7306,7 +7485,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
             <button
               onClick={openAddModal}
-              className="px-4 sm:px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100 transition-all flex items-center gap-2 cursor-pointer ml-auto sm:ml-0"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 sm:px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100 transition-all flex items-center justify-center gap-2 cursor-pointer sm:ml-auto md:ml-0"
             >
               <Plus size={16} />
               <span>Create Event</span>
@@ -7316,26 +7495,26 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
         {/* 2-COLUMN PER ROW ON MOBILE & TABLET SEARCH & FILTER GRID */}
         <div className="space-y-3">
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 w-full">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-2.5 w-full">
             {/* Search Input (Full width on mobile/tablet, 1 col on desktop) */}
-            <div className="relative col-span-2 lg:col-span-1 w-full">
+            <div className="relative col-span-2 lg:col-span-1 w-full min-w-0">
               <Search size={16} className="absolute left-3.5 top-3 text-slate-400" />
               <input
                 type="text"
                 placeholder="Search title, venue, details..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-indigo-500 focus:bg-white transition-all min-h-[42px]"
+                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-indigo-500 focus:bg-white transition-all min-h-[44px] sm:min-h-[42px]"
               />
             </div>
 
             {/* Category Filter Dropdown (1 col in 2-col grid) */}
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 min-h-[42px] col-span-1 w-full">
+            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold text-slate-700 min-h-[44px] sm:min-h-[42px] col-span-1 w-full min-w-0">
               <Filter size={14} className="text-slate-400 shrink-0" />
               <select
                 value={selectedCategory}
                 onChange={e => setSelectedCategory(e.target.value)}
-                className="bg-transparent text-xs font-bold text-slate-800 outline-none w-full cursor-pointer"
+                className="bg-transparent text-xs font-bold text-slate-800 outline-none w-full min-w-0 truncate cursor-pointer"
               >
                 <option value="All">All Categories ({events.length})</option>
                 {categoriesList.filter(c => c !== 'All').map(c => (
@@ -7345,12 +7524,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
             </div>
 
             {/* Audience Filter Dropdown (1 col in 2-col grid) */}
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 min-h-[42px] col-span-1 w-full">
+            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold text-slate-700 min-h-[44px] sm:min-h-[42px] col-span-1 w-full min-w-0">
               <Users size={14} className="text-slate-400 shrink-0" />
               <select
                 value={selectedAudience}
                 onChange={e => setSelectedAudience(e.target.value)}
-                className="bg-transparent text-xs font-bold text-slate-800 outline-none w-full cursor-pointer"
+                className="bg-transparent text-xs font-bold text-slate-800 outline-none w-full min-w-0 truncate cursor-pointer"
               >
                 <option value="All">All Audiences</option>
                 {audienceList.filter(a => a !== 'All').map(a => (
@@ -7360,12 +7539,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
             </div>
 
             {/* Status Filter Dropdown (1 col in 2-col grid) */}
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 min-h-[42px] col-span-1 w-full">
+            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold text-slate-700 min-h-[44px] sm:min-h-[42px] col-span-1 w-full min-w-0">
               <Activity size={14} className="text-slate-400 shrink-0" />
               <select
                 value={selectedStatus}
                 onChange={e => setSelectedStatus(e.target.value)}
-                className="bg-transparent text-xs font-bold text-slate-800 outline-none w-full cursor-pointer"
+                className="bg-transparent text-xs font-bold text-slate-800 outline-none w-full min-w-0 truncate cursor-pointer"
               >
                 <option value="all">All Statuses</option>
                 <option value="upcoming">Upcoming</option>
@@ -7376,12 +7555,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
             </div>
 
             {/* Recurrence Filter Dropdown (1 col in 2-col grid) */}
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 min-h-[42px] col-span-1 w-full">
+            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold text-slate-700 min-h-[44px] sm:min-h-[42px] col-span-1 w-full min-w-0">
               <Clock size={14} className="text-purple-500 shrink-0" />
               <select
                 value={selectedRecurrence}
                 onChange={e => setSelectedRecurrence(e.target.value)}
-                className="bg-transparent text-xs font-bold text-slate-800 outline-none w-full cursor-pointer"
+                className="bg-transparent text-xs font-bold text-slate-800 outline-none w-full min-w-0 truncate cursor-pointer"
               >
                 {recurrenceFilterList.map(r => (
                   <option key={r.value} value={r.value}>{r.label}</option>
@@ -7409,7 +7588,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
           <button
             type="button"
             onClick={() => setEventsSubView('occurrences')}
-            className={`px-3 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 text-center ${
+            className={`px-2.5 sm:px-3 py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 text-center min-w-0 ${
               eventsSubView === 'occurrences'
                 ? 'bg-white text-indigo-700 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -7422,7 +7601,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
           <button
             type="button"
             onClick={() => setEventsSubView('definitions')}
-            className={`px-3 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 text-center ${
+            className={`px-2.5 sm:px-3 py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 text-center min-w-0 ${
               eventsSubView === 'definitions'
                 ? 'bg-white text-indigo-700 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -7436,12 +7615,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
       {/* Recurrence Toast Notification */}
       {recurrenceToast && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-xs font-bold flex items-center justify-between shadow-xs animate-in fade-in">
-          <div className="flex items-center gap-2">
+        <div className="p-3.5 sm:p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 shadow-xs animate-in fade-in">
+          <div className="flex items-center gap-2 min-w-0">
             <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-            <span>{recurrenceToast}</span>
+            <span className="min-w-0">{recurrenceToast}</span>
           </div>
-          <button onClick={() => setRecurrenceToast(null)} className="text-emerald-600">
+          <button onClick={() => setRecurrenceToast(null)} className="text-emerald-600 p-1.5 shrink-0 cursor-pointer" aria-label="Dismiss notification">
             <X size={14} />
           </button>
         </div>
@@ -7449,16 +7628,16 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
       {/* Schedule Conflicts & Combined Service Preemption Banner */}
       {detectedConflicts.length > 0 && (
-        <div className="p-4.5 bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-indigo-500/10 bg-white rounded-2xl border border-amber-300/80 text-xs shadow-xs space-y-3 animate-in fade-in">
+        <div className="p-3.5 sm:p-4.5 bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-indigo-500/10 bg-white rounded-2xl border border-amber-300/80 text-xs shadow-xs space-y-3 animate-in fade-in">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
               <span className="w-8 h-8 rounded-xl bg-amber-500 text-white font-black flex items-center justify-center text-sm shrink-0 shadow-2xs">
                 ✨
               </span>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <h4 className="font-extrabold text-slate-900 text-sm">Combined Service & Schedule Preemption Rule Active</h4>
-                  <span className="px-2 py-0.5 bg-amber-100 text-amber-900 font-black text-[10px] rounded-full uppercase border border-amber-200">
+                  <span className="px-2 py-0.5 bg-amber-100 text-amber-900 font-black text-[10px] rounded-full uppercase border border-amber-200 shrink-0">
                     {detectedConflicts.length} Rule(s) Detected
                   </span>
                 </div>
@@ -7472,9 +7651,9 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
           <div className="space-y-1.5 pt-1 border-t border-amber-200/60">
             {detectedConflicts.map((c, idx) => (
               <div key={idx} className="p-2.5 bg-amber-50/80 rounded-xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
                   <span className="font-mono font-bold text-amber-900 text-[11px] bg-amber-200/60 px-2 py-0.5 rounded-md shrink-0">{c.conflictDate}</span>
-                  <span className="font-bold text-slate-800 text-[11px]">{c.message}</span>
+                  <span className="font-bold text-slate-800 text-[11px] min-w-0">{c.message}</span>
                 </div>
                 <span className="px-2.5 py-1 bg-amber-500 text-white font-black text-[10px] rounded-lg uppercase shrink-0 self-start sm:self-auto shadow-2xs">
                   {c.conflictType === 'combined_preemption' ? '✨ Combined Service Preempts Weekly' : '⚠️ Time Collision Warning'}
@@ -7494,7 +7673,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
           <span>Loading church calendar events...</span>
         </div>
       ) : filteredEvents.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-3">
+        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-8 sm:p-12 text-center space-y-3">
           <CalendarIcon size={48} className="mx-auto text-slate-300" />
           <h4 className="text-lg font-bold text-slate-800">No Church Events Found</h4>
           <p className="text-xs text-slate-500 max-w-sm mx-auto">
@@ -7502,7 +7681,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
           </p>
           <button
             onClick={openAddModal}
-            className="px-5 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-all cursor-pointer inline-flex items-center gap-2 mt-2"
+            className="min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-all cursor-pointer inline-flex items-center justify-center gap-2 mt-2"
           >
             <Plus size={16} /> Create New Event
           </button>
@@ -7525,30 +7704,30 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
       {/* --- ADD / EDIT EVENT MODAL --- */}
       {showFormModal && (
-        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-6 z-[100] overflow-y-auto">
-          <div className="bg-white rounded-3xl border border-slate-200 max-w-3xl w-full p-4 sm:p-7 shadow-2xl space-y-5 my-auto max-h-[92vh] flex flex-col">
+        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-6 z-[100] overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 max-w-3xl w-full p-4 sm:p-7 shadow-2xl space-y-4 sm:space-y-5 sm:my-auto max-h-[94vh] sm:max-h-[92vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="flex justify-between items-center pb-3.5 border-b border-slate-100 sticky top-0 bg-white/95 backdrop-blur-md z-20 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-600 to-indigo-800 text-white flex items-center justify-center font-black shadow-md shadow-indigo-200 shrink-0">
-                  <CalendarIcon size={22} />
+            <div className="flex justify-between items-start sm:items-center gap-2.5 pb-3.5 border-b border-slate-100 sticky top-0 bg-white/95 backdrop-blur-md z-20 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-gradient-to-br from-indigo-600 to-indigo-800 text-white flex items-center justify-center font-black shadow-md shadow-indigo-200 shrink-0">
+                  <CalendarIcon size={20} className="sm:w-[22px] sm:h-[22px]" />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h3 className="text-base sm:text-xl font-black text-slate-900 tracking-tight truncate">
                       {editingEvent ? 'Edit Church Program' : 'Create Church Event'}
                     </h3>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    <span className="px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
                       {editingEvent ? 'Update Mode' : 'New Program'}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">Configure event schedule, recurrence engine, venue, and dedicated ledger.</p>
+                  <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-snug">Configure event schedule, recurrence engine, venue, and dedicated ledger.</p>
                 </div>
               </div>
               <button 
                 type="button"
                 onClick={() => setShowFormModal(false)} 
-                className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
                 aria-label="Close modal"
               >
                 <X size={20} />
@@ -7556,15 +7735,15 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
             </div>
 
             {/* Scrollable Form Content */}
-            <form id="event-form" onSubmit={handleSaveEvent} className="space-y-5 text-xs overflow-y-auto pr-1 flex-1">
+            <form id="event-form" onSubmit={handleSaveEvent} className="space-y-4 sm:space-y-5 text-xs overflow-y-auto overflow-x-hidden pr-0.5 sm:pr-1 flex-1 min-w-0">
               {/* SECTION 1: PROGRAM IDENTITY & DETAILS */}
-              <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-3.5">
+              <div className="bg-slate-50/80 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 space-y-3.5 min-w-0">
                 <div className="flex items-center gap-2 text-slate-900 font-extrabold text-xs uppercase tracking-wide">
-                  <Sparkles size={16} className="text-indigo-600" />
+                  <Sparkles size={16} className="text-indigo-600 shrink-0" />
                   <span>Program Identity & Details</span>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="font-extrabold text-slate-700 uppercase block mb-1">Program Title *</label>
                   <input
                     type="text"
@@ -7572,17 +7751,17 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     placeholder="e.g. Annual Believers Prophetic Conference"
                     value={formTitle}
                     onChange={e => setFormTitle(e.target.value)}
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 font-bold text-slate-900 text-sm transition-all min-h-[44px]"
+                    className="w-full min-w-0 max-w-full p-3 bg-white border border-slate-200 rounded-xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 font-bold text-slate-900 text-sm transition-all min-h-[44px]"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                  <div className="min-w-0">
                     <label className="font-extrabold text-slate-700 uppercase block mb-1">Event Category</label>
                     <select
                       value={formCategory}
                       onChange={e => setFormCategory(e.target.value as any)}
-                      className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 transition-all min-h-[44px]"
+                      className="w-full min-w-0 truncate p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 transition-all min-h-[44px]"
                     >
                       {categoriesList.filter(c => c !== 'All').map(c => (
                         <option key={c} value={c}>{c}</option>
@@ -7590,12 +7769,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     </select>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-extrabold text-slate-700 uppercase block mb-1">Target Audience</label>
                     <select
                       value={formAudience}
                       onChange={e => setFormAudience(e.target.value as any)}
-                      className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 transition-all min-h-[44px]"
+                      className="w-full min-w-0 truncate p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 transition-all min-h-[44px]"
                     >
                       {audienceList.filter(a => a !== 'All').map(a => (
                         <option key={a} value={a}>{a}</option>
@@ -7604,79 +7783,79 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   </div>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="font-extrabold text-slate-700 uppercase block mb-1">Program Description & Overview</label>
                   <textarea
                     rows={3}
                     placeholder="Sermon theme, guest speakers, schedule notes, or special congregant instructions..."
                     value={formDescription}
                     onChange={e => setFormDescription(e.target.value)}
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none text-slate-800 font-medium leading-relaxed focus:border-indigo-500 transition-all"
+                    className="w-full min-w-0 p-3 bg-white border border-slate-200 rounded-xl outline-none text-slate-800 font-medium leading-relaxed focus:border-indigo-500 transition-all"
                   />
                 </div>
               </div>
 
               {/* SECTION 2: SCHEDULE, VENUE & PREEMPTION */}
-              <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-3.5">
+              <div className="bg-slate-50/80 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 space-y-3.5 min-w-0">
                 <div className="flex items-center gap-2 text-slate-900 font-extrabold text-xs uppercase tracking-wide">
-                  <Clock size={16} className="text-indigo-600" />
+                  <Clock size={16} className="text-indigo-600 shrink-0" />
                   <span>Schedule, Venue & Preemption Rules</span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                  <div className="min-w-0">
                     <label className="font-extrabold text-slate-700 uppercase block mb-1">Start Date & Time *</label>
                     <input
                       type="datetime-local"
                       required
                       value={formStartTime}
                       onChange={e => setFormStartTime(e.target.value)}
-                      className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-900 focus:border-indigo-500 transition-all min-h-[44px]"
+                      className="w-full min-w-0 max-w-full p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-900 focus:border-indigo-500 transition-all min-h-[44px]"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-extrabold text-slate-700 uppercase block mb-1">End Date & Time *</label>
                     <input
                       type="datetime-local"
                       required
                       value={formEndTime}
                       onChange={e => setFormEndTime(e.target.value)}
-                      className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-900 focus:border-indigo-500 transition-all min-h-[44px]"
+                      className="w-full min-w-0 max-w-full p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-900 focus:border-indigo-500 transition-all min-h-[44px]"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                  <div className="min-w-0">
                     <label className="font-extrabold text-slate-700 uppercase block mb-1">Venue / Physical Location</label>
                     <input
                       type="text"
                       value={formLocation}
                       onChange={e => setFormLocation(e.target.value)}
                       placeholder="e.g. Grace Cathedral Main Sanctuary"
-                      className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none text-slate-900 font-medium focus:border-indigo-500 transition-all min-h-[44px]"
+                      className="w-full min-w-0 max-w-full p-3 bg-white border border-slate-200 rounded-xl outline-none text-slate-900 font-medium focus:border-indigo-500 transition-all min-h-[44px]"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-extrabold text-slate-700 uppercase block mb-1">Host Ministry / Department</label>
                     <input
                       type="text"
                       value={formOrganizer}
                       onChange={e => setFormOrganizer(e.target.value)}
                       placeholder="e.g. Pastoral Directorate or Youth Ministry"
-                      className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none text-slate-900 font-medium focus:border-indigo-500 transition-all min-h-[44px]"
+                      className="w-full min-w-0 max-w-full p-3 bg-white border border-slate-200 rounded-xl outline-none text-slate-900 font-medium focus:border-indigo-500 transition-all min-h-[44px]"
                     />
                   </div>
                 </div>
 
                 {/* Event Location GPS Configuration & Map Preview */}
-                <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                    <div>
+                <div className="p-3 sm:p-4 bg-white rounded-2xl border border-slate-200 space-y-3 min-w-0">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-100 pb-2.5">
+                    <div className="min-w-0">
                       <span className="font-extrabold text-slate-800 text-xs flex items-center gap-1.5">
-                        <MapPin size={15} className="text-indigo-600" />
+                        <MapPin size={15} className="text-indigo-600 shrink-0" />
                         <span>Venue GPS Map Coordinates</span>
                       </span>
                       <p className="text-[11px] text-slate-500 mt-0.5">
@@ -7729,7 +7908,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                           setEventGpsLoading(false);
                         }
                       }}
-                      className="min-h-[38px] px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-800 font-bold rounded-xl text-[11px] border border-emerald-200 transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-3.5 py-2 sm:py-1.5 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-800 font-bold rounded-xl text-[11px] border border-emerald-200 transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
                     >
                       {eventGpsLoading ? (
                         <RefreshCw size={13} className="animate-spin text-emerald-700" />
@@ -7809,12 +7988,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   )}
 
                   {/* Quick Place Search or Paste Coordinates / Google Maps URL */}
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5 min-w-0">
                     <label className="font-bold text-slate-600 block">
                       Find Address / Venue or Paste Google Maps Coordinates
                     </label>
                     <div className="flex flex-col sm:flex-row gap-2">
-                      <div className="relative flex-1">
+                      <div className="relative flex-1 min-w-0">
                         <Search
                           size={14}
                           className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
@@ -7866,7 +8045,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             }
                           }}
                           placeholder="e.g. Circular Road, Freetown or 8.484, -13.229"
-                          className="w-full min-h-[40px] pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:border-indigo-500 outline-none"
+                          className="w-full min-w-0 min-h-[44px] sm:min-h-[40px] pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:border-indigo-500 outline-none"
                         />
                       </div>
                       <button
@@ -7907,7 +8086,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             setVenueSearching(false);
                           }
                         }}
-                        className="min-h-[40px] px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs cursor-pointer transition-colors whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5"
+                        className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs cursor-pointer transition-colors whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5"
                       >
                         {venueSearching ? <RefreshCw size={13} className="animate-spin" /> : <MapPin size={13} />}
                         <span>{venueSearching ? 'Searching...' : 'Find on Map'}</span>
@@ -7936,9 +8115,9 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                                 sourceLabel: 'Verified Place'
                               });
                             }}
-                            className="w-full px-3 py-2 text-left hover:bg-indigo-50 transition-colors cursor-pointer flex items-start justify-between gap-2"
+                            className="w-full px-3 py-2.5 sm:py-2 text-left hover:bg-indigo-50 transition-colors cursor-pointer flex items-start justify-between gap-2 min-w-0"
                           >
-                            <span className="text-[11px] font-semibold text-slate-800 leading-snug">
+                            <span className="text-[11px] font-semibold text-slate-800 leading-snug min-w-0">
                               {hit.displayName}
                             </span>
                             <span className="text-[10px] font-mono text-indigo-700 shrink-0 tabular-nums">
@@ -7950,9 +8129,9 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="font-bold text-slate-600 block mb-1">Latitude (° N/S)</label>
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                    <div className="min-w-0">
+                      <label className="font-bold text-slate-600 block mb-1 truncate">Latitude (° N/S)</label>
                       <input
                         type="text"
                         inputMode="decimal"
@@ -7977,12 +8156,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             setFormLatInput(String(formLatitude));
                           }
                         }}
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold tabular-nums focus:bg-white focus:border-indigo-500 outline-none"
+                        className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold tabular-nums focus:bg-white focus:border-indigo-500 outline-none"
                       />
                     </div>
 
-                    <div>
-                      <label className="font-bold text-slate-600 block mb-1">Longitude (° E/W)</label>
+                    <div className="min-w-0">
+                      <label className="font-bold text-slate-600 block mb-1 truncate">Longitude (° E/W)</label>
                       <input
                         type="text"
                         inputMode="decimal"
@@ -8007,11 +8186,11 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             setFormLngInput(String(formLongitude));
                           }
                         }}
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold tabular-nums focus:bg-white focus:border-indigo-500 outline-none"
+                        className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold tabular-nums focus:bg-white focus:border-indigo-500 outline-none"
                       />
                     </div>
 
-                    <div className="sm:col-span-2">
+                    <div className="col-span-2 min-w-0">
                       <label className="font-bold text-slate-600 block mb-1">Location Preset</label>
                       <select
                         onChange={e => {
@@ -8039,7 +8218,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             });
                           }
                         }}
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 cursor-pointer"
+                        className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 cursor-pointer"
                       >
                         <option value="">-- Choose Preset Location --</option>
                         {PRESET_GPS_LOCATIONS.map((loc, idx) => (
@@ -8058,7 +8237,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                       title={formTitle || 'Event Venue'}
                       subtitle={formLocation}
                       sourceLabel={eventGpsStatus?.sourceLabel}
-                      height="260px"
+                      height="220px"
                     />
                   </div>
                 </div>
@@ -8081,10 +8260,10 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
               </div>
 
               {/* SECTION 3: BANNER MEDIA & VIRTUAL STREAM */}
-              <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-3.5">
-                <div className="flex items-center justify-between">
+              <div className="bg-slate-50/80 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 space-y-3.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
                   <label className="font-extrabold text-slate-900 uppercase text-xs flex items-center gap-2">
-                    <Upload size={16} className="text-indigo-600" />
+                    <Upload size={16} className="text-indigo-600 shrink-0" />
                     <span>Featured Banner & Live Broadcast</span>
                   </label>
                   <span className="text-[10px] text-slate-400 font-semibold">Upload or select preset</span>
@@ -8099,11 +8278,11 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                       className="w-full h-full object-cover"
                       referrerPolicy="no-referrer"
                     />
-                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent sm:bg-black/50 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex items-end justify-end p-2.5 sm:p-0 sm:items-center sm:justify-center gap-2">
                       <button
                         type="button"
                         onClick={() => setFormBannerImage('')}
-                        className="px-3 py-1.5 bg-rose-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 hover:bg-rose-700 cursor-pointer shadow-md"
+                        className="px-3 py-1.5 min-h-[36px] sm:min-h-0 bg-rose-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 hover:bg-rose-700 cursor-pointer shadow-md"
                       >
                         <Trash2 size={14} /> Remove Banner
                       </button>
@@ -8113,7 +8292,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <label className="flex items-center justify-center gap-2 p-3 bg-white border border-indigo-200 hover:border-indigo-500 rounded-xl cursor-pointer text-indigo-700 font-bold hover:bg-indigo-50/50 transition-all text-xs shadow-2xs min-h-[44px]">
-                    <Upload size={16} />
+                    <Upload size={16} className="shrink-0" />
                     <span>Upload Banner Photo</span>
                     <input
                       type="file"
@@ -8128,7 +8307,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     placeholder="Or paste banner image URL..."
                     value={formBannerImage}
                     onChange={e => setFormBannerImage(e.target.value)}
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none text-slate-800 font-medium text-xs focus:border-indigo-500 min-h-[44px]"
+                    className="w-full min-w-0 p-3 bg-white border border-slate-200 rounded-xl outline-none text-slate-800 font-medium text-xs focus:border-indigo-500 min-h-[44px]"
                   />
                 </div>
 
@@ -8155,7 +8334,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                 </div>
 
                 {/* Virtual Stream Link */}
-                <div className="p-3.5 bg-white rounded-2xl border border-slate-200 space-y-2">
+                <div className="p-3 sm:p-3.5 bg-white rounded-2xl border border-slate-200 space-y-2 min-w-0">
                   <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-800 text-xs">
                     <input
                       type="checkbox"
@@ -8167,14 +8346,14 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   </label>
 
                   {formIsVirtual && (
-                    <div className="pt-2">
+                    <div className="pt-2 min-w-0">
                       <label className="font-bold text-slate-600 block mb-1">Broadcast Link / Stream URL</label>
                       <input
                         type="text"
                         value={formVirtualLink}
                         onChange={e => setFormVirtualLink(e.target.value)}
                         placeholder="/portal/streaming or YouTube Live URL"
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none font-medium text-xs focus:bg-white focus:border-indigo-500"
+                        className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none font-medium text-xs focus:bg-white focus:border-indigo-500"
                       />
                     </div>
                   )}
@@ -8182,7 +8361,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
               </div>
 
               {/* SECTION 4: CONGREGANT RSVPS & CAPACITY */}
-              <div className="p-4 bg-indigo-50/60 rounded-2xl border border-indigo-200/80 space-y-3">
+              <div className="p-3.5 sm:p-4 bg-indigo-50/60 rounded-2xl border border-indigo-200/80 space-y-3 min-w-0">
                 <label className="flex items-center gap-2 cursor-pointer font-extrabold text-indigo-950 text-xs">
                   <input
                     type="checkbox"
@@ -8195,14 +8374,14 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
                 {formRegRequired && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    <div>
+                    <div className="min-w-0">
                       <label className="font-bold text-slate-700 block mb-1">Maximum Seat Capacity</label>
                       <input
                         type="number"
                         min={1}
                         value={formMaxAttendees}
                         onChange={e => setFormMaxAttendees(Number(e.target.value))}
-                        className="w-full p-2.5 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-900"
+                        className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-900 tabular-nums"
                       />
                     </div>
                   </div>
@@ -8210,19 +8389,19 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
               </div>
 
               {/* SECTION 5: RECURRENCE SCHEDULE ENGINE & TREASURY LEDGER */}
-              <div className="p-4 bg-gradient-to-br from-indigo-50/80 via-purple-50/50 to-slate-50 rounded-2xl border border-indigo-200/80 space-y-4">
-                <div className="flex items-center justify-between border-b border-indigo-100 pb-2.5">
-                  <div className="flex items-center gap-2 font-black text-indigo-950 text-xs uppercase tracking-wide">
-                    <Clock size={16} className="text-purple-600" />
+              <div className="p-3.5 sm:p-4 bg-gradient-to-br from-indigo-50/80 via-purple-50/50 to-slate-50 rounded-2xl border border-indigo-200/80 space-y-4 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2.5">
+                  <div className="flex items-center gap-2 font-black text-indigo-950 text-xs uppercase tracking-wide min-w-0">
+                    <Clock size={16} className="text-purple-600 shrink-0" />
                     <span>Recurrence Schedule Engine & Dedicated Treasury Account</span>
                   </div>
-                  <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/80 px-2.5 py-0.5 rounded-full border border-indigo-200">
+                  <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/80 px-2.5 py-0.5 rounded-full border border-indigo-200 shrink-0">
                     Autonomous Ledger
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                  <div className="min-w-0">
                     <label className="font-extrabold text-slate-700 uppercase block mb-1">Recurrence Schedule</label>
                     <select
                       value={formRecurrence}
@@ -8233,7 +8412,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                           setFormRecurrencePattern(`2nd Sunday of every month (Except January)`);
                         }
                       }}
-                      className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 min-h-[44px]"
+                      className="w-full min-w-0 truncate p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 min-h-[44px]"
                     >
                       <option value="one_time">⚡ One-Time Event</option>
                       <option value="weekly">📅 Weekly Program (Sundays / Midweek)</option>
@@ -8244,7 +8423,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     </select>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-extrabold text-slate-700 uppercase block mb-1">
                       {formRecurrence !== 'one_time' ? 'Cycle Budget Allowance (SLE)' : 'Target Event Budget (SLE)'}
                     </label>
@@ -8254,14 +8433,14 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                       value={formRecurringAllowance}
                       onChange={e => setFormRecurringAllowance(Number(e.target.value))}
                       placeholder="e.g. 15000"
-                      className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold font-mono text-slate-900 min-h-[44px]"
+                      className="w-full min-w-0 p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold font-mono tabular-nums text-slate-900 min-h-[44px]"
                     />
                   </div>
                 </div>
 
                 {/* Weekly Days Selector */}
                 {formRecurrence === 'weekly' && (
-                  <div className="p-3.5 bg-indigo-50/80 rounded-2xl border border-indigo-200 space-y-2">
+                  <div className="p-3 sm:p-3.5 bg-indigo-50/80 rounded-2xl border border-indigo-200 space-y-2">
                     <span className="font-extrabold text-indigo-950 text-xs uppercase tracking-wide block">
                       Select Active Service Days
                     </span>
@@ -8288,7 +8467,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                               const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
                               setFormRecurrencePattern(`Every week on ${nextDays.map(d => dayNames[d]).join(', ')}`);
                             }}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                            className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                               isSel ? 'bg-indigo-600 text-white shadow-2xs' : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
                             }`}
                           >
@@ -8302,18 +8481,18 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
                 {/* Quarterly Starting Month Anchor Selector */}
                 {formRecurrence === 'quarterly' && (
-                  <div className="p-3.5 bg-purple-50/90 rounded-2xl border border-purple-200 space-y-3">
-                    <div className="flex items-center justify-between">
+                  <div className="p-3 sm:p-3.5 bg-purple-50/90 rounded-2xl border border-purple-200 space-y-3 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-extrabold text-purple-950 text-xs uppercase tracking-wide">
                         Quarterly Anchor & Month Sequence
                       </span>
-                      <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-2.5 py-0.5 rounded-full">
+                      <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-2.5 py-0.5 rounded-full shrink-0">
                         Anchored Cycle
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
+                      <div className="min-w-0">
                         <label className="font-extrabold text-slate-700 text-[10px] uppercase block mb-1">Starting Anchor Month</label>
                         <select
                           value={formQuarterlyStartMonth}
@@ -8323,7 +8502,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             const seqStr = val === 11 ? 'Dec → Mar → Jun → Sep' : val === 0 ? 'Jan → Apr → Jul → Oct' : 'Mar → Jun → Sep → Dec';
                             setFormRecurrencePattern(`Quarterly on First Sunday (${seqStr})`);
                           }}
-                          className="w-full p-2.5 bg-white border border-purple-200 rounded-xl font-bold text-xs text-purple-900 outline-none cursor-pointer"
+                          className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-white border border-purple-200 rounded-xl font-bold text-xs text-purple-900 outline-none cursor-pointer"
                         >
                           <option value={11}>December Anchor (Dec → Mar → Jun → Sep)</option>
                           <option value={2}>March Anchor (Mar → Jun → Sep → Dec)</option>
@@ -8331,12 +8510,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                         </select>
                       </div>
 
-                      <div>
+                      <div className="min-w-0">
                         <label className="font-extrabold text-slate-700 text-[10px] uppercase block mb-1">Week Occurrence</label>
                         <select
                           value={formRecurrenceNth}
                           onChange={e => setFormRecurrenceNth(Number(e.target.value))}
-                          className="w-full p-2.5 bg-white border border-purple-200 rounded-xl font-bold text-xs text-purple-900 outline-none cursor-pointer"
+                          className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-white border border-purple-200 rounded-xl font-bold text-xs text-purple-900 outline-none cursor-pointer"
                         >
                           <option value={1}>1st Sunday of Quarter Month</option>
                           <option value={2}>2nd Sunday of Quarter Month</option>
@@ -8348,18 +8527,18 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
                 {/* Granular Ordinal Recurrence Controls for Nth Weekday & Month Exclusions */}
                 {(formRecurrence === 'nth_weekday_monthly' || formRecurrence === 'monthly') && (
-                  <div className="p-3.5 bg-purple-50/90 rounded-2xl border border-purple-200 space-y-3">
-                    <div className="flex items-center justify-between">
+                  <div className="p-3 sm:p-3.5 bg-purple-50/90 rounded-2xl border border-purple-200 space-y-3 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-extrabold text-purple-950 text-xs uppercase tracking-wide">
                         Ordinal Recurrence & Month Overrides
                       </span>
-                      <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
+                      <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full shrink-0">
                         Smart Recurrence Engine
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
+                      <div className="min-w-0">
                         <label className="font-extrabold text-slate-700 text-[10px] uppercase block mb-1">Standard Occurrence (Nth)</label>
                         <select
                           value={formRecurrenceNth}
@@ -8371,7 +8550,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             const excStr = formJanFirstSundayException ? ' (January = First Sunday)' : '';
                             setFormRecurrencePattern(`${nthStr} ${wNames[formRecurrenceWeekday]} of every month${excStr}`);
                           }}
-                          className="w-full p-2.5 bg-white border border-purple-200 rounded-xl font-bold text-xs text-purple-900 outline-none"
+                          className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-white border border-purple-200 rounded-xl font-bold text-xs text-purple-900 outline-none"
                         >
                           <option value={1}>1st (First Week)</option>
                           <option value={2}>2nd (Second Week)</option>
@@ -8381,7 +8560,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                         </select>
                       </div>
 
-                      <div>
+                      <div className="min-w-0">
                         <label className="font-extrabold text-slate-700 text-[10px] uppercase block mb-1">Weekday</label>
                         <select
                           value={formRecurrenceWeekday}
@@ -8393,7 +8572,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             const excStr = formJanFirstSundayException ? ' (January = First Sunday)' : '';
                             setFormRecurrencePattern(`${nthStr} ${wNames[val]} of every month${excStr}`);
                           }}
-                          className="w-full p-2.5 bg-white border border-purple-200 rounded-xl font-bold text-xs text-purple-900 outline-none"
+                          className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-white border border-purple-200 rounded-xl font-bold text-xs text-purple-900 outline-none"
                         >
                           <option value={0}>Sunday</option>
                           <option value={1}>Monday</option>
@@ -8498,7 +8677,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   );
                 })()}
 
-                <div className="p-3.5 bg-white rounded-2xl border border-slate-200 space-y-3">
+                <div className="p-3 sm:p-3.5 bg-white rounded-2xl border border-slate-200 space-y-3 min-w-0">
                   <label className="flex items-center gap-2.5 cursor-pointer font-extrabold text-slate-900 text-xs">
                     <input
                       type="checkbox"
@@ -8513,19 +8692,19 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   </p>
 
                   {formHasFundingAccount && (
-                    <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <div>
+                    <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                      <div className="min-w-0">
                         <label className="font-extrabold text-slate-700 uppercase block mb-1">Recurrence Pattern Description</label>
                         <input
                           type="text"
                           value={formRecurrencePattern}
                           onChange={e => setFormRecurrencePattern(e.target.value)}
                           placeholder="e.g. 2nd Sunday of every month (Except January)"
-                          className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none font-medium text-xs min-h-[44px]"
+                          className="w-full min-w-0 p-3 bg-white border border-slate-200 rounded-xl outline-none font-medium text-xs min-h-[44px]"
                         />
                       </div>
 
-                      <div>
+                      <div className="min-w-0">
                         <label className="font-extrabold text-slate-700 uppercase block mb-1">Dedicated Event Account Number</label>
                         <div className="relative">
                           <input
@@ -8533,12 +8712,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             value={formAccountNumber}
                             onChange={e => setFormAccountNumber(e.target.value)}
                             placeholder="e.g. EVT-ACC-2026-001"
-                            className="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none font-mono font-bold text-indigo-950 text-xs min-h-[44px]"
+                            className="w-full min-w-0 p-3 pr-16 bg-white border border-slate-200 rounded-xl outline-none font-mono font-bold text-indigo-950 text-xs min-h-[44px]"
                           />
                           <button
                             type="button"
                             onClick={() => setFormAccountNumber(`EVT-ACC-2026-${Math.floor(100 + Math.random() * 900)}`)}
-                            className="absolute right-2 top-2 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer transition-colors"
+                            className="absolute right-1.5 top-1.5 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer transition-colors"
                           >
                             Regen
                           </button>
@@ -8551,13 +8730,13 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
             </form>
 
             {/* Compact Action Footer */}
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0 bg-white z-20">
-              <div className="flex items-center gap-1.5">
-                <label className="font-extrabold text-slate-500 text-[11px] hidden xs:inline">Status:</label>
+            <div className="pt-3 sm:pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-2 shrink-0 bg-white z-20">
+              <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
+                <label className="font-extrabold text-slate-500 text-[11px]">Status:</label>
                 <select
                   value={formStatus}
                   onChange={e => setFormStatusState(e.target.value as any)}
-                  className="px-2 py-1 bg-slate-100 border border-slate-200 rounded-lg font-bold text-xs text-slate-800 cursor-pointer outline-none focus:border-indigo-500"
+                  className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-2.5 sm:px-2 py-1.5 sm:py-1 bg-slate-100 border border-slate-200 rounded-lg font-bold text-xs text-slate-800 cursor-pointer outline-none focus:border-indigo-500"
                 >
                   <option value="upcoming">Upcoming</option>
                   <option value="ongoing">Ongoing</option>
@@ -8566,18 +8745,18 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                 </select>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
                 <button 
                   type="button" 
                   onClick={() => setShowFormModal(false)} 
-                  className="px-3 py-2 font-bold text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer text-xs"
+                  className="min-h-[44px] sm:min-h-0 px-3 py-2 font-bold text-slate-600 sm:text-slate-500 hover:text-slate-800 bg-slate-100 sm:bg-transparent rounded-xl sm:rounded-lg hover:bg-slate-200 sm:hover:bg-slate-100 transition-colors cursor-pointer text-xs flex items-center justify-center"
                 >
                   Cancel
                 </button>
                 <button 
                   type="submit" 
                   form="event-form"
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl shadow-sm transition-all cursor-pointer text-xs flex items-center gap-1.5"
+                  className="min-h-[44px] sm:min-h-0 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl shadow-sm transition-all cursor-pointer text-xs flex items-center justify-center gap-1.5"
                 >
                   <Check size={15} />
                   <span>{editingEvent ? 'Save Changes' : 'Publish Event'}</span>
@@ -8590,38 +8769,42 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
       {/* --- ATTENDEE / ROSTER MODAL --- */}
       {showRosterModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-[100] overflow-y-auto">
-          <div className="bg-white rounded-3xl border border-slate-200 max-w-2xl w-full p-4 sm:p-6 shadow-2xl space-y-4 my-auto max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-start pb-3 border-b border-slate-100 sticky top-0 bg-white z-10">
-              <div>
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-6 z-[100] overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 max-w-2xl w-full p-4 sm:p-6 shadow-2xl space-y-4 sm:my-auto max-h-[94vh] sm:max-h-[92vh] overflow-y-auto">
+            <div className="flex flex-col sm:flex-row justify-between items-start gap-2.5 sm:gap-3 pb-3 border-b border-slate-100 sticky top-0 bg-white z-10">
+              <div className="min-w-0 w-full sm:w-auto">
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800">
                   RSVP Roster Sheet
                 </span>
-                <h3 className="text-lg sm:text-xl font-black text-slate-900 mt-1">{showRosterModal.title}</h3>
+                <h3 className="text-base sm:text-xl font-black text-slate-900 mt-1 break-words">{showRosterModal.title}</h3>
                 <p className="text-xs text-slate-500">
                   {showRosterModal.registered_count || 0} Registered Congregants • Capacity: {showRosterModal.max_attendees || 'Unlimited'}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0">
                 <button
                   onClick={() => exportRosterCSV(showRosterModal)}
-                  className="px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[40px] sm:min-h-0 px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download size={14} /> Export CSV
                 </button>
-                <button onClick={() => setShowRosterModal(null)} className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 cursor-pointer">
+                <button
+                  onClick={() => setShowRosterModal(null)}
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 cursor-pointer"
+                  aria-label="Close modal"
+                >
                   <X size={20} />
                 </button>
               </div>
             </div>
 
             {/* Manual Add Form */}
-            <form onSubmit={handleManualRegisterMember} className="p-3 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 text-xs">
+            <form onSubmit={handleManualRegisterMember} className="p-3 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 text-xs min-w-0">
               <span className="font-extrabold text-slate-800 block">➕ Manually Add Congregant RSVP</span>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-2">
+                <div className="min-w-0">
                   <label className="font-bold text-slate-500 block mb-0.5">Select Existing Member</label>
                   <select
                     value={manualMemberId}
@@ -8634,7 +8817,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                         setManualPhone(m.phone || '');
                       }
                     }}
-                    className="w-full p-2 bg-white border border-slate-200 rounded-xl outline-none font-medium"
+                    className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 sm:p-2 bg-white border border-slate-200 rounded-xl outline-none font-medium"
                   >
                     <option value="">-- Or enter visitor details below --</option>
                     {members.map(m => (
@@ -8643,7 +8826,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   </select>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="font-bold text-slate-500 block mb-0.5">Full Name *</label>
                   <input
                     type="text"
@@ -8651,13 +8834,13 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     placeholder="John Doe"
                     value={manualName}
                     onChange={e => setManualName(e.target.value)}
-                    className="w-full p-2 bg-white border border-slate-200 rounded-xl outline-none"
+                    className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 sm:p-2 bg-white border border-slate-200 rounded-xl outline-none"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-2">
+                <div className="min-w-0">
                   <label className="font-bold text-slate-500 block mb-0.5">Email *</label>
                   <input
                     type="email"
@@ -8665,17 +8848,17 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     placeholder="john@example.com"
                     value={manualEmail}
                     onChange={e => setManualEmail(e.target.value)}
-                    className="w-full p-2 bg-white border border-slate-200 rounded-xl outline-none"
+                    className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 sm:p-2 bg-white border border-slate-200 rounded-xl outline-none"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="font-bold text-slate-500 block mb-0.5">Phone</label>
                   <input
                     type="text"
                     placeholder="+1 (555) 000-0000"
                     value={manualPhone}
                     onChange={e => setManualPhone(e.target.value)}
-                    className="w-full p-2 bg-white border border-slate-200 rounded-xl outline-none"
+                    className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 sm:p-2 bg-white border border-slate-200 rounded-xl outline-none"
                   />
                 </div>
               </div>
@@ -8683,7 +8866,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-all shadow-sm cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-all shadow-sm cursor-pointer"
                 >
                   Confirm RSVP Registration
                 </button>
@@ -8692,41 +8875,42 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
             {/* Registered Attendee List */}
             <div className="space-y-3">
-              <div className="flex justify-between items-center text-xs">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 text-xs">
                 <span className="font-extrabold text-slate-700">Registered Attendees List</span>
                 <input
                   type="text"
                   placeholder="Filter roster..."
                   value={rosterSearch}
                   onChange={e => setRosterSearch(e.target.value)}
-                  className="p-1.5 px-3 bg-slate-50 border rounded-lg text-xs outline-none"
+                  className="w-full sm:w-auto min-h-[40px] sm:min-h-0 p-2 sm:p-1.5 px-3 bg-slate-50 border rounded-lg text-xs outline-none"
                 />
               </div>
 
-              <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+              <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5 sm:pr-1">
                 {registrations
                   .filter(r => r.event_id === showRosterModal.id)
                   .filter(r => r.member_name.toLowerCase().includes(rosterSearch.toLowerCase()) || r.email.toLowerCase().includes(rosterSearch.toLowerCase()))
                   .map(reg => (
-                    <div key={reg.id} className="p-3 bg-white rounded-2xl border border-slate-200 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-3">
+                    <div key={reg.id} className="p-3 bg-white rounded-2xl border border-slate-200 flex items-center justify-between gap-2 text-xs min-w-0">
+                      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                         <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-black flex items-center justify-center text-xs shrink-0">
                           {reg.member_name.charAt(0)}
                         </div>
-                        <div>
-                          <p className="font-extrabold text-slate-900">{reg.member_name}</p>
-                          <p className="text-[10px] text-slate-400">{reg.email} {reg.phone ? `• ${reg.phone}` : ''}</p>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-extrabold text-slate-900 truncate">{reg.member_name}</p>
+                          <p className="text-[10px] text-slate-400 truncate">{reg.email} {reg.phone ? `• ${reg.phone}` : ''}</p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                         <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-md text-[10px] font-black uppercase">
                           {reg.status}
                         </span>
                         <button
                           onClick={() => handleRemoveRegistration(reg.id)}
-                          className="p-1 text-slate-300 hover:text-rose-600 rounded cursor-pointer"
+                          className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
                           title="Remove registration"
+                          aria-label="Remove registration"
                         >
                           <X size={14} />
                         </button>
@@ -8744,94 +8928,101 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
       )}
       {/* --- SINGLE OCCURRENCE OVERRIDE MODAL --- */}
       {showOverrideModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[110]">
-          <div className="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-              <div>
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-[110] overflow-y-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 max-w-md w-full p-4 sm:p-6 shadow-2xl space-y-4 my-auto max-h-[92vh] overflow-y-auto">
+            <div className="flex justify-between items-start gap-2 pb-3 border-b border-slate-100">
+              <div className="min-w-0">
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-900">
                   Single Occurrence Scope Override
                 </span>
-                <h3 className="text-lg font-black text-slate-900 mt-1">{showOverrideModal.event_title}</h3>
+                <h3 className="text-base sm:text-lg font-black text-slate-900 mt-1 break-words">{showOverrideModal.event_title}</h3>
                 <p className="text-xs text-slate-500">Scheduled Date: {showOverrideModal.occurrence_date}</p>
               </div>
-              <button onClick={() => setShowOverrideModal(null)} className="text-slate-400 hover:text-slate-600">
+              <button
+                onClick={() => setShowOverrideModal(null)}
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 cursor-pointer shrink-0"
+                aria-label="Close modal"
+              >
                 <X size={20} />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="space-y-3 text-xs min-w-0">
               <label className="font-extrabold text-slate-700 block">Select Scope Action for this Date Only</label>
               <div className="space-y-2">
-                <label className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer font-bold text-slate-800">
+                <label className="flex items-center gap-2.5 p-3 sm:p-2.5 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer font-bold text-slate-800">
                   <input
                     type="radio"
                     name="occAction"
                     checked={overrideAction === 'reschedule'}
                     onChange={() => setOverrideAction('reschedule')}
+                    className="shrink-0"
                   />
                   <span>⏰ Reschedule Start Time for this Date Only</span>
                 </label>
 
-                <label className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer font-bold text-slate-800">
+                <label className="flex items-center gap-2.5 p-3 sm:p-2.5 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer font-bold text-slate-800">
                   <input
                     type="radio"
                     name="occAction"
                     checked={overrideAction === 'cancel'}
                     onChange={() => setOverrideAction('cancel')}
+                    className="shrink-0"
                   />
                   <span>🚫 Cancel this Specific Occurrence (e.g. Special Convention)</span>
                 </label>
 
-                <label className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer font-bold text-slate-800">
+                <label className="flex items-center gap-2.5 p-3 sm:p-2.5 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer font-bold text-slate-800">
                   <input
                     type="radio"
                     name="occAction"
                     checked={overrideAction === 'modify'}
                     onChange={() => setOverrideAction('modify')}
+                    className="shrink-0"
                   />
                   <span>📍 Change Venue / Location for this Date Only</span>
                 </label>
               </div>
 
               {overrideAction === 'reschedule' && (
-                <div>
+                <div className="min-w-0">
                   <label className="font-bold text-slate-600 block mb-1">New Start Time for {showOverrideModal.occurrence_date}</label>
                   <input
                     type="datetime-local"
                     value={overrideNewTime}
                     onChange={e => setOverrideNewTime(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    className="w-full min-w-0 max-w-full min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold"
                   />
                 </div>
               )}
 
               {overrideAction === 'modify' && (
-                <div>
+                <div className="min-w-0">
                   <label className="font-bold text-slate-600 block mb-1">New Venue / Location for {showOverrideModal.occurrence_date}</label>
                   <input
                     type="text"
                     placeholder="e.g. Main Courtyard or Youth Auditorium"
                     value={overrideNewLocation}
                     onChange={e => setOverrideNewLocation(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold"
                   />
                 </div>
               )}
 
-              <div>
+              <div className="min-w-0">
                 <label className="font-bold text-slate-600 block mb-1">Reason / Exemption Notes</label>
                 <input
                   type="text"
                   placeholder="e.g. Moved start time from 9 AM to 10 AM due to National Convention"
                   value={overrideNotes}
                   onChange={e => setOverrideNotes(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button onClick={() => setShowOverrideModal(null)} className="px-4 py-2 text-slate-500 font-bold cursor-pointer">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t border-slate-100">
+              <button onClick={() => setShowOverrideModal(null)} className="min-h-[44px] sm:min-h-0 px-4 py-2 text-slate-600 sm:text-slate-500 bg-slate-100 sm:bg-transparent rounded-xl font-bold cursor-pointer">
                 Cancel
               </button>
               <button
@@ -8857,7 +9048,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   setShowOverrideModal(null);
                   fetchEventsData();
                 }}
-                className="px-5 py-2.5 bg-purple-700 text-white font-black rounded-xl hover:bg-purple-800 shadow-md cursor-pointer"
+                className="min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-purple-700 text-white font-black rounded-xl hover:bg-purple-800 shadow-md cursor-pointer"
               >
                 Save Occurrence Exemption
               </button>
@@ -8868,17 +9059,21 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
       {/* --- ATTENDANCE TRACKER MODAL --- */}
       {showAttendanceModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[110]">
-          <div className="bg-white rounded-3xl border border-slate-200 max-w-sm w-full p-6 shadow-2xl space-y-4">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <div>
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-[110] overflow-y-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 max-w-sm w-full p-4 sm:p-6 shadow-2xl space-y-4 my-auto max-h-[92vh] overflow-y-auto">
+            <div className="flex justify-between items-start gap-2 pb-2 border-b border-slate-100">
+              <div className="min-w-0">
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800">
                   Record Attendance Headcount
                 </span>
-                <h3 className="text-base font-black text-slate-900 mt-1">{showAttendanceModal.event_title}</h3>
+                <h3 className="text-base font-black text-slate-900 mt-1 break-words">{showAttendanceModal.event_title}</h3>
                 <p className="text-xs text-slate-500">Date: {showAttendanceModal.occurrence_date}</p>
               </div>
-              <button onClick={() => setShowAttendanceModal(null)} className="text-slate-400 hover:text-slate-600">
+              <button
+                onClick={() => setShowAttendanceModal(null)}
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 cursor-pointer shrink-0"
+                aria-label="Close modal"
+              >
                 <X size={18} />
               </button>
             </div>
@@ -8890,12 +9085,12 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                 min={0}
                 value={attendanceHeadcount}
                 onChange={e => setAttendanceHeadcount(Number(e.target.value))}
-                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-black text-emerald-700 text-lg outline-none"
+                className="w-full min-h-[44px] p-3 bg-slate-50 border border-slate-200 rounded-xl font-black text-emerald-700 text-lg tabular-nums outline-none"
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button onClick={() => setShowAttendanceModal(null)} className="px-4 py-2 text-slate-500 font-bold cursor-pointer">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t border-slate-100">
+              <button onClick={() => setShowAttendanceModal(null)} className="min-h-[44px] sm:min-h-0 px-4 py-2 text-slate-600 sm:text-slate-500 bg-slate-100 sm:bg-transparent rounded-xl font-bold cursor-pointer">
                 Cancel
               </button>
               <button
@@ -8904,7 +9099,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   setShowAttendanceModal(null);
                   fetchEventsData();
                 }}
-                className="px-5 py-2.5 bg-emerald-600 text-white font-black rounded-xl hover:bg-emerald-700 shadow-md cursor-pointer"
+                className="min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-emerald-600 text-white font-black rounded-xl hover:bg-emerald-700 shadow-md cursor-pointer"
               >
                 Save Attendance
               </button>

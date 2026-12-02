@@ -303,9 +303,9 @@ const Navbar = ({
         inPortal
           ? 'sticky top-0 z-30 w-full'
           : 'fixed top-0 inset-x-0 z-40 shadow-sm'
-      } h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 flex items-center justify-between gap-3 px-4 sm:px-6`}
+      } h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6`}
     >
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
         {/* Mobile Hamburger Menu Toggle (Portal only) */}
         {inPortal && profile && onToggleMobileMenu && (
           <button
@@ -319,7 +319,7 @@ const Navbar = ({
         )}
 
         {/* Brand Logo & Title: Always shown on public Navbar, and on mobile (< md) in Portal */}
-        <div className={`flex items-center gap-2.5 min-w-0 ${inPortal ? 'md:hidden' : ''}`}>
+        <div className={`flex items-center gap-2 sm:gap-2.5 min-w-0 ${inPortal ? 'md:hidden' : ''}`}>
           <Link to="/" className="w-9 h-9 sm:w-10 sm:h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-extrabold shadow-md shadow-indigo-100 hover:bg-indigo-700 transition-colors overflow-hidden shrink-0">
             {churchProfile.logo_url ? (
               <img src={churchProfile.logo_url} alt="Logo" className="w-full h-full object-cover" />
@@ -328,11 +328,11 @@ const Navbar = ({
             )}
           </Link>
           <div className="flex flex-col min-w-0">
-            <Link to="/" className="text-lg sm:text-xl font-black text-slate-900 leading-none tracking-tight truncate">
+            <Link to="/" className="text-base sm:text-xl font-black text-slate-900 leading-none tracking-tight truncate">
               {renderStyledMainTitle(churchProfile.main_title || 'FaithConnect')}
             </Link>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="text-[10px] font-bold text-slate-600 uppercase tracking-tight truncate max-w-[160px] sm:max-w-[240px]">
+              <span className="text-[10px] font-bold text-slate-600 uppercase tracking-tight truncate max-w-[130px] sm:max-w-[240px]">
                 {churchProfile.subtle_title || 'Grace Cathedral'}
               </span>
             </div>
@@ -1466,12 +1466,12 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
   ];
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-20 md:pb-12">
+    <div className="space-y-4 sm:space-y-6 pb-8 sm:pb-12">
       {/* Primary Church Welcome & Broadcast Focal Hero */}
-      <section className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-5 sm:p-7 lg:p-8 text-white">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2.5 max-w-2xl min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-indigo-200 font-semibold">
+      <section className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-4 sm:p-7 lg:p-8 text-white">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
+          <div className="space-y-2 sm:space-y-2.5 max-w-2xl min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-indigo-200 font-semibold">
               <span className="text-amber-300 font-bold">{mainBrandTitle}</span>
               <span aria-hidden="true">·</span>
               <span>{campusLabel}</span>
@@ -1479,7 +1479,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
               <span className="capitalize">{formattedRole}</span>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
+            <h1 className="text-xl sm:text-3xl font-black tracking-tight text-white leading-tight break-words">
               Welcome, {profile?.first_name || 'Beloved'}
             </h1>
 
@@ -1492,7 +1492,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
             {liveStream ? (
               <Link
                 to="/portal/streaming"
-                className="min-h-[42px] px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-[42px] px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
               >
                 <Radio size={15} className="shrink-0" />
                 <span>Join Live Stream ({liveStream.view_count || 148})</span>
@@ -1500,7 +1500,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
             ) : (
               <Link
                 to="/portal/streaming"
-                className="min-h-[42px] px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-[42px] px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
               >
                 <Play size={15} className="shrink-0" />
                 <span>Watch Worship Stream</span>
@@ -1509,7 +1509,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
 
             <Link
               to="/portal/giving"
-              className="min-h-[42px] px-4 py-2.5 bg-white/10 hover:bg-white/15 border border-white/15 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[42px] px-4 py-2.5 bg-white/10 hover:bg-white/15 border border-white/15 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <DollarSign size={15} className="shrink-0 text-emerald-300" />
               <span>Give Tithe & Offering</span>
@@ -1520,18 +1520,18 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
 
       {/* Live Broadcast Alert Strip (shown only during active stream) */}
       {liveStream && (
-        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 bg-rose-600 text-white rounded-xl flex items-center justify-center shrink-0">
-              <Radio size={20} />
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-start sm:items-center gap-3 sm:gap-3.5 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-rose-600 text-white rounded-xl flex items-center justify-center shrink-0">
+              <Radio size={18} className="sm:w-5 sm:h-5" />
             </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs">
                 <span className="font-black text-rose-700 uppercase tracking-wide">Live Sanctuary Broadcast</span>
                 <span aria-hidden="true" className="text-rose-300">·</span>
                 <span className="font-bold text-rose-700 tabular-nums">{liveStream.view_count || 148} worshipping online</span>
               </div>
-              <h3 className="text-sm sm:text-base font-black text-slate-900 mt-0.5 truncate">{liveStream.title}</h3>
+              <h3 className="text-sm sm:text-base font-black text-slate-900 mt-0.5 line-clamp-2 sm:truncate">{liveStream.title}</h3>
               {liveStream.description && (
                 <p className="text-xs text-slate-600 line-clamp-1">{liveStream.description}</p>
               )}
@@ -1540,7 +1540,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
 
           <Link
             to="/portal/streaming"
-            className="w-full sm:w-auto min-h-[40px] px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
           >
             <Play size={14} fill="currentColor" />
             <span>Open Broadcast</span>
@@ -1550,8 +1550,8 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
 
       {/* Compact Milestone Celebrations Strip (when applicable) */}
       {showCelebrationToast && celebrations.length > 0 && (
-        <section className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-3">
+        <section className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2.5 sm:gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles size={16} className="text-amber-700 shrink-0" />
               <h2 className="text-sm font-black text-slate-900 truncate">Personal Milestone Celebrations</h2>
@@ -1559,7 +1559,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
             <button
               type="button"
               onClick={() => setShowCelebrationToast(false)}
-              className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-amber-100 rounded-lg transition-colors cursor-pointer shrink-0"
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-1.5 text-slate-500 hover:text-slate-800 hover:bg-amber-100 rounded-lg transition-colors cursor-pointer shrink-0 flex items-center justify-center"
               aria-label="Dismiss celebrations"
             >
               <X size={16} />
@@ -1572,9 +1572,9 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
               return (
                 <div
                   key={item.id}
-                  className="bg-white border border-amber-200/80 rounded-xl p-4 flex flex-col justify-between gap-3"
+                  className="bg-white border border-amber-200/80 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between gap-3"
                 >
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2 text-[11px] font-bold text-amber-800">
                       <span>{item.isToday ? 'Today' : 'This Month'}</span>
                       <span aria-hidden="true">·</span>
@@ -1582,15 +1582,15 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
                       <span aria-hidden="true">·</span>
                       <span>{campusLabel}</span>
                     </div>
-                    <h3 className="text-sm font-black text-slate-900">{item.title}</h3>
+                    <h3 className="text-sm font-black text-slate-900 break-words">{item.title}</h3>
                     <p className="text-xs text-slate-600 leading-relaxed">{item.description}</p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 pt-1">
                     {item.type === 'baptism' && (
                       <Link
                         to="/portal/profile"
-                        className="min-h-[36px] px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                        className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-lg text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                       >
                         <Award size={14} className="text-amber-700 shrink-0" />
                         <span>View Certificate</span>
@@ -1601,7 +1601,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
                       type="button"
                       onClick={() => setBlessingClaimed(prev => ({ ...prev, [item.id]: true }))}
                       disabled={claimed}
-                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                      className={`w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
                         claimed
                           ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 cursor-default'
                           : 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
@@ -1619,24 +1619,24 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
       )}
 
       {/* Quick Action Navigation Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {quickActions.map((action) => {
           const IconComp = action.icon;
           return (
             <Link
               key={action.to}
               to={action.to}
-              className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 hover:border-indigo-300 transition-colors group flex items-start gap-3.5 min-w-0"
+              className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 hover:border-indigo-300 transition-colors group flex items-center sm:items-start gap-3 sm:gap-3.5 min-w-0 min-h-[68px]"
             >
-              <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-colors ${action.iconClasses}`}>
-                <IconComp size={20} />
+              <div className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shrink-0 transition-colors ${action.iconClasses}`}>
+                <IconComp size={19} className="sm:w-5 sm:h-5" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-bold text-slate-900 text-sm truncate">{action.title}</h3>
                   <ChevronRight size={15} className="text-slate-400 group-hover:text-indigo-600 shrink-0 transition-colors" />
                 </div>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">{action.description}</p>
+                <p className="text-xs text-slate-500 mt-0.5 sm:mt-1 leading-relaxed line-clamp-2 sm:line-clamp-none">{action.description}</p>
               </div>
             </Link>
           );
@@ -1644,19 +1644,19 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
       </section>
 
       {/* Main 12-Column Overview Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 sm:gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
         {/* LEFT COLUMN (8 cols on xl+): Weekly Gatherings, Upcoming Events & Family Milestones */}
-        <div className="xl:col-span-8 space-y-5 sm:space-y-6 min-w-0">
+        <div className="xl:col-span-8 space-y-4 sm:space-y-6 min-w-0">
           {/* Weekly Service Schedule */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <section className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-6 space-y-3.5 sm:space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-2 border-b border-slate-100 pb-3">
               <div className="min-w-0">
                 <h2 className="text-base sm:text-lg font-black text-slate-900">Weekly Service Schedule</h2>
-                <p className="text-xs text-slate-500">{campusLabel} regular worship times and sanctuary gatherings</p>
+                <p className="text-xs text-slate-500 mt-0.5">{campusLabel} regular worship times and sanctuary gatherings</p>
               </div>
               <Link
                 to="/portal/calendar"
-                className="min-h-[36px] px-3 py-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                className="self-start sm:self-center min-h-[40px] sm:min-h-[36px] px-3 py-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0"
               >
                 <span>View Calendar</span>
                 <ChevronRight size={14} />
@@ -1667,13 +1667,13 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
               {serviceGatherings.map((item, idx) => (
                 <div
                   key={idx}
-                  className="p-4 bg-white hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="p-3.5 sm:p-4 bg-white hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-700 font-black flex items-center justify-center shrink-0 text-xs tabular-nums">
                       {idx + 1}
                     </div>
-                    <div className="min-w-0 space-y-1">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <h3 className="font-bold text-slate-900 text-sm break-words">{item.title}</h3>
                         <span className="text-[11px] font-semibold text-indigo-700">{item.category}</span>
@@ -1683,9 +1683,9 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
                           <Clock size={12} className="shrink-0 text-slate-400" />
                           <span>{item.time}</span>
                         </span>
-                        <span className="inline-flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1 min-w-0">
                           <MapPin size={12} className="shrink-0 text-slate-400" />
-                          <span>{item.location}</span>
+                          <span className="break-words">{item.location}</span>
                         </span>
                       </div>
                     </div>
@@ -1693,7 +1693,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
 
                   <Link
                     to="/portal/streaming"
-                    className="self-start sm:self-center min-h-[36px] px-3.5 py-1.5 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 transition-colors inline-flex items-center justify-center whitespace-nowrap shrink-0"
+                    className="w-full sm:w-auto sm:self-center min-h-[44px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 transition-colors inline-flex items-center justify-center whitespace-nowrap shrink-0"
                   >
                     Join Stream
                   </Link>
@@ -1702,14 +1702,14 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
             </div>
 
             {upcomingEvents.length > 0 && (
-              <div className="pt-2 space-y-2.5">
+              <div className="pt-1 sm:pt-2 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Upcoming Church Events</h3>
-                  <Link to="/portal/calendar" className="text-xs font-bold text-indigo-600 hover:text-indigo-800 whitespace-nowrap">
+                  <Link to="/portal/calendar" className="text-xs font-bold text-indigo-600 hover:text-indigo-800 whitespace-nowrap py-1">
                     All Events
                   </Link>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
                   {upcomingEvents.map(({ event: ev, nextStartTime, nextLocation }) => {
                     const nextDateObj = new Date(nextStartTime);
                     const dateParam = !Number.isNaN(nextDateObj.getTime()) ? formatLocalDateKey(nextDateObj) : '';
@@ -1720,12 +1720,12 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
                       <Link
                         key={ev.id}
                         to={targetUrl}
-                        className="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200 hover:border-indigo-300 transition-colors space-y-1 min-w-0 block"
+                        className="p-3 sm:p-3.5 rounded-xl bg-slate-50/70 border border-slate-200 hover:border-indigo-300 transition-colors space-y-1 min-w-0 block"
                       >
                         <p className="text-[11px] font-bold text-indigo-700 tabular-nums truncate">
                           {nextDateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
                         </p>
-                        <h4 className="font-bold text-slate-900 text-xs truncate">{ev.title}</h4>
+                        <h4 className="font-bold text-slate-900 text-xs line-clamp-2 sm:truncate">{ev.title}</h4>
                         <p className="text-[11px] text-slate-500 truncate">{nextLocation || campusLabel}</p>
                       </Link>
                     );
@@ -1736,8 +1736,8 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
           </section>
 
           {/* Church Family Baptism Anniversaries */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <section className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-6 space-y-3.5 sm:space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-2 pb-3 border-b border-slate-100">
               <div className="min-w-0">
                 <h2 className="font-black text-slate-900 text-base">Church Family Baptism Anniversaries</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -1746,24 +1746,24 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
               </div>
               <Link
                 to="/portal/profile"
-                className="self-start sm:self-center min-h-[36px] px-3 py-1.5 text-xs font-bold text-amber-800 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-xl border border-amber-200 transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                className="self-start sm:self-center min-h-[40px] sm:min-h-[36px] px-3 py-1.5 text-xs font-bold text-amber-800 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-xl border border-amber-200 transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0"
               >
                 <span>My Milestones</span>
                 <ChevronRight size={14} />
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
               {familyMilestones.map((item, idx) => (
                 <div
                   key={idx}
-                  className="p-3.5 bg-slate-50/70 rounded-xl border border-slate-200 flex items-center justify-between gap-3 min-w-0"
+                  className="p-3 sm:p-3.5 bg-slate-50/70 rounded-xl border border-slate-200 flex items-center justify-between gap-2.5 sm:gap-3 min-w-0"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-amber-100 border border-amber-200 text-amber-800 font-black text-xs flex items-center justify-center shrink-0">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-amber-100 border border-amber-200 text-amber-800 font-black text-xs flex items-center justify-center shrink-0">
                       {item.initials}
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <h3 className="font-bold text-slate-900 text-xs truncate">{item.name}</h3>
                       <p className="text-[11px] text-slate-500 truncate">{item.role}</p>
                       <span className="text-[11px] font-semibold text-amber-800 tabular-nums block">{item.bDate}</span>
@@ -1779,11 +1779,11 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
         </div>
 
         {/* RIGHT SIDEBAR COLUMN (4 cols on xl+): 2-Col Side-by-Side on Tablet/Laptop (md-lg), Stacked Sidebar on xl+ */}
-        <aside className="xl:col-span-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-5 sm:gap-6 min-w-0">
+        <aside className="xl:col-span-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4 sm:gap-6 min-w-0">
           {/* Our Church Home Card */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 flex flex-col justify-between">
-            <div className="space-y-4">
-              <div className="flex items-start gap-3 border-b border-slate-100 pb-3">
+          <section className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 flex flex-col justify-between min-w-0">
+            <div className="space-y-3.5 sm:space-y-4 min-w-0">
+              <div className="flex items-start gap-3 border-b border-slate-100 pb-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-700 flex items-center justify-center shrink-0 overflow-hidden">
                   {churchProfile.logo_url ? (
                     <img src={churchProfile.logo_url} alt={churchProfile.name} className="w-full h-full object-cover" />
@@ -1791,7 +1791,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
                     <Church size={18} />
                   )}
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="text-[11px] font-bold text-indigo-700 truncate">{mainBrandTitle}</p>
                   <h2 className="text-base font-black text-slate-900 truncate">Our Church Home</h2>
                   <p className="text-xs text-slate-500 break-words mt-0.5">
@@ -1801,31 +1801,31 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
               </div>
 
               <dl className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden text-xs">
-                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-slate-50/50">
+                <div className="px-3 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 bg-slate-50/50 min-w-0">
                   <dt className="text-slate-500 font-semibold shrink-0">Senior Pastor</dt>
-                  <dd className="font-bold text-slate-900 text-right truncate">{churchProfile.senior_pastor || 'Rev. Sarah Johnson'}</dd>
+                  <dd className="font-bold text-slate-900 text-right truncate min-w-0">{churchProfile.senior_pastor || 'Rev. Sarah Johnson'}</dd>
                 </div>
-                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="px-3 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 min-w-0">
                   <dt className="text-slate-500 font-semibold shrink-0">Your Status</dt>
                   <dd className="font-bold text-emerald-700 inline-flex items-center gap-1 shrink-0">
                     <CheckCircle2 size={13} />
                     <span>Active Member</span>
                   </dd>
                 </div>
-                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-slate-50/50">
+                <div className="px-3 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 bg-slate-50/50 min-w-0">
                   <dt className="text-slate-500 font-semibold shrink-0">Department</dt>
-                  <dd className="font-bold text-slate-800 text-right truncate">{departmentLabel}</dd>
+                  <dd className="font-bold text-slate-800 text-right truncate min-w-0">{departmentLabel}</dd>
                 </div>
-                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="px-3 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 min-w-0">
                   <dt className="text-slate-500 font-semibold shrink-0">Portal Role</dt>
-                  <dd className="font-bold text-indigo-700 uppercase text-[11px] shrink-0">{formattedRole}</dd>
+                  <dd className="font-bold text-indigo-700 uppercase text-[11px] truncate min-w-0 text-right">{formattedRole}</dd>
                 </div>
               </dl>
             </div>
 
             <Link
               to="/portal/directory"
-              className="w-full min-h-[40px] px-4 py-2 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-slate-800 text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="w-full min-h-[44px] sm:min-h-[40px] px-4 py-2 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-slate-800 text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
             >
               <span>Browse Member Directory</span>
               <ChevronRight size={14} />
@@ -1833,7 +1833,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
           </section>
 
           {/* Member Quick Links & Pastoral Care */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4">
+          <section className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 min-w-0">
             <div className="border-b border-slate-100 pb-3">
               <h2 className="text-base font-black text-slate-900">Fellowship & Next Steps</h2>
               <p className="text-xs text-slate-500 mt-0.5">Quick access to spiritual records, sermons, and surveys.</p>
@@ -1842,7 +1842,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden text-xs">
               <Link
                 to="/portal/profile"
-                className="px-3.5 py-3 bg-white hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors"
+                className="px-3 sm:px-3.5 py-3 min-h-[44px] bg-white hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <CreditCard size={15} className="text-indigo-600 shrink-0" />
@@ -1853,7 +1853,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
 
               <Link
                 to="/portal/resources"
-                className="px-3.5 py-3 bg-white hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors"
+                className="px-3 sm:px-3.5 py-3 min-h-[44px] bg-white hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <BookOpen size={15} className="text-amber-600 shrink-0" />
@@ -1864,7 +1864,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
 
               <Link
                 to="/portal/surveys"
-                className="px-3.5 py-3 bg-white hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors"
+                className="px-3 sm:px-3.5 py-3 min-h-[44px] bg-white hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <ClipboardList size={15} className="text-emerald-600 shrink-0" />
@@ -2262,24 +2262,24 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
   const portalCount = members.filter(m => hasPortalAccess(m)).length;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-3xl font-black text-slate-900 tracking-tight">Church Member Directory</h2>
-          <p className="text-slate-500 text-sm">
+    <div className="space-y-4 sm:space-y-6 pb-8 sm:pb-12">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
+          <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">Church Member Directory</h2>
+          <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
             Unified congregation directory for all members—with or without online portal access.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="text-xs font-bold px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-xl border border-indigo-100">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <div className="text-xs font-bold px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-xl border border-indigo-100 tabular-nums">
             {filtered.length} Listed · {portalCount} Portal Enabled
           </div>
           {isAdminOrPastor && (
             <button
               type="button"
               onClick={openAddModal}
-              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100 flex items-center gap-1.5 transition-all cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               <UserPlus size={16} /> Add New Member
             </button>
@@ -2290,27 +2290,27 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
       {actionFeedback && (
         <div
           role="status"
-          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between ${
+          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 ${
             actionFeedback.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border-rose-200 text-rose-800'
           }`}
         >
-          <span>{actionFeedback.message}</span>
-          <button type="button" onClick={() => setActionFeedback(null)} className="opacity-60 hover:opacity-100 cursor-pointer">
+          <span className="min-w-0 break-words">{actionFeedback.message}</span>
+          <button type="button" onClick={() => setActionFeedback(null)} className="opacity-60 hover:opacity-100 cursor-pointer shrink-0 p-1">
             <X size={15} />
           </button>
         </div>
       )}
 
       {/* Search & Unified Filter Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
-        <div className="relative flex-1 w-full">
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5 sm:gap-3">
+        <div className="relative flex-1 w-full min-w-0">
           <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input 
             type="text" 
             placeholder="Search church family by name, email or phone..." 
-            className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
+            className="w-full min-h-[42px] sm:min-h-0 pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -2319,7 +2319,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <select
             aria-label="Filter by membership status"
-            className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+            className="w-full sm:w-auto min-w-0 min-h-[42px] sm:min-h-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer truncate"
             value={membershipStatusFilter}
             onChange={e => setMembershipStatusFilter(e.target.value)}
           >
@@ -2333,7 +2333,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
           <select
             aria-label="Filter by portal access"
-            className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+            className="w-full sm:w-auto min-w-0 min-h-[42px] sm:min-h-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer truncate"
             value={portalAccessFilter}
             onChange={e => setPortalAccessFilter(e.target.value)}
           >
@@ -2344,7 +2344,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
           <select 
             aria-label="Filter by role"
-            className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+            className="w-full sm:w-auto min-w-0 min-h-[42px] sm:min-h-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer truncate"
             value={selectedRole}
             onChange={(e) => setSelectedRole(e.target.value)}
           >
@@ -2359,7 +2359,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
           {branches.length > 0 && (
             <select
               aria-label="Filter by branch or district"
-              className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+              className="w-full sm:w-auto min-w-0 min-h-[42px] sm:min-h-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer truncate"
               value={branchScopeFilter}
               onChange={(e) => setBranchScopeFilter(e.target.value)}
             >
@@ -2388,7 +2388,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
             <button
               type="button"
               onClick={() => setShowArchived(!showArchived)}
-              className={`px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              className={`col-span-2 sm:col-span-1 w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer text-center ${
                 showArchived ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
               }`}
             >
@@ -2402,12 +2402,12 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
       {loading ? (
         <div className="p-12 text-center text-slate-400 font-semibold">Loading church directory...</div>
       ) : filtered.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center space-y-2">
+        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-8 sm:p-10 text-center space-y-2">
           <p className="text-sm font-bold text-slate-700">No members match your search or filter criteria.</p>
           <p className="text-xs text-slate-400">Adjust filters or add a new member to the directory.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
           {filtered.map(person => {
             const portalStatus = person.status || 'active';
             const membershipStatus = person.membership_status || 'active';
@@ -2420,22 +2420,22 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
             return (
               <div 
                 key={person.id}
-                className={`bg-white rounded-3xl border p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden ${
+                className={`bg-white rounded-2xl sm:rounded-3xl border p-4 sm:p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between relative overflow-hidden min-w-0 ${
                   isPortalSuspended ? 'border-rose-300 bg-rose-50/20' : isMembershipArchived ? 'border-amber-300 bg-amber-50/20 opacity-80' : 'border-slate-200'
                 }`}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-3 mb-3">
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-12 h-12 rounded-full overflow-hidden bg-slate-100 border-2 border-indigo-100 flex-shrink-0">
+                <div className="min-w-0">
+                  <div className="flex items-start justify-between gap-2.5 sm:gap-3 mb-3">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden bg-slate-100 border-2 border-indigo-100 flex-shrink-0">
                         <img 
                           src={person.avatar_url || `https://picsum.photos/seed/${person.id}/100/100`} 
                           alt="" 
                           className="w-full h-full object-cover" 
                         />
                       </div>
-                      <div>
-                        <h4 className="font-bold text-slate-900 text-base leading-tight">
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-bold text-slate-900 text-sm sm:text-base leading-tight truncate">
                           {person.first_name} {person.last_name}
                         </h4>
                         <div className="flex flex-wrap items-center gap-1 mt-1">
@@ -2464,7 +2464,8 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                       type="button"
                       onClick={() => setViewingPerson(person)}
                       title="View Member Details"
-                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                      aria-label={`View ${person.first_name} ${person.last_name} record`}
+                      className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer shrink-0 flex items-center justify-center"
                     >
                       <Eye size={18} />
                     </button>
@@ -2474,7 +2475,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                   <div className="flex flex-wrap items-center gap-1.5 my-2.5">
                     {isBaptized ? (
                       <span className="px-2.5 py-1 bg-amber-50 text-amber-800 text-[10px] font-bold rounded-lg border border-amber-200 flex items-center gap-1">
-                        <Sparkles size={11} className="text-amber-600" />
+                        <Sparkles size={11} className="text-amber-600 shrink-0" />
                         Baptized {bDate ? `(${new Date(bDate).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })})` : ''}
                       </span>
                     ) : (
@@ -2485,7 +2486,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
                     {portalEnabled ? (
                       <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold rounded-lg border border-emerald-200 flex items-center gap-1">
-                        <Key size={11} className="text-emerald-600" />
+                        <Key size={11} className="text-emerald-600 shrink-0" />
                         Portal Enabled
                       </span>
                     ) : (
@@ -2495,25 +2496,25 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                     )}
                   </div>
 
-                  <div className="space-y-1 text-xs text-slate-500">
-                    <p className="flex items-center gap-2 truncate">
-                      <span className="text-slate-400 font-semibold w-14">Email:</span>
-                      <span className="font-mono text-slate-700 truncate">{person.email || 'Not recorded'}</span>
+                  <div className="space-y-1.5 text-xs text-slate-500 min-w-0">
+                    <p className="flex items-center gap-2 min-w-0">
+                      <span className="text-slate-400 font-semibold w-14 shrink-0">Email:</span>
+                      <span className="font-mono text-slate-700 truncate min-w-0">{person.email || 'Not recorded'}</span>
                     </p>
-                    <p className="flex items-center gap-2 truncate">
-                      <span className="text-slate-400 font-semibold w-14">Phone:</span>
-                      <span className="text-slate-700">{person.phone || 'Not listed'}</span>
+                    <p className="flex items-center gap-2 min-w-0">
+                      <span className="text-slate-400 font-semibold w-14 shrink-0">Phone:</span>
+                      <span className="text-slate-700 truncate min-w-0 tabular-nums">{person.phone || 'Not listed'}</span>
                     </p>
-                    <p className="flex items-center gap-2 truncate">
-                      <span className="text-slate-400 font-semibold w-14">Branch:</span>
-                      <span className="text-slate-700 truncate">
+                    <p className="flex items-center gap-2 min-w-0">
+                      <span className="text-slate-400 font-semibold w-14 shrink-0">Branch:</span>
+                      <span className="text-slate-700 truncate min-w-0">
                         {branchNameById.get(person.branch_id) || 'Main Campus'} · {getBranchDistrictLabel(person.branch_id)}
                       </span>
                     </p>
                     {(affiliationsByMemberId[person.id] || []).length > 0 && (
-                      <p className="flex items-center gap-2 truncate">
-                        <span className="text-slate-400 font-semibold w-14">Teams:</span>
-                        <span className="text-indigo-700 font-semibold truncate">
+                      <p className="flex items-center gap-2 min-w-0">
+                        <span className="text-slate-400 font-semibold w-14 shrink-0">Teams:</span>
+                        <span className="text-indigo-700 font-semibold truncate min-w-0">
                           {(affiliationsByMemberId[person.id] || [])
                             .map(a => (a.is_leader ? `${a.ministry_name} (Leader)` : a.ministry_name))
                             .join(' · ')}
@@ -2524,11 +2525,11 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                 </div>
 
                 {/* Member Action Controls */}
-                <div className="pt-3 mt-3 border-t border-slate-100 flex items-center gap-1.5">
+                <div className="pt-3 mt-3 border-t border-slate-100 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
                   {person.email ? (
                     <a 
                       href={`mailto:${person.email}`}
-                      className="flex-1 py-2 text-center text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition-colors"
+                      className="flex-1 min-w-[110px] min-h-[40px] sm:min-h-0 py-2 px-3 flex items-center justify-center text-center text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition-colors whitespace-nowrap"
                     >
                       Send Email
                     </a>
@@ -2536,19 +2537,20 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                     <button
                       type="button"
                       onClick={() => setViewingPerson(person)}
-                      className="flex-1 py-2 text-center text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                      className="flex-1 min-w-[110px] min-h-[40px] sm:min-h-0 py-2 px-3 flex items-center justify-center text-center text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                     >
                       View Record
                     </button>
                   )}
 
                   {isAdminOrPastor && (
-                    <>
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => (portalEnabled ? handleDisablePortalFromCard(person) : handleEnablePortalFromCard(person))}
                         title={portalEnabled ? 'Disable Portal Access (Keep Membership)' : 'Enable Portal Access'}
-                        className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                        aria-label={portalEnabled ? 'Disable Portal Access' : 'Enable Portal Access'}
+                        className={`min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center ${
                           portalEnabled
                             ? 'bg-emerald-50 hover:bg-amber-50 text-emerald-700 hover:text-amber-700'
                             : 'bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700'
@@ -2561,7 +2563,8 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                         type="button"
                         onClick={() => openEditModal(person)}
                         title="Edit Member Record"
-                        className="p-2 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 rounded-xl transition-colors cursor-pointer"
+                        aria-label="Edit Member Record"
+                        className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 rounded-xl transition-colors cursor-pointer flex items-center justify-center"
                       >
                         <Edit size={16} />
                       </button>
@@ -2571,7 +2574,8 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                           type="button"
                           onClick={() => handleTogglePortalSuspend(person)}
                           title={isPortalSuspended ? 'Restore Portal Access' : 'Suspend Portal Access'}
-                          className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                          aria-label={isPortalSuspended ? 'Restore Portal Access' : 'Suspend Portal Access'}
+                          className={`min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center ${
                             isPortalSuspended ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600'
                           }`}
                         >
@@ -2583,13 +2587,14 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                         type="button"
                         onClick={() => handleToggleArchiveMembership(person)}
                         title={isMembershipArchived ? 'Restore Membership Record' : 'Archive Membership Record'}
-                        className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                        aria-label={isMembershipArchived ? 'Restore Membership Record' : 'Archive Membership Record'}
+                        className={`min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center ${
                           isMembershipArchived ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-700'
                         }`}
                       >
                         <Trash2 size={16} />
                       </button>
-                    </>
+                    </div>
                   )}
                 </div>
               </div>
@@ -2600,23 +2605,33 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
       {/* --- View Member Details Modal --- */}
       {viewingPerson && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 space-y-5">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-              <h3 className="font-extrabold text-slate-900 text-lg">Member Directory Record</h3>
-              <button onClick={() => setViewingPerson(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+        <div
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setViewingPerson(null);
+          }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 space-y-4 sm:space-y-5 my-auto">
+            <div className="flex justify-between items-center pb-3 border-b border-slate-100 gap-3">
+              <h3 className="font-extrabold text-slate-900 text-base sm:text-lg truncate">Member Directory Record</h3>
+              <button
+                type="button"
+                aria-label="Close member record"
+                onClick={() => setViewingPerson(null)}
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 cursor-pointer flex items-center justify-center shrink-0"
+              >
                 <X size={20} />
               </button>
             </div>
 
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl overflow-hidden bg-slate-100 border-2 border-indigo-200 flex-shrink-0">
+            <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden bg-slate-100 border-2 border-indigo-200 flex-shrink-0">
                 <img src={viewingPerson.avatar_url || `https://picsum.photos/seed/${viewingPerson.id}/200`} alt="" className="w-full h-full object-cover" />
               </div>
-              <div>
-                <h4 className="text-xl font-bold text-slate-900">{viewingPerson.first_name} {viewingPerson.last_name}</h4>
-                <p className="text-xs text-slate-500 font-mono">{viewingPerson.email || 'No email recorded'}</p>
-                <div className="flex flex-wrap gap-1 mt-1">
+              <div className="min-w-0 flex-1">
+                <h4 className="text-lg sm:text-xl font-bold text-slate-900 break-words">{viewingPerson.first_name} {viewingPerson.last_name}</h4>
+                <p className="text-xs text-slate-500 font-mono break-all mt-0.5">{viewingPerson.email || 'No email recorded'}</p>
+                <div className="flex flex-wrap gap-1 mt-1.5">
                   <span className="px-2.5 py-0.5 rounded text-[10px] font-black uppercase bg-indigo-50 text-indigo-700">
                     {viewingPerson.primary_role?.replace('_', ' ')}
                   </span>
@@ -2627,47 +2642,47 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
               </div>
             </div>
 
-            <div className="space-y-2 p-4 bg-slate-50 rounded-2xl border border-slate-100 text-xs text-slate-700">
-              <div className="flex justify-between"><span className="text-slate-400">Phone:</span> <span className="font-bold">{viewingPerson.phone || 'N/A'}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">Gender:</span> <span className="font-bold capitalize">{viewingPerson.gender || 'Not specified'}</span></div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Date of Birth:</span> 
-                <span className="font-bold text-purple-700">
+            <div className="space-y-2.5 p-3.5 sm:p-4 bg-slate-50 rounded-2xl border border-slate-100 text-xs text-slate-700">
+              <div className="flex justify-between items-start gap-3"><span className="text-slate-400 shrink-0">Phone:</span> <span className="font-bold text-right break-words min-w-0 tabular-nums">{viewingPerson.phone || 'N/A'}</span></div>
+              <div className="flex justify-between items-start gap-3"><span className="text-slate-400 shrink-0">Gender:</span> <span className="font-bold capitalize text-right break-words min-w-0">{viewingPerson.gender || 'Not specified'}</span></div>
+              <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 shrink-0">Date of Birth:</span> 
+                <span className="font-bold text-purple-700 text-right min-w-0 tabular-nums">
                   {viewingPerson.date_of_birth ? new Date(viewingPerson.date_of_birth).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not set'}
                 </span>
               </div>
-              <div className="flex justify-between"><span className="text-slate-400">Marital Status:</span> <span className="font-bold">{viewingPerson.marital_status || 'Single'}</span></div>
+              <div className="flex justify-between items-start gap-3"><span className="text-slate-400 shrink-0">Marital Status:</span> <span className="font-bold text-right min-w-0">{viewingPerson.marital_status || 'Single'}</span></div>
               {viewingPerson.marital_status === 'Married' && (
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Marriage Anniversary:</span> 
-                  <span className="font-bold text-purple-800">
+                <div className="flex justify-between items-start gap-3">
+                  <span className="text-slate-400 shrink-0">Marriage Anniversary:</span> 
+                  <span className="font-bold text-purple-800 text-right min-w-0 tabular-nums">
                     {viewingPerson.marriage_date ? new Date(viewingPerson.marriage_date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : 'N/A'}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between gap-3"><span className="text-slate-400 shrink-0">Church Branch:</span> <span className="font-bold text-right">{branchNameById.get(viewingPerson.branch_id) || 'Grace Cathedral'}</span></div>
-              <div className="flex justify-between gap-3"><span className="text-slate-400 shrink-0">District (Derived):</span> <span className="font-bold text-right">{getBranchDistrictLabel(viewingPerson.branch_id)}</span></div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Water Baptism:</span> 
-                <span className="font-bold text-amber-700">
+              <div className="flex justify-between items-start gap-3"><span className="text-slate-400 shrink-0">Church Branch:</span> <span className="font-bold text-right break-words min-w-0">{branchNameById.get(viewingPerson.branch_id) || 'Grace Cathedral'}</span></div>
+              <div className="flex justify-between items-start gap-3"><span className="text-slate-400 shrink-0">District (Derived):</span> <span className="font-bold text-right break-words min-w-0">{getBranchDistrictLabel(viewingPerson.branch_id)}</span></div>
+              <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 shrink-0">Water Baptism:</span> 
+                <span className="font-bold text-amber-700 text-right break-words min-w-0">
                   {viewingPerson.is_baptized ? `Baptized (${viewingPerson.baptism_date || 'Date logged'})` : 'Not Baptized'}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Portal Access:</span>
-                <span className={`font-bold ${hasPortalAccess(viewingPerson) ? 'text-emerald-600' : 'text-slate-500'}`}>
+              <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 shrink-0">Portal Access:</span>
+                <span className={`font-bold text-right break-words min-w-0 ${hasPortalAccess(viewingPerson) ? 'text-emerald-600' : 'text-slate-500'}`}>
                   {hasPortalAccess(viewingPerson) ? `Enabled (${viewingPerson.status || 'active'})` : 'Directory Only (No Login)'}
                 </span>
               </div>
-              <div className="flex justify-between"><span className="text-slate-400">Membership Since:</span> <span className="font-bold">{viewingPerson.membership_date || new Date(viewingPerson.created_at).toLocaleDateString()}</span></div>
+              <div className="flex justify-between items-start gap-3"><span className="text-slate-400 shrink-0">Membership Since:</span> <span className="font-bold text-right min-w-0 tabular-nums">{viewingPerson.membership_date || new Date(viewingPerson.created_at).toLocaleDateString()}</span></div>
             </div>
 
-            <div className="p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
+            <div className="p-3.5 sm:p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
                 <span className="font-extrabold text-indigo-950 uppercase tracking-wider text-[10px]">
                   Ministries &amp; Appointments
                 </span>
-                <span className="text-[10px] font-semibold text-indigo-700">
+                <span className="text-[10px] font-semibold text-indigo-700 shrink-0 tabular-nums">
                   {(affiliationsByMemberId[viewingPerson.id] || []).length} Active
                 </span>
               </div>
@@ -2679,13 +2694,13 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                 <div className="divide-y divide-indigo-100">
                   {affiliationsByMemberId[viewingPerson.id].map(aff => (
                     <div key={aff.assignment_id} className="py-1.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="font-bold text-slate-900 truncate">{aff.ministry_name}</p>
                         <p className="text-[11px] text-slate-500 truncate">
                           {aff.role_title}{aff.duty ? ` · ${aff.duty}` : ''}
                         </p>
                       </div>
-                      <span className="text-[10px] font-extrabold uppercase text-indigo-700 whitespace-nowrap">
+                      <span className="text-[10px] font-extrabold uppercase text-indigo-700 whitespace-nowrap shrink-0">
                         {aff.is_leader ? 'Leader' : aff.status.replace('_', ' ')}
                       </span>
                     </div>
@@ -2695,28 +2710,28 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
             </div>
 
             {viewingPersonTransfers.length > 0 && (
-              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
+              <div className="p-3.5 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-extrabold text-slate-800 uppercase tracking-wider text-[10px]">
                     Transfer History
                   </span>
-                  <span className="text-[10px] font-semibold text-slate-500">
+                  <span className="text-[10px] font-semibold text-slate-500 shrink-0 tabular-nums">
                     {viewingPersonTransfers.length} Record(s)
                   </span>
                 </div>
                 <div className="divide-y divide-slate-200">
                   {viewingPersonTransfers.map(transfer => (
                     <div key={transfer.id} className="py-1.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="font-bold text-slate-800 truncate">
                           {branchNameById.get(transfer.from_branch_id || '') || 'Prior Branch'} →{' '}
                           {branchNameById.get(transfer.to_branch_id) || 'Destination Branch'}
                         </p>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-500 tabular-nums">
                           {new Date(transfer.requested_at).toLocaleDateString()}
                         </p>
                       </div>
-                      <span className="text-[10px] font-extrabold uppercase text-slate-700 whitespace-nowrap">
+                      <span className="text-[10px] font-extrabold uppercase text-slate-700 whitespace-nowrap shrink-0">
                         {transfer.status}
                       </span>
                     </div>
@@ -2725,17 +2740,21 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
               </div>
             )}
 
-            <div className="pt-2 flex justify-end gap-2">
+            <div className="pt-2 flex flex-col-reverse sm:flex-row justify-end gap-2">
               {isAdminOrPastor && (
                 <button
                   type="button"
                   onClick={() => { const target = viewingPerson; setViewingPerson(null); openEditModal(target); }}
-                  className="px-4 py-2.5 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs hover:bg-slate-200 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs hover:bg-slate-200 cursor-pointer text-center"
                 >
                   Edit Member
                 </button>
               )}
-              <button onClick={() => setViewingPerson(null)} className="px-5 py-2.5 bg-indigo-600 text-white font-bold rounded-xl text-xs hover:bg-indigo-700 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setViewingPerson(null)}
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-indigo-600 text-white font-bold rounded-xl text-xs hover:bg-indigo-700 cursor-pointer text-center"
+              >
                 Close
               </button>
             </div>
@@ -2745,29 +2764,34 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
       {/* --- Portal Invitation / Activation Modal (Zero Plaintext Passwords) --- */}
       {portalInviteModal && (
-        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-emerald-200 space-y-5">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Key className="text-emerald-600" size={20} />
-                <h3 className="font-extrabold text-slate-900 text-base">Portal Access Provisioned</h3>
+        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-emerald-200 space-y-4 sm:space-y-5 my-auto">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Key className="text-emerald-600 shrink-0" size={20} />
+                <h3 className="font-extrabold text-slate-900 text-base truncate">Portal Access Provisioned</h3>
               </div>
-              <button onClick={() => { setPortalInviteModal(null); setCopiedInvite(false); }} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+              <button
+                type="button"
+                aria-label="Close portal invitation"
+                onClick={() => { setPortalInviteModal(null); setCopiedInvite(false); }}
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-1 text-slate-400 hover:text-slate-600 cursor-pointer flex items-center justify-center shrink-0"
+              >
                 <X size={20} />
               </button>
             </div>
 
-            <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs space-y-1.5">
+            <div className="p-3.5 sm:p-4 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs space-y-1.5">
               <p className="font-bold text-emerald-900">Portal invitation ready for {portalInviteModal.name}</p>
               <p className="text-emerald-700">
                 No password is stored in the directory. Share this activation link so the member can set their own password.
               </p>
             </div>
 
-            <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs">
+            <div className="space-y-3 bg-slate-50 p-3.5 sm:p-4 rounded-2xl border border-slate-200 text-xs">
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Portal Email</span>
-                <p className="text-slate-900 font-bold font-mono">{portalInviteModal.invite.email}</p>
+                <p className="text-slate-900 font-bold font-mono break-all">{portalInviteModal.invite.email}</p>
               </div>
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Activation Link</span>
@@ -2775,7 +2799,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
               <button 
                 type="button"
                 onClick={() => {
@@ -2784,14 +2808,14 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                   setCopiedInvite(true);
                   setTimeout(() => setCopiedInvite(false), 2500);
                 }}
-                className="px-4 py-2.5 bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs hover:bg-emerald-200 cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs hover:bg-emerald-200 cursor-pointer text-center"
               >
                 {copiedInvite ? 'Copied Link!' : 'Copy Activation Link'}
               </button>
               <button 
                 type="button" 
                 onClick={() => { setPortalInviteModal(null); setCopiedInvite(false); }} 
-                className="px-5 py-2.5 bg-indigo-600 text-white font-bold rounded-xl text-xs hover:bg-indigo-700 cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-indigo-600 text-white font-bold rounded-xl text-xs hover:bg-indigo-700 cursor-pointer text-center"
               >
                 Done
               </button>
@@ -2802,11 +2826,11 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
       {/* --- Unified 3-Section Add / Edit Member Modal --- */}
       {memberModalMode && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-start justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-12 overflow-y-auto">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-start justify-center p-3 sm:p-6 pt-4 sm:pt-20 pb-8 sm:pb-12 overflow-y-auto">
           <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 max-w-2xl w-full shadow-2xl border border-slate-200 space-y-4 my-auto">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="font-bold text-slate-900 text-lg">
+            <div className="flex justify-between items-start sm:items-center pb-3 border-b border-slate-100 gap-3">
+              <div className="min-w-0">
+                <h3 className="font-bold text-slate-900 text-base sm:text-lg">
                   {memberModalMode === 'add' ? 'Add New Member' : 'Edit Member Record'}
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -2816,14 +2840,15 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
               <button
                 type="button"
                 disabled={formSaving}
+                aria-label="Close member form"
                 onClick={() => { setMemberModalMode(null); setEditingPerson(null); }}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 cursor-pointer flex items-center justify-center shrink-0"
               >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleUnifiedSubmit} className="space-y-5 text-xs">
+            <form onSubmit={handleUnifiedSubmit} className="space-y-4 sm:space-y-5 text-xs">
               {formError && (
                 <div role="alert" className="p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-semibold flex items-start gap-2">
                   <AlertCircle size={16} className="shrink-0 mt-0.5" />
@@ -2832,37 +2857,37 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
               )}
 
               {/* Section 1: Personal Information */}
-              <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200 space-y-3">
+              <div className="p-3.5 sm:p-4 bg-slate-50/80 rounded-2xl border border-slate-200 space-y-3">
                 <h4 className="font-extrabold text-slate-900 uppercase tracking-wider text-[11px]">
                   1. Personal Information
                 </h4>
 
-                <div className="flex items-center gap-3 p-3 bg-white border border-dashed border-slate-300 rounded-xl">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-white border border-dashed border-slate-300 rounded-xl">
                   {formAvatar ? (
-                    <img src={formAvatar} alt="Preview" className="w-12 h-12 rounded-full object-cover border" />
+                    <img src={formAvatar} alt="Preview" className="w-12 h-12 rounded-full object-cover border shrink-0" />
                   ) : (
-                    <div className="w-12 h-12 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                    <div className="w-12 h-12 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
                       <Upload size={20} />
                     </div>
                   )}
-                  <input type="file" accept="image/*" onChange={handleImageFileChange} className="text-xs text-slate-500 cursor-pointer" />
+                  <input type="file" accept="image/*" onChange={handleImageFileChange} className="w-full min-w-0 text-xs text-slate-500 cursor-pointer" />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">First Name *</label>
-                    <input type="text" required value={formFirstName} onChange={e => setFormFirstName(e.target.value)} placeholder="e.g. Samuel" className="w-full p-2.5 bg-white border border-slate-200 rounded-xl outline-none" />
+                    <input type="text" required value={formFirstName} onChange={e => setFormFirstName(e.target.value)} placeholder="e.g. Samuel" className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-slate-200 rounded-xl outline-none" />
                   </div>
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Last Name *</label>
-                    <input type="text" required value={formLastName} onChange={e => setFormLastName(e.target.value)} placeholder="e.g. Kamara" className="w-full p-2.5 bg-white border border-slate-200 rounded-xl outline-none" />
+                    <input type="text" required value={formLastName} onChange={e => setFormLastName(e.target.value)} placeholder="e.g. Kamara" className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-slate-200 rounded-xl outline-none" />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Gender</label>
-                    <select value={formGender} onChange={e => setFormGender(e.target.value as 'male' | 'female' | 'other')} className="w-full p-2.5 bg-white border border-slate-200 rounded-xl outline-none font-semibold">
+                    <select value={formGender} onChange={e => setFormGender(e.target.value as 'male' | 'female' | 'other')} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-slate-200 rounded-xl outline-none font-semibold">
                       <option value="other">Not specified</option>
                       <option value="female">Female</option>
                       <option value="male">Male</option>
@@ -2870,11 +2895,11 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                   </div>
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Date of Birth</label>
-                    <input type="date" value={formDob} onChange={e => setFormDob(e.target.value)} className="w-full p-2.5 bg-white border border-slate-200 rounded-xl outline-none" />
+                    <input type="date" value={formDob} onChange={e => setFormDob(e.target.value)} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-slate-200 rounded-xl outline-none" />
                   </div>
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Marital Status</label>
-                    <select value={formMaritalStatus} onChange={e => setFormMaritalStatus(e.target.value as any)} className="w-full p-2.5 bg-white border border-slate-200 rounded-xl outline-none font-semibold">
+                    <select value={formMaritalStatus} onChange={e => setFormMaritalStatus(e.target.value as any)} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-slate-200 rounded-xl outline-none font-semibold">
                       <option value="Single">Single</option>
                       <option value="Married">Married</option>
                       <option value="Widowed">Widowed</option>
@@ -2886,14 +2911,14 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                 {formMaritalStatus === 'Married' && (
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Marriage Anniversary Date</label>
-                    <input type="date" value={formMarriageDate} onChange={e => setFormMarriageDate(e.target.value)} className="w-full p-2.5 bg-white border border-slate-200 rounded-xl outline-none" />
+                    <input type="date" value={formMarriageDate} onChange={e => setFormMarriageDate(e.target.value)} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-slate-200 rounded-xl outline-none" />
                   </div>
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Phone Number</label>
-                    <input type="text" value={formPhone} onChange={e => setFormPhone(e.target.value)} placeholder="+1 (555) 000-0000" className="w-full p-2.5 bg-white border border-slate-200 rounded-xl outline-none" />
+                    <input type="text" value={formPhone} onChange={e => setFormPhone(e.target.value)} placeholder="+1 (555) 000-0000" className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-slate-200 rounded-xl outline-none" />
                   </div>
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">
@@ -2905,14 +2930,14 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                       value={formEmail}
                       onChange={e => setFormEmail(e.target.value)}
                       placeholder={formEnablePortal ? 'member@domain.com' : 'Optional unless enabling portal'}
-                      className="w-full p-2.5 bg-white border border-slate-200 rounded-xl outline-none"
+                      className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-slate-200 rounded-xl outline-none"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Section 2: Church Membership Information */}
-              <div className="p-4 bg-amber-50/40 rounded-2xl border border-amber-200 space-y-3">
+              <div className="p-3.5 sm:p-4 bg-amber-50/40 rounded-2xl border border-amber-200 space-y-3">
                 <h4 className="font-extrabold text-amber-950 uppercase tracking-wider text-[11px]">
                   2. Church Membership Information
                 </h4>
@@ -2920,7 +2945,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Branch *</label>
-                    <select disabled={memberModalMode === 'edit'} value={formBranchId} onChange={e => setFormBranchId(e.target.value)} className="w-full p-2.5 bg-white border border-amber-200 rounded-xl outline-none font-semibold disabled:opacity-50">
+                    <select disabled={memberModalMode === 'edit'} value={formBranchId} onChange={e => setFormBranchId(e.target.value)} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none font-semibold disabled:opacity-50">
                       {((memberModalMode === 'add' ? activeBranches : branches).length > 0
                         ? (memberModalMode === 'add' ? activeBranches : branches)
                         : [{ id: 'branch-1', name: 'Grace Cathedral (Main Campus)', district_id: null } as unknown as ChurchBranch]
@@ -2937,7 +2962,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                   </div>
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Membership Status</label>
-                    <select value={formMembershipStatus} onChange={e => setFormMembershipStatus(e.target.value as MembershipStatus)} className="w-full p-2.5 bg-white border border-amber-200 rounded-xl outline-none font-semibold">
+                    <select value={formMembershipStatus} onChange={e => setFormMembershipStatus(e.target.value as MembershipStatus)} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none font-semibold">
                       <option value="active">Active</option>
                       <option value="inactive">Inactive</option>
                       <option value="suspended">Suspended</option>
@@ -2947,7 +2972,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                   </div>
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Membership Date *</label>
-                    <input type="date" required value={formMembershipDate} onChange={e => setFormMembershipDate(e.target.value)} className="w-full p-2.5 bg-white border border-amber-200 rounded-xl outline-none" />
+                    <input type="date" required value={formMembershipDate} onChange={e => setFormMembershipDate(e.target.value)} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none" />
                   </div>
                 </div>
 
@@ -2955,7 +2980,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                   Ministry and department appointments are managed separately in the Ministries workspace.
                 </p>
 
-                <label className="flex items-center gap-2 cursor-pointer font-bold text-amber-900 pt-1">
+                <label className="flex items-center gap-2 cursor-pointer font-bold text-amber-900 pt-1 min-h-[36px]">
                   <input 
                     type="checkbox" 
                     checked={formIsBaptized} 
@@ -2969,19 +2994,19 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <div>
                       <label className="font-bold text-slate-600 block mb-0.5">Baptism Date</label>
-                      <input type="date" value={formBaptismDate} onChange={e => setFormBaptismDate(e.target.value)} className="w-full p-2.5 bg-white border border-amber-200 rounded-xl outline-none" />
+                      <input type="date" value={formBaptismDate} onChange={e => setFormBaptismDate(e.target.value)} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none" />
                     </div>
                     <div>
                       <label className="font-bold text-slate-600 block mb-0.5">Officiating Minister</label>
-                      <input type="text" value={formBaptizedBy} onChange={e => setFormBaptizedBy(e.target.value)} placeholder="e.g. Rev. Sarah Johnson" className="w-full p-2.5 bg-white border border-amber-200 rounded-xl outline-none" />
+                      <input type="text" value={formBaptizedBy} onChange={e => setFormBaptizedBy(e.target.value)} placeholder="e.g. Rev. Sarah Johnson" className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none" />
                     </div>
                   </div>
                 )}
               </div>
 
               {/* Section 3: Portal Account (Optional) */}
-              <div className="p-4 bg-indigo-50/60 rounded-2xl border border-indigo-200 space-y-3">
-                <div className="flex items-center justify-between gap-3">
+              <div className="p-3.5 sm:p-4 bg-indigo-50/60 rounded-2xl border border-indigo-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
                   <div>
                     <h4 className="font-extrabold text-indigo-950 uppercase tracking-wider text-[11px]">
                       3. Portal Account (Optional)
@@ -2992,7 +3017,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                         : 'Directory record only—no portal login or auth user will be created.'}
                     </p>
                   </div>
-                  <label className="flex items-center gap-2 cursor-pointer font-bold text-indigo-950 shrink-0">
+                  <label className="flex items-center gap-2 cursor-pointer font-bold text-indigo-950 shrink-0 min-h-[36px]">
                     <input 
                       type="checkbox" 
                       checked={formEnablePortal} 
@@ -3011,7 +3036,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                         disabled={supabaseIntegrationEnabled && supabaseAuthEnabled}
                         value={formRole}
                         onChange={e => setFormRole(e.target.value as AppRole)}
-                        className="w-full p-2.5 bg-white border border-indigo-200 rounded-xl outline-none font-semibold disabled:opacity-60"
+                        className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-indigo-200 rounded-xl outline-none font-semibold disabled:opacity-60"
                       >
                         <option value="member">Member</option>
                         <option value="worker">Worker</option>
@@ -3033,7 +3058,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                       <select
                         value={formPortalStatus}
                         onChange={e => setFormPortalStatus(e.target.value as PortalAccountStatus)}
-                        className="w-full p-2.5 bg-white border border-indigo-200 rounded-xl outline-none font-semibold"
+                        className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-indigo-200 rounded-xl outline-none font-semibold"
                       >
                         <option value="active">Active</option>
                         <option value="suspended">Suspended</option>
@@ -3044,19 +3069,19 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                 )}
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
                 <button
                   type="button"
                   disabled={formSaving}
                   onClick={() => { setMemberModalMode(null); setEditingPerson(null); }}
-                  className="px-4 py-2 font-bold text-slate-500 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 font-bold text-slate-600 bg-slate-100 sm:bg-transparent hover:bg-slate-200 sm:hover:bg-slate-100 rounded-xl cursor-pointer text-center"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={formSaving}
-                  className="px-5 py-2.5 bg-indigo-600 disabled:opacity-50 text-white font-bold rounded-xl hover:bg-indigo-700 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-indigo-600 disabled:opacity-50 text-white font-bold rounded-xl hover:bg-indigo-700 cursor-pointer text-center"
                 >
                   {formSaving ? 'Saving…' : memberModalMode === 'add' ? 'Save Member' : 'Save Changes'}
                 </button>
@@ -12942,7 +12967,7 @@ const AppShell = () => {
                   onSelectConsole={setSelectedConsole}
                   onToggleMobileMenu={() => setMobileMenuOpen(prev => !prev)}
                 />
-                <main className="flex-1 min-w-0 w-full px-4 py-5 sm:px-6 lg:px-8">
+                <main className="flex-1 min-w-0 w-full px-3 py-4 sm:px-6 sm:py-5 lg:px-8">
                   <div className="max-w-7xl mx-auto w-full min-w-0">
                     <Routes>
                       <Route index element={<OverviewPage profile={profile} />} />

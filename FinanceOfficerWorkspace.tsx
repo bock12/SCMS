@@ -1621,6 +1621,26 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
 
               <button
                 type="button"
+                onClick={() => setWorkspaceTab('setup')}
+                className={`sm:hidden w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition-colors cursor-pointer ${
+                  workspaceTab === 'setup'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-50 text-slate-800 hover:bg-slate-100'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <Landmark size={18} className="shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold">Accounting Setup</div>
+                    <div className={`text-[11px] ${workspaceTab === 'setup' ? 'text-slate-300' : 'text-slate-500'}`}>
+                      Chart of accounts, funds &amp; fiscal periods
+                    </div>
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setWorkspaceTab('gateways')}
                 className={`w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition-colors cursor-pointer ${
                   workspaceTab === 'gateways'
@@ -1657,19 +1677,19 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
         </>
       )}
 
-      {/* MOBILE & TABLET BOTTOM NAV BAR (5 Fixed Primary Tabs + Three-Dot More Button = 6 items on < lg screens) */}
+      {/* MOBILE & TABLET BOTTOM NAV BAR (4 Primary + More on phone < sm; 5 Primary + More on tablet sm..<lg) */}
       <nav
         aria-label="Mobile finance navigation"
         className="block lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 shadow-2xl px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
       >
         {canViewFinance ? (
-          <div className="grid grid-cols-6 gap-0.5 sm:gap-1 max-w-2xl mx-auto">
+          <div className="grid grid-cols-5 sm:grid-cols-6 gap-1 max-w-2xl mx-auto">
             {/* Slot 1: Ledger */}
             <button
               type="button"
               onClick={() => setWorkspaceTab('ledger')}
               aria-current={workspaceTab === 'ledger' ? 'page' : undefined}
-              className={`min-w-0 flex flex-col items-center justify-center min-h-[54px] py-1.5 px-0.5 sm:px-1 rounded-xl text-[9px] sm:text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
+              className={`min-w-0 flex flex-col items-center justify-center min-h-[50px] sm:min-h-[54px] py-1.5 px-1 rounded-xl text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
                 workspaceTab === 'ledger'
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -1686,7 +1706,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
               type="button"
               onClick={() => setWorkspaceTab('documents')}
               aria-current={workspaceTab === 'documents' ? 'page' : undefined}
-              className={`min-w-0 flex flex-col items-center justify-center min-h-[54px] py-1.5 px-0.5 sm:px-1 rounded-xl text-[9px] sm:text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
+              className={`min-w-0 flex flex-col items-center justify-center min-h-[50px] sm:min-h-[54px] py-1.5 px-1 rounded-xl text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
                 workspaceTab === 'documents'
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -1706,7 +1726,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
               type="button"
               onClick={() => setWorkspaceTab('transfers')}
               aria-current={workspaceTab === 'transfers' ? 'page' : undefined}
-              className={`min-w-0 flex flex-col items-center justify-center min-h-[54px] py-1.5 px-0.5 sm:px-1 rounded-xl text-[9px] sm:text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
+              className={`min-w-0 flex flex-col items-center justify-center min-h-[50px] sm:min-h-[54px] py-1.5 px-1 rounded-xl text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
                 workspaceTab === 'transfers'
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -1723,7 +1743,7 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
               type="button"
               onClick={() => setWorkspaceTab('requisitions')}
               aria-current={workspaceTab === 'requisitions' ? 'page' : undefined}
-              className={`min-w-0 flex flex-col items-center justify-center min-h-[54px] py-1.5 px-0.5 sm:px-1 rounded-xl text-[9px] sm:text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
+              className={`min-w-0 flex flex-col items-center justify-center min-h-[50px] sm:min-h-[54px] py-1.5 px-1 rounded-xl text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
                 workspaceTab === 'requisitions'
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -1738,12 +1758,12 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
               <span className="mt-1 truncate w-full text-center">Proposals</span>
             </button>
 
-            {/* Slot 5: Accounting Setup */}
+            {/* Slot 5 (Tablet sm+): Accounting Setup */}
             <button
               type="button"
               onClick={() => setWorkspaceTab('setup')}
               aria-current={workspaceTab === 'setup' ? 'page' : undefined}
-              className={`min-w-0 flex flex-col items-center justify-center min-h-[54px] py-1.5 px-0.5 sm:px-1 rounded-xl text-[9px] sm:text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
+              className={`hidden sm:flex min-w-0 flex-col items-center justify-center min-h-[54px] py-1.5 px-1 rounded-xl text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
                 workspaceTab === 'setup'
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -1755,18 +1775,21 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
               <span className="mt-1 truncate w-full text-center">Setup</span>
             </button>
 
-            {/* Slot 6: Three-dot More Button */}
+            {/* Slot 5 (Phone) / Slot 6 (Tablet): Three-dot More Button */}
             <button
               type="button"
               aria-label="More finance sections"
               aria-expanded={showMobileMoreMenu}
               onClick={() => setShowMobileMoreMenu(prev => !prev)}
-              className={`min-w-0 flex flex-col items-center justify-center min-h-[54px] py-1.5 px-0.5 sm:px-1 rounded-xl text-[9px] sm:text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
+              className={`min-w-0 flex flex-col items-center justify-center min-h-[50px] sm:min-h-[54px] py-1.5 px-1 rounded-xl text-[10px] leading-tight font-bold transition-colors cursor-pointer ${
                 showMobileMoreMenu ||
                 workspaceTab === 'event_budgets' ||
                 workspaceTab === 'welfare' ||
+                workspaceTab === 'giving' ||
                 workspaceTab === 'gateways'
                   ? 'bg-indigo-600 text-white'
+                  : workspaceTab === 'setup'
+                  ? 'max-sm:bg-indigo-600 max-sm:text-white text-slate-300 hover:text-white hover:bg-slate-800'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
               }`}
             >

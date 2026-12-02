@@ -39,7 +39,7 @@ const emptyConfiguration = (scope: FinanceOwnershipScope): PaymentChannelConfigu
 });
 
 const fieldClass =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none';
+  'w-full min-w-0 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none';
 const labelClass = 'mb-1.5 block text-xs font-semibold text-slate-700';
 
 export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> = ({
@@ -234,25 +234,25 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
   const activeCount = config.channels.filter(item => item.is_active).length;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+    <div className="space-y-4 sm:space-y-6 min-w-0">
+      <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between min-w-0">
+        <div className="min-w-0">
           <p className="text-xs font-medium text-slate-500">
             Payment Channels{scopeLabel ? ` · ${scopeLabel}` : ''} · Persisted Database Configuration
           </p>
-          <h3 className="mt-1 text-xl font-bold tracking-tight text-slate-900">
+          <h3 className="mt-1 text-lg sm:text-xl font-bold tracking-tight text-slate-900">
             Payment Channels &amp; Giving Destinations
           </h3>
-          <p className="mt-1 max-w-2xl text-sm text-slate-600">
+          <p className="mt-1 max-w-2xl text-xs sm:text-sm text-slate-600 leading-relaxed">
             Configure verified mobile-money providers and bank-transfer instructions linked to active financial accounts from Accounting Setup.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
           {onOpenAccountingSetup && (
             <button
               type="button"
               onClick={onOpenAccountingSetup}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+              className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-2 rounded-xl sm:rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Landmark size={14} />
               <span>Accounting Setup</span>
@@ -262,7 +262,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
             type="button"
             onClick={() => void reload()}
             disabled={loading}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-2 rounded-xl sm:rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             <span>Refresh</span>
@@ -284,21 +284,21 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12 lg:items-start">
         {/* Left: Configured Channels Directory */}
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 lg:col-span-7">
-          <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+        <section className="space-y-4 rounded-2xl sm:rounded-xl border border-slate-200 bg-white p-3.5 sm:p-5 lg:col-span-7 min-w-0">
+          <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between min-w-0">
+            <div className="min-w-0">
               <h4 className="text-base font-bold text-slate-900">Configured Channels</h4>
               <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
                 {activeCount} active / {config.channels.length} total in this scope
               </p>
             </div>
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+            <div className="grid grid-cols-3 sm:flex items-center gap-1 rounded-xl sm:rounded-lg bg-slate-100 p-1 text-[11px] sm:text-xs font-semibold w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setFilterType('all')}
-                className={`rounded-md px-3 py-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[38px] sm:min-h-0 rounded-lg sm:rounded-md px-2 sm:px-3 py-1.5 cursor-pointer whitespace-nowrap truncate ${
                   filterType === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -307,7 +307,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
               <button
                 type="button"
                 onClick={() => setFilterType('mobile_money')}
-                className={`rounded-md px-3 py-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[38px] sm:min-h-0 rounded-lg sm:rounded-md px-2 sm:px-3 py-1.5 cursor-pointer whitespace-nowrap truncate ${
                   filterType === 'mobile_money' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -316,7 +316,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
               <button
                 type="button"
                 onClick={() => setFilterType('bank_transfer')}
-                className={`rounded-md px-3 py-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[38px] sm:min-h-0 rounded-lg sm:rounded-md px-2 sm:px-3 py-1.5 cursor-pointer whitespace-nowrap truncate ${
                   filterType === 'bank_transfer' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -325,14 +325,14 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
             </div>
           </div>
 
-          <div className="relative">
+          <div className="relative min-w-0">
             <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="search"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="Search provider, account name, code or linked ledger account..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              className="w-full min-w-0 min-h-[44px] sm:min-h-0 rounded-xl sm:rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -360,7 +360,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
                 <article key={channel.id} className="py-4 first:pt-3 last:pb-1">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 min-w-0">
                         {channel.channel_type === 'mobile_money'
                           ? <Smartphone size={15} className="shrink-0 text-slate-600" />
                           : <Landmark size={15} className="shrink-0 text-slate-600" />}
@@ -368,7 +368,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
                           {channel.provider_name}
                         </h5>
                         <span className="text-xs text-slate-400" aria-hidden="true">·</span>
-                        <span className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                        <span className="font-mono text-xs font-semibold text-slate-800 tabular-nums break-all">
                           {channel.account_number_or_code}
                         </span>
                       </div>
@@ -392,7 +392,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
                       </div>
 
                       {channel.instructions && (
-                        <p className="pt-1 text-xs leading-5 text-slate-600">{channel.instructions}</p>
+                        <p className="pt-1 text-xs leading-5 text-slate-600 break-words">{channel.instructions}</p>
                       )}
 
                       <p className="text-xs text-slate-500">
@@ -406,11 +406,11 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
                     </div>
 
                     {canManageFinances && (
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => void handleToggleStatus(channel)}
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+                          className="min-h-[38px] sm:min-h-0 rounded-lg border border-slate-300 bg-white px-3 sm:px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
                         >
                           {channel.is_active ? 'Disable' : 'Enable'}
                         </button>
@@ -418,23 +418,23 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
                           type="button"
                           onClick={() => handleEdit(channel)}
                           aria-label={`Edit ${channel.provider_name}`}
-                          className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          className="min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 flex items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 cursor-pointer"
                         >
                           <Pencil size={14} />
                         </button>
                         {confirmDeleteId === channel.id ? (
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => void handleDelete(channel)}
-                              className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer whitespace-nowrap shrink-0"
+                              className="min-h-[38px] sm:min-h-0 rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer whitespace-nowrap shrink-0"
                             >
                               Confirm
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+                              className="min-h-[38px] sm:min-h-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
                             >
                               Cancel
                             </button>
@@ -444,7 +444,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
                             type="button"
                             onClick={() => setConfirmDeleteId(channel.id)}
                             aria-label={`Delete ${channel.provider_name}`}
-                            className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:border-rose-300 hover:text-rose-700 cursor-pointer"
+                            className="min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 flex items-center justify-center rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:border-rose-300 hover:text-rose-700 cursor-pointer"
                           >
                             <Trash2 size={14} />
                           </button>
@@ -459,9 +459,9 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
         </section>
 
         {/* Right: Create / Edit Channel Form */}
-        <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5">
+        <section className="rounded-2xl sm:rounded-xl border border-slate-200 bg-white p-3.5 sm:p-5 lg:col-span-5 min-w-0">
           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <div>
+            <div className="min-w-0">
               <h4 className="text-base font-bold text-slate-900">
                 {editingId ? 'Edit Payment Channel' : 'Add Payment Channel'}
               </h4>
@@ -492,7 +492,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
                   <button
                     type="button"
                     onClick={() => setChannelType('mobile_money')}
-                    className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-2 rounded-xl sm:rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap ${
                       channelType === 'mobile_money'
                         ? 'border-slate-900 bg-slate-900 text-white'
                         : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
@@ -504,7 +504,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
                   <button
                     type="button"
                     onClick={() => setChannelType('bank_transfer')}
-                    className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-2 rounded-xl sm:rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap ${
                       channelType === 'bank_transfer'
                         ? 'border-slate-900 bg-slate-900 text-white'
                         : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
@@ -532,7 +532,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
                       <button
                         type="button"
                         onClick={onOpenAccountingSetup}
-                        className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+                        className="mt-2 min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 cursor-pointer whitespace-nowrap"
                       >
                         <Landmark size={13} />
                         <span>Open Accounting Setup</span>
@@ -545,7 +545,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
                     value={financialAccountId}
                     onChange={e => setFinancialAccountId(e.target.value)}
                     required
-                    className={fieldClass}
+                    className={`${fieldClass} truncate`}
                   >
                     {matchingAccounts.map(account => (
                       <option key={account.id} value={account.id}>
@@ -690,7 +690,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
               <button
                 type="submit"
                 disabled={saving || matchingAccounts.length === 0}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-0 inline-flex w-full items-center justify-center gap-2 rounded-xl sm:rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
               >
                 <Plus size={14} />
                 <span>{saving ? 'Saving...' : editingId ? 'Update Payment Channel' : 'Save Payment Channel'}</span>
@@ -701,11 +701,11 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
       </div>
 
       {/* Persisted Active Funds & Currencies Summary */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+      <section className="rounded-2xl sm:rounded-xl border border-slate-200 bg-white p-3.5 sm:p-5 min-w-0">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between min-w-0">
+          <div className="min-w-0">
             <h4 className="text-sm font-bold text-slate-900">Active Funds &amp; Currencies</h4>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 break-words">
               Base currency: <span className="font-mono font-semibold text-slate-800">{config.baseCurrencyCode || 'Not set'}</span>
               {' · '}
               Active currencies: <span className="font-mono font-semibold text-slate-800">{config.currencies.length ? config.currencies.join(', ') : 'None'}</span>
@@ -715,7 +715,7 @@ export const PaymentChannelsWorkspace: React.FC<PaymentChannelsWorkspaceProps> =
             <button
               type="button"
               onClick={onOpenAccountingSetup}
-              className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline underline-offset-2 cursor-pointer whitespace-nowrap shrink-0"
+              className="self-start sm:self-auto text-left text-xs font-semibold text-slate-700 hover:text-slate-900 underline underline-offset-2 cursor-pointer whitespace-normal sm:whitespace-nowrap shrink-0"
             >
               Manage funds &amp; currencies in Accounting Setup
             </button>

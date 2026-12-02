@@ -5790,7 +5790,27 @@ Currency: SLE`;
               <X size={16} />
             </button>
           </div>
-          <div className="grid grid-cols-1 gap-1 text-xs font-semibold">
+          <div className="grid grid-cols-1 gap-1 text-xs font-semibold max-h-[60vh] overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => { setActiveTab('schedule'); setShowMoreMenu(false); }}
+              className={`sm:hidden flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
+                activeTab === 'schedule' ? 'bg-indigo-600 text-white font-extrabold shadow-md' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Clock size={16} className={activeTab === 'schedule' ? 'text-white' : 'text-indigo-600'} />
+              <span>Run of Show &amp; Schedule</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('tasks'); setShowMoreMenu(false); }}
+              className={`sm:hidden flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
+                activeTab === 'tasks' ? 'bg-indigo-600 text-white font-extrabold shadow-md' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <CheckSquare size={16} className={activeTab === 'tasks' ? 'text-white' : 'text-emerald-600'} />
+              <span>Team Task Checklist</span>
+            </button>
             <button
               onClick={() => { setActiveTab('budget'); setShowMoreMenu(false); }}
               className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
@@ -5847,79 +5867,81 @@ Currency: SLE`;
         </div>
       )}
 
-      {/* MOBILE & TABLET FIXED BOTTOM NAVIGATION BAR WITH WHITE BACKGROUND (< 1024px) */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-[120] bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1.5 shadow-2xl">
-        <div className="grid grid-cols-7 gap-0.5 items-center max-w-xl mx-auto">
+      {/* MOBILE & TABLET FIXED BOTTOM NAVIGATION BAR (5 items on phone < sm; 7 items on tablet sm..<lg) */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-[120] bg-white/95 backdrop-blur-md border-t border-slate-200 px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-2xl">
+        <div className="grid grid-cols-5 sm:grid-cols-7 gap-1 items-center max-w-xl mx-auto">
           <button
             onClick={() => { setActiveTab('overview'); setShowMoreMenu(false); }}
-            className={`flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl transition-all cursor-pointer min-h-[48px] ${
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer min-h-[48px] ${
               activeTab === 'overview' ? 'bg-indigo-600 text-white font-bold shadow-sm' : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-100'
             }`}
           >
-            <BarChart3 size={16} />
-            <span className="text-[9px] sm:text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Overview</span>
+            <BarChart3 size={17} />
+            <span className="text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Overview</span>
           </button>
 
           <button
             onClick={() => { setActiveTab('account'); setShowMoreMenu(false); }}
-            className={`flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl transition-all cursor-pointer min-h-[48px] ${
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer min-h-[48px] ${
               activeTab === 'account' ? 'bg-emerald-600 text-white font-bold shadow-sm' : 'text-slate-600 hover:text-emerald-600 hover:bg-slate-100'
             }`}
           >
-            <Landmark size={16} className={activeTab === 'account' ? 'text-white' : 'text-emerald-600'} />
-            <span className="text-[9px] sm:text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Treasury</span>
+            <Landmark size={17} className={activeTab === 'account' ? 'text-white' : 'text-emerald-600'} />
+            <span className="text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Treasury</span>
           </button>
 
           <button
             onClick={() => { setActiveTab('qrpass'); setShowMoreMenu(false); }}
-            className={`flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl transition-all cursor-pointer min-h-[48px] ${
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer min-h-[48px] ${
               activeTab === 'qrpass' ? 'bg-indigo-600 text-white font-bold shadow-sm' : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-100'
             }`}
           >
-            <QrCode size={16} />
-            <span className="text-[9px] sm:text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Door QR</span>
+            <QrCode size={17} />
+            <span className="text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Door QR</span>
           </button>
 
           <button
             onClick={() => { setActiveTab('team'); setShowMoreMenu(false); }}
-            className={`flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl transition-all cursor-pointer min-h-[48px] ${
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer min-h-[48px] ${
               activeTab === 'team' ? 'bg-indigo-600 text-white font-bold shadow-sm' : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-100'
             }`}
           >
-            <Users size={16} />
-            <span className="text-[9px] sm:text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Committee</span>
+            <Users size={17} />
+            <span className="text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Committee</span>
           </button>
 
           <button
             onClick={() => { setActiveTab('schedule'); setShowMoreMenu(false); }}
-            className={`flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl transition-all cursor-pointer min-h-[48px] ${
+            className={`hidden sm:flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer min-h-[48px] ${
               activeTab === 'schedule' ? 'bg-indigo-600 text-white font-bold shadow-sm' : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-100'
             }`}
           >
-            <Clock size={16} />
-            <span className="text-[9px] sm:text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Run Show</span>
+            <Clock size={17} />
+            <span className="text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Run Show</span>
           </button>
 
           <button
             onClick={() => { setActiveTab('tasks'); setShowMoreMenu(false); }}
-            className={`flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl transition-all cursor-pointer min-h-[48px] ${
+            className={`hidden sm:flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer min-h-[48px] ${
               activeTab === 'tasks' ? 'bg-indigo-600 text-white font-bold shadow-sm' : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-100'
             }`}
           >
-            <CheckSquare size={16} />
-            <span className="text-[9px] sm:text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Checklist</span>
+            <CheckSquare size={17} />
+            <span className="text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">Checklist</span>
           </button>
 
           <button
             onClick={() => setShowMoreMenu(!showMoreMenu)}
-            className={`flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl transition-all cursor-pointer min-h-[48px] relative ${
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer min-h-[48px] relative ${
               showMoreMenu || ['budget', 'resources', 'survey', 'report', 'rsvps'].includes(activeTab)
                 ? 'bg-indigo-600 text-white font-bold shadow-sm'
+                : ['schedule', 'tasks'].includes(activeTab)
+                ? 'max-sm:bg-indigo-600 max-sm:text-white max-sm:font-bold text-slate-600 hover:text-indigo-600 hover:bg-slate-100'
                 : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-100'
             }`}
           >
-            <MoreHorizontal size={16} />
-            <span className="text-[9px] sm:text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">More</span>
+            <MoreHorizontal size={17} />
+            <span className="text-[10px] mt-1 truncate w-full text-center leading-tight font-medium">More</span>
             {['budget', 'resources', 'survey', 'report', 'rsvps'].includes(activeTab) && (
               <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
             )}
