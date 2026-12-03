@@ -3,21 +3,27 @@
 **Canonical roadmap:** [SCMS-MASTER-PLAN.md](./SCMS-MASTER-PLAN.md)  
 **Repository:** [bock12/SCMS](https://github.com/bock12/SCMS) · **Branch:** `main`  
 **Last updated:** 2026-12-03  
-**Application checkpoint before plan commits:** `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588`
+**Application checkpoint:** `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588`  
+**Plan commits:** master plan `a1c1fe288bb5d6e780c812b0a7b9e3b94c776141`; initial queue `ba038f843ede9cac6b5e76397760e0c1fa49da0f`
 
 > Keep this queue current after every completed task. Never mark a task Complete without recording the exact commit and required validation evidence.
 
 ## Current checkpoint
 
-The latest observed application commit before these planning-document commits is `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588` (`fix(db): define recording updated-at trigger helper`, 2026-12-03 13:57 UTC). This appears to address the malformed recording trigger helper identified in the preceding CI review. **The fix is committed; CI for the exact application HEAD must still be checked before treating the database validation gate as passed.**
+The latest application commit before the plan-document commits is `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588` (`fix(db): define recording updated-at trigger helper`, 2026-12-03 13:57 UTC). CI was checked for this exact SHA:
 
-The user-provided continuation checkpoint, “Implement transaction creation”, states that the mock finance database still contains legacy finance demo records and lacks canonical finance transaction state. The safe implementation sequence is preserved below: isolated canonical mock state → deterministic adapter → lifecycle tests → RPC wiring → receipt/payment UI integration. Do not bridge canonical workflows to legacy records.
+- Build Validation — **success**, run [47121182988](https://github.com/bock12/SCMS/actions/runs/47121182988).
+- Finance Browser Validation — **success**, run [47121183072](https://github.com/bock12/SCMS/actions/runs/47121183072).
+- Finance PostgreSQL Validation — **failure**, run [47121182856](https://github.com/bock12/SCMS/actions/runs/47121182856). The failing job reached “Apply forward migrations after the recovered baseline” and failed there; finance lifecycle/transfer/isolation assertions were skipped. The exact SQL error still needs log inspection.
+- Full PostgreSQL 17 fresh-install/baseline workflow — no run for this SHA was present in the inspected push-event workflow list; verify whether it was skipped by path filters or needs a manual dispatch.
+
+The user-provided continuation checkpoint, “Implement transaction creation”, states that the mock finance database still contains legacy finance demo records and lacks canonical finance transaction state. Preserve the safe implementation sequence: isolated canonical mock state → deterministic adapter → lifecycle tests → RPC wiring → receipt/payment UI integration. Do not bridge canonical workflows to legacy records.
 
 ## Priority queue
 
 | ID | Priority | Task | Status | Dependencies | Acceptance / evidence |
 |---|---:|---|---|---|---|
-| SCMS-OPS-001 | P0 | Verify latest main commit and all required CI workflows after recording-trigger fix | In Progress | None | Confirm exact HEAD; inspect Build, Finance Browser, Finance PostgreSQL and full PostgreSQL 17 baseline workflows. Fix any remaining failure before feature work. Record run IDs and links. |
+| SCMS-OPS-001 | P0 | Resolve and verify database migration CI after recording-trigger fix | In Progress | None | Inspect failure logs for run 47121182856; fix root cause; verify Finance PostgreSQL and full PostgreSQL 17 fresh-install baseline on exact current main. Existing Build and Finance Browser runs passed on app SHA a6cc2da. |
 | FIN-MOCK-001 | P1 | Add isolated canonical mock finance state | Pending | SCMS-OPS-001 | Mock persistence for financial documents, accounts, periods, journals, journal lines and approval workflows; keep legacy demo records separate; deterministic initialization/reset; no false success. |
 | FIN-MOCK-002 | P1 | Implement deterministic finance transaction adapter | Pending | FIN-MOCK-001 | Validate active church profile, branch scope, `manage_finances` permission, account/currency/period configuration and approval requirements; enforce balanced journal entries, idempotency, approval/rejection and posting protection. Fail closed on missing configuration. |
 | FIN-MOCK-003 | P1 | Add mock finance lifecycle and security tests | Pending | FIN-MOCK-002 | Cover successful receipt/payment, invalid/missing configuration, unauthorized user, branch mismatch, approval/rejection, balanced entries, duplicate retries, posting guards and persistence. |
@@ -31,25 +37,28 @@ The user-provided continuation checkpoint, “Implement transaction creation”,
 
 ## Current task detail: SCMS-OPS-001
 
-**Objective:** Verify that the latest SQL trigger-helper fix on `main` resolves the previously observed migration failure and establish a clean validation baseline.
+**Objective:** Resolve the Finance PostgreSQL workflow failure and establish a clean migration baseline before proceeding with mock transaction implementation.
 
 **Known application commit:** `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588`.
 
 **Required checks:**
-- [ ] Confirm current `main` still points to the recorded SHA (or update checkpoint if it moved).
-- [ ] Build Validation succeeds on the exact current SHA.
-- [ ] Finance Browser Validation succeeds on the exact current SHA.
-- [ ] Finance PostgreSQL Validation succeeds on the exact current SHA.
-- [ ] Full PostgreSQL 17 fresh-install/baseline validation succeeds on the exact current SHA.
-- [ ] Inspect logs if any workflow fails; fix the root cause before continuing.
+- [x] Confirm latest application commit at the time of inspection.
+- [x] Build Validation succeeds on that SHA — run 47121182988.
+- [x] Finance Browser Validation succeeds on that SHA — run 47121183072.
+- [ ] Inspect logs for Finance PostgreSQL run 47121182856 and identify the exact forward-migration failure.
+- [ ] Fix the root cause on `main`.
+- [ ] Finance PostgreSQL Validation succeeds on the exact fixed SHA.
+- [ ] Full PostgreSQL 17 fresh-install/baseline validation succeeds on the exact fixed SHA (or document why its workflow is not triggered and run it through the supported path).
+- [ ] Re-check build and browser workflows for the fixed SHA if the fix can affect application behavior.
 
-**Completion record:** Pending verification.
+**Completion record:** In Progress. Do not start FIN-MOCK-001 until the migration validation gate is resolved.
 
 ## Completion log
 
 | Date (UTC) | Task ID | Result | Commit | Validation |
 |---|---|---|---|---|
-| 2026-12-03 | PLAN-001 | Canonical master plan and task queue established | `a1c1fe288bb5d6e780c812b0a7b9e3b94c776141` (master plan); queue commit recorded below | Documentation/governance change only; no application tests implied. |
+| 2026-12-03 | PLAN-001 | Canonical master plan and task queue established | `a1c1fe288bb5d6e780c812b0a7b9e3b94c776141` (master plan); `ba038f843ede9cac6b5e76397760e0c1fa49da0f` (initial queue) | Documentation/governance change only; no application tests implied. |
+| 2026-12-03 | SCMS-OPS-001 | Baseline CI inspection performed; two workflows pass and Finance PostgreSQL fails during forward migration replay | Application SHA inspected: `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588` | Build run 47121182988 success; Finance Browser run 47121183072 success; Finance PostgreSQL run 47121182856 failure; full baseline run not found in inspected push-event runs. Root-cause investigation remains open. |
 
 ## Update protocol
 
