@@ -184,6 +184,10 @@ export interface Stream {
   started_at?: string | null;
   ended_at?: string | null;
   view_count: number;
+  event_id?: string | null;
+  event_occurrence_date?: string | null;
+  livekit_room_name?: string | null;
+  stage_enabled?: boolean;
 }
 
 export interface ChatMention {

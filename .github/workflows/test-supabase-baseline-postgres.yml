@@ -67,6 +67,7 @@ on:
       - "supabase/migrations/20261202000200_enable_streams_realtime.sql"
       - "supabase/migrations/20261202000300_interactive_live_chat.sql"
       - "supabase/migrations/20261202000400_live_broadcasting_phase1_foundation.sql"
+      - "supabase/migrations/20261202000500_link_streams_to_events.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
       - "supabase/tests/ministry_roster_lifecycle.sql"
@@ -82,6 +83,7 @@ on:
       - "supabase/tests/finance_transaction_lifecycle.sql"
       - "supabase/tests/finance_transfer_lifecycle.sql"
       - "supabase/tests/live_broadcasting_phase1_foundation.sql"
+      - "supabase/tests/live_broadcasting_event_linking.sql"
       - "scripts/build-supabase-baseline.mjs"
       - "scripts/build-supabase-baseline.test.mjs"
       - ".github/workflows/test-supabase-baseline-postgres.yml"
@@ -1591,12 +1593,16 @@ jobs:
           $finance_journal_api_grants$;
           SQL
 
-      - name: Apply live broadcasting Option 1, Realtime, interactive chat, and Phase 1 foundation migrations
+      - name: Apply live broadcasting Option 1, Realtime, interactive chat, Phase 1 foundation, and event linking migrations
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000100_option1_live_broadcast_management.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000200_enable_streams_realtime.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000300_interactive_live_chat.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000400_live_broadcasting_phase1_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000500_link_streams_to_events.sql
 
       - name: Verify live broadcasting Phase 1 foundation schema, RLS, permissions, and audit logs
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_phase1_foundation.sql
+
+      - name: Verify broadcast event linking RPC validation and standalone compatibility
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_event_linking.sql

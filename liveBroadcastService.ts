@@ -5,7 +5,8 @@ import {
   supabaseDataClient,
   supabaseIntegrationEnabled
 } from './supabaseIntegration';
-import type { ChatMention, ChatMessage, Profile, Stream } from './types';
+import type { ChatMention, ChatMessage, ChurchEvent, EventOccurrence, Profile, Stream } from './types';
+import { formatLocalDateKey } from './eventAccountService';
 
 export const STREAMS_UPDATED_EVENT = 'church_streams_updated';
 
@@ -42,6 +43,57 @@ export interface SaveStreamInput {
   embed_url: string;
   thumbnail_url?: string | null;
   scheduled_start: string;
+  event_id?: string | null;
+  event_occurrence_date?: string | null;
+}
+
+export interface StreamEventPrefill {
+  event_id: string;
+  event_occurrence_date: string;
+  title: string;
+  description: string;
+  branch_id: string;
+  scheduled_start_input: string;
+}
+
+export function isValidCalendarDateKey(dateKey: string | null | undefined): boolean {
+  const trimmed = (dateKey || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  const [y, m, d] = trimmed.split('-').map(Number);
+  const parsed = new Date(Date.UTC(y, m - 1, d));
+  return (
+    parsed.getUTCFullYear() === y &&
+    parsed.getUTCMonth() === m - 1 &&
+    parsed.getUTCDate() === d
+  );
+}
+
+export function toLocalDateTimeInputValue(isoOrLocal?: string | null): string {
+  const date = isoOrLocal ? new Date(isoOrLocal) : new Date(Date.now() + 3600000);
+  if (Number.isNaN(date.getTime())) return '';
+  const offset = date.getTimezoneOffset();
+  const local = new Date(date.getTime() - offset * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+export function buildStreamPrefillFromEvent(
+  event: ChurchEvent,
+  occurrence?: EventOccurrence | null
+): StreamEventPrefill {
+  const targetStart = occurrence?.start_time || event.start_time;
+  const parsedStart = new Date(targetStart);
+  const derivedOccurrenceDate =
+    occurrence?.occurrence_date ||
+    (!Number.isNaN(parsedStart.getTime()) ? formatLocalDateKey(parsedStart) : '');
+
+  return {
+    event_id: event.id,
+    event_occurrence_date: derivedOccurrenceDate,
+    title: event.title || '',
+    description: event.description || '',
+    branch_id: event.branch_id || '',
+    scheduled_start_input: toLocalDateTimeInputValue(targetStart)
+  };
 }
 
 function getStreamReadClient(): any {
@@ -268,7 +320,11 @@ export function normalizeStreamRow(row: any): Stream {
     scheduled_start: row.scheduled_start || new Date().toISOString(),
     started_at: row.started_at ?? null,
     ended_at: row.ended_at ?? null,
-    view_count: typeof row.view_count === 'number' ? row.view_count : Number(row.view_count || 0)
+    view_count: typeof row.view_count === 'number' ? row.view_count : Number(row.view_count || 0),
+    event_id: row.event_id ?? null,
+    event_occurrence_date: row.event_occurrence_date ?? null,
+    livekit_room_name: row.livekit_room_name ?? null,
+    stage_enabled: Boolean(row.stage_enabled ?? false)
   };
 }
 
@@ -333,6 +389,17 @@ export async function getStreamById(streamId: string): Promise<Stream | null> {
   return data ? normalizeStreamRow(data) : null;
 }
 
+export async function listLinkableEvents(): Promise<ChurchEvent[]> {
+  const client = getStreamReadClient();
+  const { data, error } = await client
+    .from('events')
+    .select('*')
+    .order('start_time', { ascending: true });
+
+  if (error) throw error;
+  return (data || []) as ChurchEvent[];
+}
+
 export async function saveChurchStream(input: SaveStreamInput): Promise<Stream> {
   const parsedMedia = parseBroadcastMediaUrl(input.embed_url, input.platform);
   if (!parsedMedia.valid) {
@@ -340,6 +407,15 @@ export async function saveChurchStream(input: SaveStreamInput): Promise<Stream> 
   }
   if (input.thumbnail_url && input.thumbnail_url.trim() && !isSafeHttpUrl(input.thumbnail_url)) {
     throw new Error('Thumbnail URL must begin with https:// or http://');
+  }
+
+  const eventId = input.event_id?.trim() || null;
+  const occurrenceDate = input.event_occurrence_date?.trim() || null;
+  if (occurrenceDate && !eventId) {
+    throw new Error('An event occurrence date requires a linked church event.');
+  }
+  if (occurrenceDate && !isValidCalendarDateKey(occurrenceDate)) {
+    throw new Error('Event occurrence date must be a valid YYYY-MM-DD calendar date.');
   }
 
   const client = getStreamWriteClient();
@@ -360,7 +436,9 @@ export async function saveChurchStream(input: SaveStreamInput): Promise<Stream> 
     p_broadcast_mode: input.broadcast_mode || 'external_embed',
     p_stream_url: normalizedUrl,
     p_thumbnail_url: resolvedThumbnail,
-    p_scheduled_start: input.scheduled_start
+    p_scheduled_start: input.scheduled_start,
+    p_event_id: eventId,
+    p_event_occurrence_date: eventId ? occurrenceDate : null
   });
 
   if (error) throw error;

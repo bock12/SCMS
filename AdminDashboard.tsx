@@ -18,15 +18,18 @@ import { BranchesAndDistrictsTab } from './BranchesAndDistrictsTab';
 import { AuditLogsAdminTab } from './AuditLogsAdminTab';
 import { ChurchWelfareWorkspace } from './ChurchWelfareWorkspace';
 import {
+  buildStreamPrefillFromEvent,
   deleteChurchStream,
   getStreamById,
+  listLinkableEvents,
   listStreamChatMessages,
   listStreams,
   parseBroadcastMediaUrl,
   saveChurchStream,
   setChurchStreamStatus,
   STREAMS_UPDATED_EVENT,
-  subscribeToStreamChannel
+  subscribeToStreamChannel,
+  toLocalDateTimeInputValue
 } from './liveBroadcastService';
 import { LiveStreamChatPanel } from './LiveStreamChatPanel';
 import { getCustomRoles, getRoleAssignments } from './roleService';
@@ -5570,6 +5573,7 @@ const ChurchSettingsTab = () => {
 const StreamingTab = ({ profile }: { profile: Profile }) => {
   const [streams, setStreams] = useState<Stream[]>([]);
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
+  const [events, setEvents] = useState<ChurchEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -5580,36 +5584,51 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
   const [showModal, setShowModal] = useState(false);
   const [editingStream, setEditingStream] = useState<Stream | null>(null);
 
-  const toLocalDateTimeInput = (iso?: string) => {
-    const date = iso ? new Date(iso) : new Date(Date.now() + 3600000);
-    if (Number.isNaN(date.getTime())) return '';
-    const offset = date.getTimezoneOffset();
-    const local = new Date(date.getTime() - offset * 60000);
-    return local.toISOString().slice(0, 16);
-  };
-
   const [formTitle, setFormTitle] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formBranchId, setFormBranchId] = useState<string>(profile?.branch_id || '');
+  const [formEventId, setFormEventId] = useState<string>('');
+  const [formEventOccurrenceDate, setFormEventOccurrenceDate] = useState<string>('');
   const [formPlatform, setFormPlatform] = useState<Stream['platform']>('youtube');
   const [formPrivacy, setFormPrivacy] = useState<Stream['privacy']>('public');
   const [formStatus, setFormStatus] = useState<Stream['status']>('scheduled');
-  const [formScheduledStart, setFormScheduledStart] = useState(() => toLocalDateTimeInput());
+  const [formScheduledStart, setFormScheduledStart] = useState(() => toLocalDateTimeInputValue());
   const [formEmbedUrl, setFormEmbedUrl] = useState('');
   const [formThumbnailUrl, setFormThumbnailUrl] = useState('');
 
   const parsedPreview = parseBroadcastMediaUrl(formEmbedUrl, formPlatform);
+  const selectedLinkedEvent = formEventId ? events.find(ev => ev.id === formEventId) || null : null;
+  const hasBranchMismatch = Boolean(selectedLinkedEvent && (selectedLinkedEvent.branch_id || '') !== formBranchId);
+
+  const getOccurrencesForEvent = (event: ChurchEvent | null): EventOccurrence[] => {
+    if (!event) return [];
+    const rangeStart = new Date(Date.now() - 86400000 * 30);
+    const rangeEnd = new Date(Date.now() + 86400000 * 180);
+    return generateEventOccurrences(event, rangeStart, rangeEnd)
+      .filter(occ =>
+        occ.status !== 'cancelled' ||
+        (editingStream?.event_id === event.id && editingStream?.event_occurrence_date === occ.occurrence_date)
+      )
+      .sort((a, b) => a.occurrence_date.localeCompare(b.occurrence_date));
+  };
+
+  const selectedEventOccurrences = getOccurrencesForEvent(selectedLinkedEvent);
+  const linkableEvents = events.filter(
+    ev => ev.status !== 'cancelled' || (editingStream?.event_id && editingStream.event_id === ev.id)
+  );
 
   const loadStreams = async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [streamRows, branchRes] = await Promise.all([
+      const [streamRows, branchRes, eventRows] = await Promise.all([
         listStreams(),
-        supabase.from('church_branches').select('*').order('name', { ascending: true })
+        supabase.from('church_branches').select('*').order('name', { ascending: true }),
+        listLinkableEvents().catch(() => [] as ChurchEvent[])
       ]);
       setStreams(streamRows);
       setBranches((branchRes.data || []) as ChurchBranch[]);
+      setEvents(eventRows);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to load church broadcasts.');
       setStreams([]);
@@ -5624,18 +5643,24 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
       void loadStreams();
     };
     window.addEventListener(STREAMS_UPDATED_EVENT, handleSync);
-    return () => window.removeEventListener(STREAMS_UPDATED_EVENT, handleSync);
+    window.addEventListener('church_events_updated', handleSync);
+    return () => {
+      window.removeEventListener(STREAMS_UPDATED_EVENT, handleSync);
+      window.removeEventListener('church_events_updated', handleSync);
+    };
   }, []);
 
   const openCreateModal = (initialStatus: Stream['status'] = 'scheduled') => {
     setEditingStream(null);
+    setFormEventId('');
+    setFormEventOccurrenceDate('');
     setFormTitle('');
     setFormDescription('');
     setFormBranchId(profile?.branch_id || branches[0]?.id || '');
     setFormPlatform('youtube');
     setFormPrivacy('public');
     setFormStatus(initialStatus);
-    setFormScheduledStart(toLocalDateTimeInput(initialStatus === 'archived' ? new Date().toISOString() : undefined));
+    setFormScheduledStart(toLocalDateTimeInputValue(initialStatus === 'archived' ? new Date().toISOString() : undefined));
     setFormEmbedUrl('');
     setFormThumbnailUrl('');
     setErrorMsg(null);
@@ -5644,17 +5669,62 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
 
   const openEditModal = (stream: Stream) => {
     setEditingStream(stream);
+    setFormEventId(stream.event_id || '');
+    setFormEventOccurrenceDate(stream.event_occurrence_date || '');
     setFormTitle(stream.title || '');
     setFormDescription(stream.description || '');
     setFormBranchId(stream.branch_id || '');
     setFormPlatform(stream.platform === 'supabase' ? 'custom' : (stream.platform || 'youtube'));
     setFormPrivacy(stream.privacy || 'public');
     setFormStatus(stream.status === 'cancelled' ? 'ended' : (stream.status || 'scheduled'));
-    setFormScheduledStart(toLocalDateTimeInput(stream.scheduled_start));
+    setFormScheduledStart(toLocalDateTimeInputValue(stream.scheduled_start));
     setFormEmbedUrl(stream.stream_url || stream.embed_url || '');
     setFormThumbnailUrl(stream.thumbnail_url || '');
     setErrorMsg(null);
     setShowModal(true);
+  };
+
+  const handleLinkedEventChange = (nextEventId: string) => {
+    setErrorMsg(null);
+    if (!nextEventId) {
+      setFormEventId('');
+      setFormEventOccurrenceDate('');
+      return;
+    }
+
+    const chosenEvent = events.find(ev => ev.id === nextEventId);
+    if (!chosenEvent) {
+      setFormEventId(nextEventId);
+      return;
+    }
+
+    const occs = getOccurrencesForEvent(chosenEvent);
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const defaultOcc = formStatus === 'archived'
+      ? ([...occs].reverse().find(o => o.occurrence_date <= todayKey) || occs[0] || null)
+      : (occs.find(o => o.occurrence_date >= todayKey) || occs[0] || null);
+
+    const prefill = buildStreamPrefillFromEvent(chosenEvent, defaultOcc);
+    setFormEventId(prefill.event_id);
+    setFormEventOccurrenceDate(prefill.event_occurrence_date);
+    setFormTitle(prefill.title);
+    setFormBranchId(prefill.branch_id);
+    if (prefill.scheduled_start_input) {
+      setFormScheduledStart(prefill.scheduled_start_input);
+    }
+    if (!formDescription.trim() && prefill.description) {
+      setFormDescription(prefill.description);
+    }
+  };
+
+  const handleOccurrenceDateChange = (nextDate: string) => {
+    setFormEventOccurrenceDate(nextDate);
+    if (!nextDate) return;
+    const matchedOcc = selectedEventOccurrences.find(occ => occ.occurrence_date === nextDate);
+    if (matchedOcc) {
+      const nextStartInput = toLocalDateTimeInputValue(matchedOcc.start_time);
+      if (nextStartInput) setFormScheduledStart(nextStartInput);
+    }
   };
 
   const handleUrlInputChange = (nextUrl: string) => {
@@ -5678,6 +5748,13 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
       setErrorMsg(parsedPreview.error || 'Enter a valid https:// stream URL.');
       return;
     }
+    if (hasBranchMismatch && selectedLinkedEvent) {
+      const eventBranchName = selectedLinkedEvent.branch_id
+        ? branches.find(b => b.id === selectedLinkedEvent.branch_id)?.name || 'its assigned campus'
+        : 'All Campuses (Church-wide)';
+      setErrorMsg(`Linked event "${selectedLinkedEvent.title}" belongs to ${eventBranchName}. Match the Campus / Scope or clear the event link.`);
+      return;
+    }
 
     setSaving(true);
     setErrorMsg(null);
@@ -5699,7 +5776,9 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
         broadcast_mode: 'external_embed',
         embed_url: formEmbedUrl.trim(),
         thumbnail_url: formThumbnailUrl.trim() || null,
-        scheduled_start: scheduledIso
+        scheduled_start: scheduledIso,
+        event_id: formEventId || null,
+        event_occurrence_date: formEventId ? (formEventOccurrenceDate || null) : null
       });
 
       setShowModal(false);
@@ -5904,6 +5983,9 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
             const branchName = stream.branch_id
               ? branches.find(b => b.id === stream.branch_id)?.name || 'Branch'
               : 'All Campuses';
+            const linkedEvent = stream.event_id
+              ? events.find(ev => ev.id === stream.event_id) || null
+              : null;
 
             return (
               <article
@@ -5947,10 +6029,22 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
                     {stream.description && (
                       <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">{stream.description}</p>
                     )}
+                    {stream.event_id && (
+                      <p className="text-[11px] font-medium text-slate-600 mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-indigo-700">Linked Event:</span>
+                        <span className="truncate max-w-full">{linkedEvent?.title || 'Church Event'}</span>
+                        {stream.event_occurrence_date && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">{stream.event_occurrence_date}</span>
+                          </>
+                        )}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 font-semibold">
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
                       <CalendarIcon size={13} className="text-slate-400" />
                       {stream.scheduled_start ? new Date(stream.scheduled_start).toLocaleString() : 'Unscheduled'}
                     </span>
@@ -6096,6 +6190,107 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
             </div>
 
             <form onSubmit={handleSaveStream} className="space-y-3.5 text-xs">
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
+                <div>
+                  <label htmlFor="stream-linked-event-select" className="font-bold text-slate-700 block mb-1">
+                    Linked Church Event (Optional)
+                  </label>
+                  <select
+                    id="stream-linked-event-select"
+                    value={formEventId}
+                    onChange={e => handleLinkedEventChange(e.target.value)}
+                    className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-white border border-slate-200 rounded-xl font-semibold focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="">Standalone Broadcast (No linked event)</option>
+                    {linkableEvents.map(ev => {
+                      const evBranchName = ev.branch_id
+                        ? branches.find(b => b.id === ev.branch_id)?.name || 'Campus'
+                        : 'All Campuses';
+                      const freqLabel = ev.recurrence && ev.recurrence !== 'one_time' ? ` · ${ev.recurrence}` : '';
+                      return (
+                        <option key={ev.id} value={ev.id}>
+                          {ev.title} ({evBranchName}{freqLabel})
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {formEventId
+                      ? 'Title, campus scope, and schedule were prefilled from the selected event. You may customize them before saving.'
+                      : 'Leave as Standalone for special streams, or link an event from Events & Programs to prefill details.'}
+                  </p>
+                </div>
+
+                {formEventId && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {selectedEventOccurrences.length > 0 && (
+                      <div>
+                        <label htmlFor="stream-event-occurrence-select" className="font-bold text-slate-700 block mb-1">
+                          Program Occurrence
+                        </label>
+                        <select
+                          id="stream-event-occurrence-select"
+                          value={
+                            selectedEventOccurrences.some(occ => occ.occurrence_date === formEventOccurrenceDate)
+                              ? formEventOccurrenceDate
+                              : ''
+                          }
+                          onChange={e => handleOccurrenceDateChange(e.target.value)}
+                          className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-white border border-slate-200 rounded-xl font-semibold focus:border-indigo-500 focus:outline-none"
+                        >
+                          <option value="">Custom date below</option>
+                          {selectedEventOccurrences.map(occ => (
+                            <option key={occ.id} value={occ.occurrence_date}>
+                              {occ.occurrence_date} · {new Date(occ.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className={selectedEventOccurrences.length === 0 ? 'sm:col-span-2' : ''}>
+                      <label htmlFor="stream-event-occurrence-date" className="font-bold text-slate-700 block mb-1">
+                        Occurrence Date
+                      </label>
+                      <input
+                        id="stream-event-occurrence-date"
+                        type="date"
+                        value={formEventOccurrenceDate}
+                        onChange={e => handleOccurrenceDateChange(e.target.value)}
+                        className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-white border border-slate-200 rounded-xl font-semibold tabular-nums focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {hasBranchMismatch && selectedLinkedEvent && (
+                  <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 space-y-2">
+                    <p className="text-[11px] font-semibold">
+                      Campus scope mismatch: "{selectedLinkedEvent.title}" belongs to{' '}
+                      {selectedLinkedEvent.branch_id
+                        ? branches.find(b => b.id === selectedLinkedEvent.branch_id)?.name || 'a different campus'
+                        : 'All Campuses (Church-wide)'}.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setFormBranchId(selectedLinkedEvent.branch_id || '')}
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                      >
+                        Match Event Campus
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLinkedEventChange('')}
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Switch to Standalone
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Broadcast Title *</label>
                 <input
@@ -6250,6 +6445,7 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
   const canManageStreams = hasEffectivePermission(streamPermissions, 'manage_streams');
   const { streamId } = useParams();
   const [stream, setStream] = useState<Stream | null>(null);
+  const [linkedEvent, setLinkedEvent] = useState<ChurchEvent | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingUrl, setSavingUrl] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
@@ -6268,12 +6464,18 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
     let mounted = true;
     const loadStudio = async () => {
       try {
-        const [loadedStream, loadedMessages] = await Promise.all([
+        const [loadedStream, loadedMessages, allEvents] = await Promise.all([
           getStreamById(streamId),
-          listStreamChatMessages(streamId, { includeModerated: true })
+          listStreamChatMessages(streamId, { includeModerated: true }),
+          listLinkableEvents().catch(() => [] as ChurchEvent[])
         ]);
         if (!mounted) return;
         setStream(loadedStream);
+        setLinkedEvent(
+          loadedStream?.event_id
+            ? allEvents.find(ev => ev.id === loadedStream.event_id) || null
+            : null
+        );
         setEmbedDraft(loadedStream?.stream_url || loadedStream?.embed_url || '');
         setChatMessages(loadedMessages);
       } catch (err: any) {
@@ -6347,7 +6549,9 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
         broadcast_mode: 'external_embed',
         embed_url: embedDraft.trim(),
         thumbnail_url: stream.thumbnail_url || parsed.suggestedThumbnailUrl || null,
-        scheduled_start: stream.scheduled_start
+        scheduled_start: stream.scheduled_start,
+        event_id: stream.event_id ?? null,
+        event_occurrence_date: stream.event_occurrence_date ?? null
       });
       setStream(updated);
       setEmbedDraft(updated.stream_url || updated.embed_url || '');
@@ -6433,6 +6637,18 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
               <div className="min-w-0">
                 <h2 className="text-lg sm:text-xl font-bold text-slate-900 break-words">{stream.title}</h2>
                 <p className="text-xs text-slate-500 mt-1">{stream.description || 'Live sanctuary broadcast.'}</p>
+                {stream.event_id && (
+                  <p className="text-[11px] font-medium text-slate-600 mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-indigo-700">Linked Event:</span>
+                    <span>{linkedEvent?.title || 'Church Event'}</span>
+                    {stream.event_occurrence_date && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{stream.event_occurrence_date}</span>
+                      </>
+                    )}
+                  </p>
+                )}
               </div>
               <span className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
                 stream.status === 'live' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-700'

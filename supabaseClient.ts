@@ -4074,6 +4074,7 @@ export const supabase = {
 
     if (functionName === 'save_church_stream') {
       const streamAssignments = getActorAssignmentsForPermission('manage_streams');
+      const hasExplicitBranchArg = Object.prototype.hasOwnProperty.call(args, 'p_branch_id');
       const {
         p_stream_id = null,
         p_branch_id = null,
@@ -4085,7 +4086,9 @@ export const supabase = {
         p_broadcast_mode = 'external_embed',
         p_stream_url = '',
         p_thumbnail_url = null,
-        p_scheduled_start = new Date().toISOString()
+        p_scheduled_start = new Date().toISOString(),
+        p_event_id = null,
+        p_event_occurrence_date = null
       } = args;
 
       const title = String(p_title || '').trim();
@@ -4097,20 +4100,72 @@ export const supabase = {
         return { data: null, error: { code: '22023', message: 'Stream URL must begin with https:// or http://' } };
       }
 
-      const streams = localDb.streams || [];
-      if (p_stream_id) {
-        const existing = streams.find((item: any) => item.id === p_stream_id);
-        if (!existing) {
-          return { data: null, error: { code: 'P0002', message: 'Broadcast not found.' } };
+      const eventId = p_event_id ? String(p_event_id).trim() || null : null;
+      const occurrenceDate = p_event_occurrence_date ? String(p_event_occurrence_date).trim() || null : null;
+      if (occurrenceDate && !eventId) {
+        return { data: null, error: { code: '22023', message: 'An event occurrence date requires a linked event.' } };
+      }
+      if (occurrenceDate) {
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(occurrenceDate);
+        if (!match) {
+          return { data: null, error: { code: '22007', message: 'Event occurrence date must be a valid YYYY-MM-DD date.' } };
         }
-        const targetBranchId = p_branch_id ?? existing.branch_id ?? null;
+        const [, yStr, mStr, dStr] = match;
+        const y = Number(yStr);
+        const m = Number(mStr);
+        const d = Number(dStr);
+        const utcCheck = new Date(Date.UTC(y, m - 1, d));
+        if (utcCheck.getUTCFullYear() !== y || utcCheck.getUTCMonth() !== m - 1 || utcCheck.getUTCDate() !== d) {
+          return { data: null, error: { code: '22007', message: 'Event occurrence date must be a valid YYYY-MM-DD date.' } };
+        }
+      }
+
+      const streams = localDb.streams || [];
+      const existing = p_stream_id ? streams.find((item: any) => item.id === p_stream_id) : null;
+      if (p_stream_id && !existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found.' } };
+      }
+
+      const targetBranchId = existing
+        ? (hasExplicitBranchArg ? (p_branch_id || null) : (existing.branch_id ?? null))
+        : (hasExplicitBranchArg ? (p_branch_id || null) : (eventId ? null : (actor.branch_id ?? null)));
+
+      if (existing) {
         if (
           !actorCanManageScopeWith(streamAssignments, existing.branch_id ? 'branch' : 'church', existing.branch_id, null) ||
           !actorCanManageScopeWith(streamAssignments, targetBranchId ? 'branch' : 'church', targetBranchId, null)
         ) {
           return { data: null, error: { code: '42501', message: 'Insufficient permission to manage broadcasts in this scope.' } };
         }
-        const nowIso = new Date().toISOString();
+      } else if (!actorCanManageScopeWith(streamAssignments, targetBranchId ? 'branch' : 'church', targetBranchId, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to schedule broadcasts in this scope.' } };
+      }
+
+      if (eventId) {
+        const linkedEvent = (localDb.events || []).find((ev: any) => ev.id === eventId);
+        if (!linkedEvent) {
+          return { data: null, error: { code: '23503', message: 'Linked church event was not found.' } };
+        }
+        if ((linkedEvent.branch_id ?? null) !== (targetBranchId ?? null)) {
+          return { data: null, error: { code: '22023', message: 'Linked event must belong to the same branch scope as the broadcast.' } };
+        }
+        const isNewOrEventChanged = !existing || (existing.event_id ?? null) !== eventId;
+        if (isNewOrEventChanged && linkedEvent.status === 'cancelled') {
+          return { data: null, error: { code: '22023', message: 'Cannot link a broadcast to a cancelled church event.' } };
+        }
+        if (occurrenceDate && linkedEvent.start_time) {
+          const eventStartMs = Date.parse(linkedEvent.start_time);
+          if (!Number.isNaN(eventStartMs)) {
+            const minAllowedDate = new Date(eventStartMs - 86400000).toISOString().slice(0, 10);
+            if (occurrenceDate < minAllowedDate) {
+              return { data: null, error: { code: '22023', message: 'Event occurrence date cannot precede the linked event start schedule.' } };
+            }
+          }
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      if (existing) {
         const updated = {
           ...existing,
           branch_id: targetBranchId,
@@ -4125,6 +4180,10 @@ export const supabase = {
           stream_url: cleanUrl,
           thumbnail_url: p_thumbnail_url || undefined,
           scheduled_start: p_scheduled_start || existing.scheduled_start,
+          event_id: eventId,
+          event_occurrence_date: eventId ? occurrenceDate : null,
+          livekit_room_name: existing.livekit_room_name ?? null,
+          stage_enabled: Boolean(existing.stage_enabled ?? false),
           started_at: p_status === 'live' && !existing.started_at ? nowIso : existing.started_at ?? null,
           ended_at: ['ended', 'archived', 'cancelled'].includes(p_status) && !existing.ended_at
             ? nowIso
@@ -4140,11 +4199,6 @@ export const supabase = {
         return { data: updated, error: null };
       }
 
-      const targetBranchId = p_branch_id ?? actor.branch_id ?? null;
-      if (!actorCanManageScopeWith(streamAssignments, targetBranchId ? 'branch' : 'church', targetBranchId, null)) {
-        return { data: null, error: { code: '42501', message: 'Insufficient permission to schedule broadcasts in this scope.' } };
-      }
-      const nowIso = new Date().toISOString();
       const created = {
         id: `stream_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         branch_id: targetBranchId,
@@ -4159,6 +4213,10 @@ export const supabase = {
         stream_url: cleanUrl,
         thumbnail_url: p_thumbnail_url || undefined,
         scheduled_start: p_scheduled_start || nowIso,
+        event_id: eventId,
+        event_occurrence_date: eventId ? occurrenceDate : null,
+        livekit_room_name: null,
+        stage_enabled: false,
         started_at: p_status === 'live' ? nowIso : null,
         ended_at: ['ended', 'archived', 'cancelled'].includes(p_status) ? nowIso : null,
         view_count: 0,
