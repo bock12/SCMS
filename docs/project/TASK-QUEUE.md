@@ -2,71 +2,88 @@
 
 **Canonical roadmap:** [SCMS-MASTER-PLAN.md](./SCMS-MASTER-PLAN.md)  
 **Repository:** [bock12/SCMS](https://github.com/bock12/SCMS) · **Branch:** `main`  
-**Last updated:** 2026-12-03  
+**Assessment baseline:** `b4658e56e13ef0621891b9e28d04d188c923f1fb`  
 **Application checkpoint:** `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588`  
-**Plan commits:** master plan `a1c1fe288bb5d6e780c812b0a7b9e3b94c776141`; initial queue `ba038f843ede9cac6b5e76397760e0c1fa49da0f`
+**Last updated:** 2026-12-03
 
-> Keep this queue current after every completed task. Never mark a task Complete without recording the exact commit and required validation evidence.
+> This queue is the execution source of truth. Update it and the master/module plans at every task completion. Do not mark a task Complete without exact commit and validation evidence.
 
 ## Current checkpoint
 
-The latest application commit before the plan-document commits is `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588` (`fix(db): define recording updated-at trigger helper`, 2026-12-03 13:57 UTC). CI was checked for this exact SHA:
+The latest application commit before the plan-document commits is `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588`. The current `main` assessment baseline is `b4658e56e13ef0621891b9e28d04d188c923f1fb`, which includes the plan-document checkpoint.
 
+CI evidence on application SHA `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588`:
 - Build Validation — **success**, run [47121182988](https://github.com/bock12/SCMS/actions/runs/47121182988).
 - Finance Browser Validation — **success**, run [47121183072](https://github.com/bock12/SCMS/actions/runs/47121183072).
-- Finance PostgreSQL Validation — **failure**, run [47121182856](https://github.com/bock12/SCMS/actions/runs/47121182856). The failing job reached “Apply forward migrations after the recovered baseline” and failed there; finance lifecycle/transfer/isolation assertions were skipped. The exact SQL error still needs log inspection.
-- Full PostgreSQL 17 fresh-install/baseline workflow — no run for this SHA was present in the inspected push-event workflow list; verify whether it was skipped by path filters or needs a manual dispatch.
+- Finance PostgreSQL Validation — **failure**, run [47121182856](https://github.com/bock12/SCMS/actions/runs/47121182856). Failure occurred while applying forward migrations after the recovered baseline; downstream finance lifecycle/transfer/isolation assertions were skipped. Exact SQL error still requires log inspection.
+- Full PostgreSQL 17 fresh-install/baseline workflow — no push-event run for this SHA was present in the inspected workflow list; determine whether path filters or manual dispatch explain this.
 
-The user-provided continuation checkpoint, “Implement transaction creation”, states that the mock finance database still contains legacy finance demo records and lacks canonical finance transaction state. Preserve the safe implementation sequence: isolated canonical mock state → deterministic adapter → lifecycle tests → RPC wiring → receipt/payment UI integration. Do not bridge canonical workflows to legacy records.
+The user-provided “Implement transaction creation” checkpoint states that the mock finance database still contains legacy finance demo records and lacks canonical finance transaction state. Preserve this order: isolated canonical mock state → deterministic adapter → lifecycle tests → RPC wiring → receipt/payment UI integration. Never bridge legacy records into canonical transaction state.
 
 ## Priority queue
 
 | ID | Priority | Task | Status | Dependencies | Acceptance / evidence |
 |---|---:|---|---|---|---|
-| SCMS-OPS-001 | P0 | Resolve and verify database migration CI after recording-trigger fix | In Progress | None | Inspect failure logs for run 47121182856; fix root cause; verify Finance PostgreSQL and full PostgreSQL 17 fresh-install baseline on exact current main. Existing Build and Finance Browser runs passed on app SHA a6cc2da. |
-| FIN-MOCK-001 | P1 | Add isolated canonical mock finance state | Pending | SCMS-OPS-001 | Mock persistence for financial documents, accounts, periods, journals, journal lines and approval workflows; keep legacy demo records separate; deterministic initialization/reset; no false success. |
-| FIN-MOCK-002 | P1 | Implement deterministic finance transaction adapter | Pending | FIN-MOCK-001 | Validate active church profile, branch scope, `manage_finances` permission, account/currency/period configuration and approval requirements; enforce balanced journal entries, idempotency, approval/rejection and posting protection. Fail closed on missing configuration. |
-| FIN-MOCK-003 | P1 | Add mock finance lifecycle and security tests | Pending | FIN-MOCK-002 | Cover successful receipt/payment, invalid/missing configuration, unauthorized user, branch mismatch, approval/rejection, balanced entries, duplicate retries, posting guards and persistence. |
-| FIN-MOCK-004 | P1 | Wire canonical adapter into mock `supabase.rpc` | Pending | FIN-MOCK-003 | Supported finance RPCs delegate to canonical adapter; unknown/unsupported RPCs continue to fail closed; no legacy record translation. |
-| FIN-UI-001 | P1 | Integrate receipt/payment interface with canonical mock workflow | Pending | FIN-MOCK-004 | UI reflects submitted/approved/rejected/posted states from canonical data; no success toast or receipt/payment record unless backend operation succeeds. |
-| FIN-VERIFY-001 | P1 | Validate finance transaction workflow end to end | Pending | FIN-UI-001 | Relevant unit/integration tests, build, browser smoke and disposable PostgreSQL 17 lifecycle/security tests pass; document mock/database parity gaps. |
-| STREAM-REV-001 | P2 | Review live broadcast implementation and provider boundaries | Pending | SCMS-OPS-001 | Review management, stage authorization, prayer requests, reliability/recordings, secrets/configuration, failure paths and test coverage. No deployment claims. |
-| CORE-INT-001 | P2 | Reconcile remaining core module integration and authorization coverage | Pending | Finance verification; module audit | Audit membership, roles/permissions, ministries, attendance, events, resources, surveys and dashboard against canonical services and database enforcement; create small child tasks for gaps. |
-| BRANCH-001 | P3 | Plan and implement multiple branches within one church | Deferred | Core module integration complete | Branch data model, scoped roles, transfers and consolidated reporting with isolation tests. |
-| PROD-001 | P4 | Pre-production authentication and security readiness | Deferred | User authorization and prior phases | Real authentication, secrets, production DB access, backup/recovery, observability and security review. No live connection/deployment without explicit approval. |
+| SCMS-OPS-001 | P0 | Resolve Finance PostgreSQL migration CI failure | In Progress | None | Inspect run 47121182856 logs; identify and fix the exact forward-migration failure; verify Finance PostgreSQL and full PostgreSQL 17 baseline on the exact fixed application SHA. |
+| FIN-MOCK-001 | P1 | Add isolated canonical mock finance state | Pending | SCMS-OPS-001 | Persist canonical documents, accounts, periods, journals, lines and approvals separately from legacy demo records; deterministic initialization/reset. |
+| FIN-MOCK-002 | P1 | Implement deterministic finance transaction adapter | Pending | FIN-MOCK-001 | Match SQL semantics for scope, permissions, accounts, currencies, periods, approvals, balanced journals, idempotency and posting guards; fail closed on missing configuration. |
+| FIN-MOCK-003 | P1 | Add mock finance lifecycle/security tests | Pending | FIN-MOCK-002 | Cover receipt/payment success, invalid configuration, unauthorized actors, branch mismatch, approval/rejection, balanced entries, retries, persistence and posting protection. |
+| FIN-MOCK-004 | P1 | Wire canonical adapter into mock RPC routing | Pending | FIN-MOCK-003 | Supported RPCs delegate to canonical adapter; unsupported RPCs fail closed; no legacy record translation. |
+| FIN-UI-001 | P1 | Integrate receipt/payment UI with canonical workflow | Pending | FIN-MOCK-004 | UI reflects backend document/approval/posting state; no false success state. |
+| FIN-VERIFY-001 | P1 | Validate finance transaction workflow end to end | Pending | FIN-UI-001 | Tests, build, browser smoke and disposable PostgreSQL 17 lifecycle/security tests pass; document parity gaps. |
+| CORE-ATT-001 | P2 | Define protected attendance session and record mutations | Pending | Identity/permissions; event scope | Map UI to service; add scoped write RPCs and positive/negative lifecycle tests. |
+| CORE-EVT-001 | P2 | Complete event authoring and recurrence mutation contract | Pending | Identity/permissions; branch scope | Replace unprotected/mock-only writes with protected operations; validate recurrence and cancellation. |
+| CORE-RES-001 | P2 | Complete protected resource authoring/reservation workflow | Pending | Identity/permissions; branch scope | Add scoped write contract; settle members-only visibility and reservation integrity. |
+| CORE-SUR-001 | P2 | Align survey client with atomic database submission | Pending | Identity; events | Use one atomic contract; remove direct response/answer DML fallback; test eligibility and validation. |
+| CORE-WEL-001 | P2 | Migrate remaining welfare local-storage workflows | Pending | Finance; membership; privacy rules | Replace local contributions/dues/campaign writes with protected APIs and audit behavior. |
+| CORE-COMM-001 | P2 | Implement protected notification publishing | Pending | Identity/permissions; audience rules | Trusted publisher, scoped recipients, retry/idempotency and recipient-only read state. |
+| CORE-CELL-001 | P2 | Define and implement cell management | Pending | Membership; ministries; branch scope | Confirm product workflow; add UI/service and lifecycle tests if retained in product scope. |
+| STREAM-REV-001 | P2 | Complete live broadcast server/provider review | Pending | SCMS-OPS-001 | Verify privileged stream-admin operations, token/webhook security, secrets, recording lifecycle and runtime boundaries. No deployment claims. |
+| CORE-REPORT-001 | P2 | Establish dashboard/report source-of-truth inventory | Pending | Canonical module integrations | Document metric sources, scope, currency/date rules and reconciliation; remove local/demo-derived totals. |
+| BRANCH-API-001 | P3 | Define protected branch and church-settings writes | Pending | Identity/permissions | Add scoped mutation contract and one-church/main-branch invariants; keep extra-branch activation deferred. |
+| BIBLE-001 | P3 | Define Bible School product requirements and MVP | Pending | Product-owner requirements | Agree roles, learner journeys, course/class scope, attendance, content, assessment and reporting before implementation. |
+| BRANCH-001 | P3 | Activate multi-branch capability within one church | Deferred | Core modules; BRANCH-API-001; CORE-REPORT-001 | Branch isolation, scoped administration, inter-branch workflows and consolidated reporting pass. |
+| PROD-001 | P4 | Pre-production authentication and security readiness | Deferred | Prior phases; explicit authorization | Real auth, secrets, secure DB access, backup/recovery, observability and security review. No live connection/deployment without approval. |
 
-## Current task detail: SCMS-OPS-001
+## Active task detail — SCMS-OPS-001
 
-**Objective:** Resolve the Finance PostgreSQL workflow failure and establish a clean migration baseline before proceeding with mock transaction implementation.
+**Objective:** Resolve the Finance PostgreSQL workflow failure and establish a reliable migration validation gate before mock finance transaction work continues.
 
-**Known application commit:** `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588`.
+**Application SHA under failure:** `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588`.
 
-**Required checks:**
-- [x] Confirm latest application commit at the time of inspection.
-- [x] Build Validation succeeds on that SHA — run 47121182988.
-- [x] Finance Browser Validation succeeds on that SHA — run 47121183072.
-- [ ] Inspect logs for Finance PostgreSQL run 47121182856 and identify the exact forward-migration failure.
-- [ ] Fix the root cause on `main`.
-- [ ] Finance PostgreSQL Validation succeeds on the exact fixed SHA.
-- [ ] Full PostgreSQL 17 fresh-install/baseline validation succeeds on the exact fixed SHA (or document why its workflow is not triggered and run it through the supported path).
-- [ ] Re-check build and browser workflows for the fixed SHA if the fix can affect application behavior.
+Required checks:
+- [x] Confirm application commit and current documentation/main checkpoint.
+- [x] Build Validation passes on application SHA — run 47121182988.
+- [x] Finance Browser Validation passes on application SHA — run 47121183072.
+- [ ] Inspect logs for Finance PostgreSQL run 47121182856 and record exact SQL error and failing migration.
+- [ ] Fix root cause on `main` in a small coherent commit.
+- [ ] Finance PostgreSQL Validation succeeds on the fixed application SHA.
+- [ ] Full PostgreSQL 17 fresh-install/baseline validation succeeds on the fixed SHA, or document and invoke the supported workflow trigger.
+- [ ] Re-run build/browser checks on the fixed SHA if affected.
+- [ ] Update this queue and master plan with exact commit and run evidence.
 
-**Completion record:** In Progress. Do not start FIN-MOCK-001 until the migration validation gate is resolved.
+**Gate:** FIN-MOCK-001 must not begin until SCMS-OPS-001 is resolved.
+
+## Module audit status
+
+The first source-backed module inventory and per-module acceptance plans are now recorded in `docs/project/modules/`. This is a codebase/documentation assessment, not browser validation or a live database audit. The highest-priority gaps are reflected as child tasks above.
 
 ## Completion log
 
 | Date (UTC) | Task ID | Result | Commit | Validation |
 |---|---|---|---|---|
-| 2026-12-03 | PLAN-001 | Canonical master plan and task queue established | `a1c1fe288bb5d6e780c812b0a7b9e3b94c776141` (master plan); `ba038f843ede9cac6b5e76397760e0c1fa49da0f` (initial queue) | Documentation/governance change only; no application tests implied. |
-| 2026-12-03 | SCMS-OPS-001 | Baseline CI inspection performed; two workflows pass and Finance PostgreSQL fails during forward migration replay | Application SHA inspected: `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588` | Build run 47121182988 success; Finance Browser run 47121183072 success; Finance PostgreSQL run 47121182856 failure; full baseline run not found in inspected push-event runs. Root-cause investigation remains open. |
+| 2026-12-03 | PLAN-001 | Initial master plan and task queue established | `a1c1fe288bb5d6e780c812b0a7b9e3b94c776141`; `ba038f843ede9cac6b5e76397760e0c1fa49da0f` | Documentation-only; no application tests implied. |
+| 2026-12-03 | SCMS-OPS-001 | CI inspection found Build and Finance Browser pass; Finance PostgreSQL fails during forward migration replay | Application SHA `a6cc2daf7b5fa9d7ae0ffbd5a37f8c5644b94588` | Runs 47121182988 success, 47121183072 success, 47121182856 failure. Root-cause investigation remains open. |
+| 2026-12-03 | PLAN-002 | Reviewed whole SCMS codebase inventory and established 16 module plans; expanded product roadmap, dependencies and release gates | Roadmap assessment baseline `b4658e56e13ef0621891b9e28d04d188c923f1fb` | Documentation/code inventory only. No application code, live Supabase or deployment changes. |
 
 ## Update protocol
 
-After every task:
-1. Update its status and completion record in this queue.
-2. Update the master plan change log and phase/task status if ordering or scope changed.
-3. Record commit SHA, changed files and exact CI/test evidence (include run IDs and links).
-4. Note unresolved risks and the next unblocked task.
-5. Commit both plan updates to `main` before starting the next task.
+After each task:
+1. Update task status, dependencies and completion evidence here.
+2. Update the relevant module plan.
+3. Update the master plan's status, phase or change log.
+4. Record exact commit SHA, changed files, workflow IDs and validation outcomes.
+5. Record residual risks and the next eligible task.
+6. Commit plan updates before beginning the next task.
 
-Do not overwrite a newer queue state from an older chat. Always fetch the latest files from `main` before editing.
+Always fetch the latest documents from `main` before editing. Never overwrite a newer queue with a stale chat copy.
