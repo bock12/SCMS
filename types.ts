@@ -190,6 +190,48 @@ export interface Stream {
   stage_enabled?: boolean;
 }
 
+export type StreamDestinationProvider =
+  | 'cms_livekit'
+  | 'youtube'
+  | 'obs_rtmp'
+  | 'obs_whip'
+  | 'custom_rtmp';
+
+export type StreamDestinationStatus =
+  | 'idle'
+  | 'ready'
+  | 'live'
+  | 'error'
+  | 'stopped';
+
+export type StreamCredentialBackend =
+  | 'edge_secret'
+  | 'vault'
+  | 'livekit_ingress';
+
+export interface StreamDestination {
+  id: string;
+  stream_id: string;
+  provider: StreamDestinationProvider;
+  destination_name: string;
+  playback_url?: string | null;
+  ingest_endpoint?: string | null;
+  external_stream_id?: string | null;
+  credential_id?: string | null;
+  masked_key_hint?: string | null;
+  status: StreamDestinationStatus;
+  is_primary: boolean;
+  last_error?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  created_by_profile_id?: string | null;
+  created_at: string;
+  updated_at: string;
+  credential_backend?: StreamCredentialBackend | null;
+  credential_status?: 'active' | 'revoked' | null;
+  rotated_from_credential_id?: string | null;
+}
+
 export interface ChatMention {
   profile_id: string;
   display_name: string;

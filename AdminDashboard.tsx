@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { supabase } from './supabaseClient';
 import { supabaseDataClient, supabaseIntegrationEnabled, supabaseAuthEnabled } from './supabaseIntegration';
-import { Profile, ChurchBranch, District, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, FinancialRecord, ChurchEvent, EventRegistration, EventCategory, EventTargetAudience, GivingConfig, EventRecurrence, EventOccurrence, OccurrenceOverride, EventRecurrenceRuleConfig, MonthRecurrenceOverride, ChurchProfile, MembershipStatus, PortalAccountStatus } from './types';
+import { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamDestination, ChatMessage, Ministry, MinistryJoinRequest, FinancialRecord, ChurchEvent, EventRegistration, EventCategory, EventTargetAudience, GivingConfig, EventRecurrence, EventOccurrence, OccurrenceOverride, EventRecurrenceRuleConfig, MonthRecurrenceOverride, ChurchProfile, MembershipStatus, PortalAccountStatus } from './types';
 import { EventWorkspaceModal } from './EventWorkspaceModal';
 import { MemberTransfersAdminTab } from './MemberTransfersAdminTab';
 import { registerEventMember, registerEventGuest, cancelEventRegistration } from './eventRegistrationService';
@@ -20,9 +20,11 @@ import { ChurchWelfareWorkspace } from './ChurchWelfareWorkspace';
 import {
   buildStreamPrefillFromEvent,
   deleteChurchStream,
+  DESTINATION_PROVIDER_META,
   getStreamById,
   listLinkableEvents,
   listStreamChatMessages,
+  listStreamDestinationsSummaryMap,
   listStreams,
   parseBroadcastMediaUrl,
   saveChurchStream,
@@ -32,6 +34,7 @@ import {
   toLocalDateTimeInputValue
 } from './liveBroadcastService';
 import { LiveStreamChatPanel } from './LiveStreamChatPanel';
+import { StreamDestinationsPanel } from './StreamDestinationsPanel';
 import { getCustomRoles, getRoleAssignments } from './roleService';
 import { hasEffectivePermission, hasAnyEffectivePermission, ADMIN_DASHBOARD_PERMISSION_KEYS, PERMISSION_LABELS, type PermissionResolution } from './permissionResolutionService';
 import { usePermissionResolution } from './usePermissionResolution';
@@ -5571,9 +5574,12 @@ const ChurchSettingsTab = () => {
 // --- Live Broadcasts & Streaming Studio Tab (Option 1: External Embeds) ---
 
 const StreamingTab = ({ profile }: { profile: Profile }) => {
+  const { resolution: streamPermissions } = usePermissionResolution(profile?.id, profile?.branch_id);
+  const canManageDestinations = hasEffectivePermission(streamPermissions, 'manage_stream_destinations');
   const [streams, setStreams] = useState<Stream[]>([]);
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [events, setEvents] = useState<ChurchEvent[]>([]);
+  const [destinationsByStream, setDestinationsByStream] = useState<Record<string, StreamDestination[]>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -5583,6 +5589,7 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [editingStream, setEditingStream] = useState<Stream | null>(null);
+  const [destinationsModalStream, setDestinationsModalStream] = useState<Stream | null>(null);
 
   const [formTitle, setFormTitle] = useState('');
   const [formDescription, setFormDescription] = useState('');
@@ -5626,9 +5633,11 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
         supabase.from('church_branches').select('*').order('name', { ascending: true }),
         listLinkableEvents().catch(() => [] as ChurchEvent[])
       ]);
+      const destMap = await listStreamDestinationsSummaryMap(streamRows.map(s => s.id));
       setStreams(streamRows);
       setBranches((branchRes.data || []) as ChurchBranch[]);
       setEvents(eventRows);
+      setDestinationsByStream(destMap);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to load church broadcasts.');
       setStreams([]);
@@ -5986,6 +5995,7 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
             const linkedEvent = stream.event_id
               ? events.find(ev => ev.id === stream.event_id) || null
               : null;
+            const streamDests = destinationsByStream[stream.id] || [];
 
             return (
               <article
@@ -6052,6 +6062,22 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
                       {mediaInfo.embedUrl ? 'Embed link ready' : 'Embed link pending'}
                     </span>
                   </div>
+
+                  <div className="text-[11px] text-slate-500 font-medium flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <span className="font-semibold text-slate-700">Destinations:</span>
+                    {streamDests.length === 0 ? (
+                      <span>Passive embed only</span>
+                    ) : (
+                      streamDests.map((dest, idx) => (
+                        <React.Fragment key={dest.id}>
+                          {idx > 0 && <span aria-hidden="true">·</span>}
+                          <span className={dest.status === 'error' ? 'text-amber-800 font-semibold' : dest.status === 'live' ? 'text-rose-700 font-semibold' : ''}>
+                            {DESTINATION_PROVIDER_META[dest.provider]?.label || dest.provider} ({dest.status})
+                          </span>
+                        </React.Fragment>
+                      ))
+                    )}
+                  </div>
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -6104,6 +6130,15 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
                       <MessageSquare size={13} />
                       <span>Studio &amp; Chat</span>
                     </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => setDestinationsModalStream(stream)}
+                      className="min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Sliders size={13} />
+                      <span>Destinations &amp; OBS</span>
+                    </button>
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -6434,6 +6469,42 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
           </div>
         </div>
       )}
+      {/* Destinations & OBS Configuration Modal */}
+      {destinationsModalStream && (
+        <div
+          className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={e => {
+            if (e.target === e.currentTarget) setDestinationsModalStream(null);
+          }}
+        >
+          <div className="bg-slate-50 rounded-t-3xl sm:rounded-3xl border border-slate-200 w-full max-w-3xl max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-black text-slate-900 truncate">
+                  {destinationsModalStream.title}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Manage independent broadcast destinations, OBS Studio WHIP/RTMP ingress, and protected secret references.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDestinationsModalStream(null)}
+                aria-label="Close destinations modal"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-white border border-slate-200 hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <StreamDestinationsPanel
+              stream={destinationsModalStream}
+              canManageDestinations={canManageDestinations}
+              compact
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -6443,6 +6514,7 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
 export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
   const { resolution: streamPermissions, loading: streamPermissionsLoading } = usePermissionResolution(profile?.id, profile?.branch_id);
   const canManageStreams = hasEffectivePermission(streamPermissions, 'manage_streams');
+  const canManageDestinations = hasEffectivePermission(streamPermissions, 'manage_stream_destinations');
   const { streamId } = useParams();
   const [stream, setStream] = useState<Stream | null>(null);
   const [linkedEvent, setLinkedEvent] = useState<ChurchEvent | null>(null);
@@ -6711,6 +6783,11 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
               )}
             </form>
           </div>
+
+          <StreamDestinationsPanel
+            stream={stream}
+            canManageDestinations={canManageDestinations}
+          />
         </div>
 
         {/* Right Column: Broadcast Controls & Live Chat Moderation */}

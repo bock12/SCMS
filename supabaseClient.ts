@@ -64,6 +64,9 @@ const initialPermissions = [
   { id: 'mock-perm-view-attendance', key: 'view_attendance', module: 'attendance', description: 'View attendance records' },
   { id: 'mock-perm-view-resources', key: 'view_resources', module: 'resources', description: 'View published resources' },
   { id: 'mock-perm-view-streams', key: 'view_streams', module: 'streaming', description: 'View live streams' },
+  { id: 'mock-perm-manage-stream-destinations', key: 'manage_stream_destinations', module: 'streaming', description: 'Configure broadcast destinations and rotate protected stream credential references' },
+  { id: 'mock-perm-approve-stream-stage', key: 'approve_stream_stage', module: 'streaming', description: 'Approve, mute, or remove Raise-Hand speakers on the live broadcast stage' },
+  { id: 'mock-perm-view-private-prayer-requests', key: 'view_private_prayer_requests', module: 'streaming', description: 'View and steward private member prayer requests submitted during broadcasts' },
   { id: 'mock-perm-view-leader-console', key: 'view_leader_console', module: 'ministries', description: 'Access the assigned ministry leader workspace' },
   { id: 'mock-perm-register-events', key: 'register_for_events', module: 'events', description: 'Register for events' },
   { id: 'mock-perm-stream-chat', key: 'send_stream_chat', module: 'streaming', description: 'Send stream chat messages' }
@@ -88,10 +91,10 @@ const initialRolePermissions = [
   ['super_admin', ['view_finances','manage_finances','approve_finances','post_journals']],
   ['admin', ['view_finances','manage_finances','approve_finances','post_journals']],
   ['pastor', ['view_finances']],
-  ['super_admin', ['manage_resources','manage_surveys','manage_streams']],
-  ['admin', ['manage_resources','manage_surveys','manage_streams']],
+  ['super_admin', ['manage_resources','manage_surveys','manage_streams','manage_stream_destinations','approve_stream_stage','view_private_prayer_requests']],
+  ['admin', ['manage_resources','manage_surveys','manage_streams','manage_stream_destinations','approve_stream_stage']],
   ['district_admin', ['manage_resources','manage_surveys','manage_streams']],
-  ['pastor', ['manage_resources','manage_surveys','manage_streams']],
+  ['pastor', ['manage_resources','manage_surveys','manage_streams','approve_stream_stage','view_private_prayer_requests']],
   ['super_admin', ['view_events','view_attendance','view_resources','view_streams','register_for_events','send_stream_chat']],
   ['admin', ['view_events','view_attendance','view_resources','view_streams','register_for_events','send_stream_chat']],
   ['district_admin', ['view_events','view_attendance','view_resources','view_streams','register_for_events','send_stream_chat']],
@@ -1144,6 +1147,13 @@ function loadLocalDatabase() {
       if (!Array.isArray(parsed.welfare_campaigns)) parsed.welfare_campaigns = [];
       if (!Array.isArray(parsed.welfare_campaign_branch_quotas)) parsed.welfare_campaign_branch_quotas = [];
       if (!Array.isArray(parsed.welfare_passbook_entries)) parsed.welfare_passbook_entries = [];
+      if (!Array.isArray(parsed.stream_destinations)) parsed.stream_destinations = [];
+      if (!Array.isArray(parsed.audit_logs)) parsed.audit_logs = [];
+      if (!Array.isArray(parsed.stream_credentials)) {
+        parsed.stream_credentials = [];
+      } else {
+        parsed.stream_credentials = parsed.stream_credentials.filter((cred: any) => !cred?.stream_key);
+      }
       if (!Array.isArray(parsed.roles)) parsed.roles = [];
       const existingRoleNames = new Set(parsed.roles.map((role: any) => role.name));
       parsed.roles = [
@@ -1254,9 +1264,9 @@ function loadLocalDatabase() {
       finance_event_id: event.finance_event_id || createMockUuid()
     })),
     event_registrations: initialEventRegistrations,
-    stream_credentials: [
-      { id: 'cred-1', branch_id: 'branch-1', rtmp_server: 'rtmp://live.faithconnect.church/live', stream_key: 'sk_live_faithconnect_grace_883' }
-    ]
+    stream_destinations: [],
+    stream_credentials: [],
+    audit_logs: []
   };
 
   saveLocalDatabase(initialDb);
@@ -1526,6 +1536,22 @@ class LocalQueryBuilder {
   // Executes query when awaited
   async then(resolve: (res: { data: any; error: any; count?: number }) => void) {
     localDb = loadLocalDatabase();
+    if (this.tableName === 'stream_credentials') {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Permission denied for table private.stream_credentials' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'stream_destinations' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Use save_stream_destination / delete_stream_destination RPCs to manage broadcast destinations.' }
+      });
+      return;
+    }
+
     const rows = (localDb[this.tableName] || []) as any[];
 
     // 1. DELETE
@@ -1690,6 +1716,42 @@ class LocalQueryBuilder {
           primary_role: 'member'
         }
       }));
+    } else if (this.tableName === 'stream_destinations') {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      if (!caller || (caller.portal_access_status && caller.portal_access_status !== 'active')) {
+        result = [];
+      } else {
+        const nowTs = Date.now();
+        const callerAssignments = (localDb.profile_role_assignments || []).filter((a: any) => {
+          if (a.profile_id !== caller.id || !a.is_active) return false;
+          if (a.assigned_at && new Date(a.assigned_at).getTime() > nowTs) return false;
+          if (a.expires_at && new Date(a.expires_at).getTime() <= nowTs) return false;
+          const role = (localDb.roles || []).find((r: any) => r.id === a.role_id && r.is_active);
+          if (!role) return false;
+          const permIds = (localDb.role_permissions || []).filter((rp: any) => rp.role_id === role.id).map((rp: any) => rp.permission_id);
+          return (localDb.permissions || []).some(
+            (perm: any) => permIds.includes(perm.id) && (perm.key === 'manage_stream_destinations' || perm.key === 'manage_streams')
+          );
+        });
+        result = result.filter(dest => {
+          const stream = (localDb.streams || []).find((s: any) => s.id === dest.stream_id);
+          if (!stream) return false;
+          const branch = stream.branch_id
+            ? (localDb.church_branches || []).find((b: any) => b.id === stream.branch_id)
+            : null;
+          return callerAssignments.some((a: any) => {
+            if (a.scope_type === 'church') return true;
+            if (!stream.branch_id) return false;
+            if (a.scope_type === 'branch') return a.branch_id === stream.branch_id;
+            if (a.scope_type === 'district') return branch?.district_id === a.district_id;
+            return false;
+          });
+        }).map(({ secret_reference: _stripped, ...safeRow }: any) => safeRow);
+      }
     }
 
     if (this.isHead) {
@@ -4273,6 +4335,21 @@ export const supabase = {
       }
       localDb.streams = streams.filter((item: any) => item.id !== p_stream_id);
       localDb.stream_chat_messages = (localDb.stream_chat_messages || []).filter((msg: any) => msg.stream_id !== p_stream_id);
+      localDb.stream_destinations = (localDb.stream_destinations || []).filter((d: any) => d.stream_id !== p_stream_id);
+      localDb.stream_credentials = (localDb.stream_credentials || []).filter((c: any) => c.stream_id !== p_stream_id);
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor.id,
+          action: 'stream.deleted',
+          entity_type: 'stream',
+          entity_id: p_stream_id,
+          branch_id: existing.branch_id ?? null,
+          details: { title: existing.title, status: existing.status, broadcast_mode: existing.broadcast_mode || 'external_embed' },
+          created_at: new Date().toISOString()
+        }
+      ];
       saveLocalDatabase(localDb);
       notifyStreamsFeedListeners('DELETE', null, existing);
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'deleted', streamId: p_stream_id } }));
@@ -4539,6 +4616,543 @@ export const supabase = {
         }
       });
       return { data: updatedMsg, error: null };
+    }
+
+    const sanitizeMockSecretRef = (backendRaw: any, refRaw: any): { ok: boolean; value?: string; message?: string } => {
+      const backend = String(backendRaw || '').trim().toLowerCase();
+      const ref = String(refRaw || '').trim();
+      if (!['edge_secret', 'vault', 'livekit_ingress'].includes(backend)) {
+        return { ok: false, message: `Unsupported credential backend: ${backendRaw || ''}` };
+      }
+      if (!ref || ref.length > 160) {
+        return { ok: false, message: 'Secret reference is required and must not exceed 160 characters.' };
+      }
+      if (/\s/.test(ref)) {
+        return { ok: false, message: 'Secret reference must not contain whitespace.' };
+      }
+      if (/^(rtmps?:\/\/|https?:\/\/|sk_|sk-|aiza|ghp_|eyj)/i.test(ref)) {
+        return { ok: false, message: 'Store a server-side secret reference (such as edge_secret:YOUTUBE_STREAM_KEY_MAIN), not a raw stream key or URL.' };
+      }
+      if (backend === 'edge_secret') {
+        if (!/^(edge_secret:)?[A-Za-z][A-Za-z0-9_]{2,79}$/.test(ref)) {
+          return { ok: false, message: 'Edge Function secret references must match edge_secret:SECRET_NAME.' };
+        }
+        return { ok: true, value: `edge_secret:${ref.replace(/^edge_secret:/i, '').toUpperCase()}` };
+      }
+      if (backend === 'vault') {
+        if (!/^(vault:)?[A-Za-z0-9_.:-]{3,120}$/.test(ref)) {
+          return { ok: false, message: 'Vault secret references must match vault:<secret-id-or-name>.' };
+        }
+        return { ok: true, value: `vault:${ref.replace(/^vault:/i, '')}` };
+      }
+      if (!/^(livekit_ingress:)?[A-Za-z0-9_-]{3,120}$/.test(ref)) {
+        return { ok: false, message: 'LiveKit ingress references must match livekit_ingress:<ingress-id>.' };
+      }
+      return { ok: true, value: `livekit_ingress:${ref.replace(/^livekit_ingress:/i, '')}` };
+    };
+
+    const sanitizeMockMaskedHint = (hintRaw: any): { ok: boolean; value?: string | null; message?: string } => {
+      const hint = String(hintRaw || '').trim();
+      if (!hint) return { ok: true, value: null };
+      if (hint.length > 32) {
+        return { ok: false, message: 'Masked credential hint cannot exceed 32 characters.' };
+      }
+      if (/^(rtmps?:\/\/|https?:\/\/|sk_|sk-|aiza|ghp_|eyj)/i.test(hint)) {
+        return { ok: false, message: 'Masked hint must only be a short masked preview, never a raw secret or URL.' };
+      }
+      return { ok: true, value: hint };
+    };
+
+    const projectSafeDestination = (dest: any) => {
+      const cred = dest.credential_id
+        ? (localDb.stream_credentials || []).find((c: any) => c.id === dest.credential_id) || null
+        : null;
+      return {
+        id: dest.id,
+        stream_id: dest.stream_id,
+        provider: dest.provider,
+        destination_name: dest.destination_name,
+        playback_url: dest.playback_url ?? null,
+        ingest_endpoint: dest.ingest_endpoint ?? null,
+        external_stream_id: dest.external_stream_id ?? null,
+        credential_id: dest.credential_id ?? null,
+        masked_key_hint: dest.masked_key_hint ?? cred?.masked_hint ?? null,
+        status: dest.status,
+        is_primary: Boolean(dest.is_primary),
+        last_error: dest.last_error ?? null,
+        started_at: dest.started_at ?? null,
+        ended_at: dest.ended_at ?? null,
+        created_by_profile_id: dest.created_by_profile_id ?? null,
+        created_at: dest.created_at,
+        updated_at: dest.updated_at,
+        credential_backend: cred?.credential_backend ?? null,
+        credential_status: cred?.status ?? null,
+        rotated_from_credential_id: cred?.rotated_from_credential_id ?? null
+      };
+    };
+
+    const appendStreamAuditLog = (action: string, entityType: string, entityId: string, branchId: string | null, details: Record<string, any>) => {
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor?.id || null,
+          action,
+          entity_type: entityType,
+          entity_id: entityId,
+          branch_id: branchId,
+          details,
+          created_at: new Date().toISOString()
+        }
+      ];
+    };
+
+    if (functionName === 'list_stream_destinations') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_stream_id } = args;
+      const stream = (localDb.streams || []).find((item: any) => item.id === p_stream_id);
+      if (!stream) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      const destAssignments = getActorAssignmentsForPermission('manage_stream_destinations');
+      const streamAssignments = getActorAssignmentsForPermission('manage_streams');
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      const canView =
+        actorCanManageScopeWith(destAssignments, scopeType, stream.branch_id, null) ||
+        actorCanManageScopeWith(streamAssignments, scopeType, stream.branch_id, null);
+      if (!canView) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to view broadcast destinations in this scope' } };
+      }
+      const list = (localDb.stream_destinations || [])
+        .filter((d: any) => d.stream_id === p_stream_id)
+        .sort((a: any, b: any) => {
+          if (Boolean(a.is_primary) !== Boolean(b.is_primary)) return a.is_primary ? -1 : 1;
+          return String(a.created_at).localeCompare(String(b.created_at));
+        })
+        .map(projectSafeDestination);
+      return { data: list, error: null };
+    }
+
+    if (functionName === 'save_stream_destination') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const {
+        p_destination_id = null,
+        p_stream_id = null,
+        p_provider = 'youtube',
+        p_destination_name = '',
+        p_playback_url = null,
+        p_ingest_endpoint = null,
+        p_external_stream_id = null,
+        p_is_primary = false,
+        p_status = null,
+        p_credential_backend = 'edge_secret',
+        p_secret_reference = null,
+        p_masked_key_hint = null,
+        p_public_metadata = {}
+      } = args;
+
+      const destinations = localDb.stream_destinations || [];
+      const existing = p_destination_id ? destinations.find((d: any) => d.id === p_destination_id) : null;
+      if (p_destination_id && !existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast destination not found' } };
+      }
+      if (existing && p_stream_id && p_stream_id !== existing.stream_id) {
+        return { data: null, error: { code: '22023', message: 'Cannot move a broadcast destination to a different broadcast.' } };
+      }
+
+      const targetStreamId = existing ? existing.stream_id : p_stream_id;
+      if (!targetStreamId) {
+        return { data: null, error: { code: '22023', message: 'Broadcast stream ID is required.' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === targetStreamId);
+      if (!stream) {
+        return { data: null, error: { code: '23503', message: 'Broadcast not found' } };
+      }
+
+      const destAssignments = getActorAssignmentsForPermission('manage_stream_destinations');
+      if (!actorCanManageScopeWith(destAssignments, stream.branch_id ? 'branch' : 'church', stream.branch_id, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to manage broadcast destinations in this scope.' } };
+      }
+
+      const provider = String(p_provider || '').trim().toLowerCase();
+      if (!['cms_livekit', 'youtube', 'obs_rtmp', 'obs_whip', 'custom_rtmp'].includes(provider)) {
+        return { data: null, error: { code: '22023', message: `Unsupported destination provider: ${provider}` } };
+      }
+      const destName = String(p_destination_name || '').trim();
+      if (!destName) {
+        return { data: null, error: { code: '22023', message: 'Destination name is required.' } };
+      }
+      const playbackUrl = p_playback_url ? String(p_playback_url).trim() || null : null;
+      if (playbackUrl && !/^https?:\/\//i.test(playbackUrl)) {
+        return { data: null, error: { code: '22023', message: 'Playback URL must begin with https:// or http://' } };
+      }
+      const ingestEndpoint = p_ingest_endpoint ? String(p_ingest_endpoint).trim() || null : null;
+      if (ingestEndpoint) {
+        if ((provider === 'obs_rtmp' || provider === 'custom_rtmp') && !/^rtmps?:\/\//i.test(ingestEndpoint)) {
+          return { data: null, error: { code: '22023', message: 'RTMP ingest endpoints must begin with rtmp:// or rtmps://' } };
+        }
+        if (provider === 'obs_whip' && !/^https?:\/\//i.test(ingestEndpoint)) {
+          return { data: null, error: { code: '22023', message: 'OBS WHIP endpoints must begin with https:// or http://' } };
+        }
+        if (!/^(https?|rtmps?):\/\//i.test(ingestEndpoint)) {
+          return { data: null, error: { code: '22023', message: 'Ingest endpoint must use https://, http://, rtmps://, or rtmp://' } };
+        }
+      }
+
+      const duplicate = destinations.some(
+        (d: any) =>
+          d.stream_id === targetStreamId &&
+          d.provider === provider &&
+          String(d.destination_name || '').trim().toLowerCase() === destName.toLowerCase() &&
+          d.id !== existing?.id
+      );
+      if (duplicate) {
+        return { data: null, error: { code: '23505', message: 'A destination with this provider and name already exists for this broadcast.' } };
+      }
+
+      const hintCheck = sanitizeMockMaskedHint(p_masked_key_hint);
+      if (!hintCheck.ok) {
+        return { data: null, error: { code: '22023', message: hintCheck.message } };
+      }
+
+      const secretRaw = p_secret_reference ? String(p_secret_reference).trim() : '';
+      const backend = String(p_credential_backend || 'edge_secret').trim().toLowerCase();
+      let nextStatus = p_status ? String(p_status).trim().toLowerCase() : null;
+      if (!nextStatus) {
+        nextStatus = existing
+          ? existing.status
+          : (playbackUrl || ingestEndpoint || secretRaw ? 'ready' : 'idle');
+      } else if (!['idle', 'ready', 'live', 'error', 'stopped'].includes(nextStatus)) {
+        return { data: null, error: { code: '22023', message: `Unsupported destination status: ${nextStatus}` } };
+      }
+
+      const nowIso = new Date().toISOString();
+      let credId = existing ? existing.credential_id ?? null : null;
+      let maskedHint = hintCheck.value ?? (existing ? existing.masked_key_hint ?? null : null);
+
+      if (secretRaw) {
+        const refCheck = sanitizeMockSecretRef(backend, secretRaw);
+        if (!refCheck.ok) {
+          return { data: null, error: { code: '22023', message: refCheck.message } };
+        }
+        if (!maskedHint) maskedHint = '••••ref';
+        const creds = localDb.stream_credentials || [];
+        const prevActive = creds.find((c: any) => c.stream_id === targetStreamId && c.provider === provider && c.status === 'active');
+        if (prevActive) {
+          localDb.stream_credentials = creds.map((c: any) =>
+            c.id === prevActive.id ? { ...c, status: 'revoked', revoked_at: nowIso } : c
+          );
+          appendStreamAuditLog('stream.credential.revoked', 'stream_credential', prevActive.id, stream.branch_id ?? null, {
+            stream_id: targetStreamId,
+            provider,
+            credential_backend: prevActive.credential_backend,
+            masked_hint: prevActive.masked_hint,
+            status: 'revoked',
+            rotated_from_credential_id: prevActive.rotated_from_credential_id ?? null
+          });
+        }
+        const newCred = {
+          id: createMockUuid(),
+          stream_id: targetStreamId,
+          provider,
+          secret_reference: refCheck.value,
+          credential_backend: backend,
+          masked_hint: maskedHint,
+          public_metadata: p_public_metadata || {},
+          rotated_from_credential_id: prevActive?.id ?? null,
+          status: 'active',
+          created_by_profile_id: actor.id,
+          created_at: nowIso,
+          revoked_at: null
+        };
+        localDb.stream_credentials = [...(localDb.stream_credentials || []), newCred];
+        credId = newCred.id;
+        appendStreamAuditLog(
+          prevActive ? 'stream.credential.rotated' : 'stream.credential.created',
+          'stream_credential',
+          newCred.id,
+          stream.branch_id ?? null,
+          {
+            stream_id: targetStreamId,
+            provider,
+            credential_backend: backend,
+            masked_hint: maskedHint,
+            status: 'active',
+            rotated_from_credential_id: prevActive?.id ?? null
+          }
+        );
+      }
+
+      const isPrimary = Boolean(p_is_primary);
+      let nextList = [...destinations];
+      if (isPrimary) {
+        nextList = nextList.map((d: any) =>
+          d.stream_id === targetStreamId && d.is_primary && d.id !== existing?.id
+            ? { ...d, is_primary: false, updated_at: nowIso }
+            : d
+        );
+      }
+
+      let savedRow: any;
+      if (existing) {
+        savedRow = {
+          ...existing,
+          provider,
+          destination_name: destName,
+          playback_url: playbackUrl,
+          ingest_endpoint: ingestEndpoint,
+          external_stream_id: p_external_stream_id ? String(p_external_stream_id).trim() || null : null,
+          credential_id: credId,
+          masked_key_hint: maskedHint,
+          status: nextStatus,
+          is_primary: isPrimary,
+          started_at: nextStatus === 'live' && !existing.started_at ? nowIso : existing.started_at ?? null,
+          ended_at: ['stopped', 'error'].includes(nextStatus) && existing.started_at && !existing.ended_at
+            ? nowIso
+            : ['live', 'ready', 'idle'].includes(nextStatus)
+              ? null
+              : existing.ended_at ?? null,
+          last_error: ['live', 'ready', 'idle'].includes(nextStatus) ? null : existing.last_error ?? null,
+          updated_at: nowIso
+        };
+        localDb.stream_destinations = nextList.map((d: any) => (d.id === existing.id ? savedRow : d));
+        appendStreamAuditLog(
+          existing.status !== nextStatus ? 'stream.destination.status_changed' : 'stream.destination.updated',
+          'stream_destination',
+          savedRow.id,
+          stream.branch_id ?? null,
+          {
+            stream_id: targetStreamId,
+            provider,
+            destination_name: destName,
+            old_status: existing.status,
+            new_status: nextStatus,
+            masked_key_hint: maskedHint
+          }
+        );
+      } else {
+        savedRow = {
+          id: createMockUuid(),
+          stream_id: targetStreamId,
+          provider,
+          destination_name: destName,
+          playback_url: playbackUrl,
+          ingest_endpoint: ingestEndpoint,
+          external_stream_id: p_external_stream_id ? String(p_external_stream_id).trim() || null : null,
+          credential_id: credId,
+          masked_key_hint: maskedHint,
+          status: nextStatus,
+          is_primary: isPrimary,
+          last_error: null,
+          started_at: nextStatus === 'live' ? nowIso : null,
+          ended_at: null,
+          created_by_profile_id: actor.id,
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+        localDb.stream_destinations = [...nextList, savedRow];
+        appendStreamAuditLog('stream.destination.created', 'stream_destination', savedRow.id, stream.branch_id ?? null, {
+          stream_id: targetStreamId,
+          provider,
+          destination_name: destName,
+          status: nextStatus,
+          masked_key_hint: maskedHint
+        });
+      }
+
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'destination_saved', streamId: targetStreamId } }));
+      return { data: projectSafeDestination(savedRow), error: null };
+    }
+
+    if (functionName === 'set_stream_destination_status') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_destination_id, p_status, p_last_error = null } = args;
+      const status = String(p_status || '').trim().toLowerCase();
+      if (!['idle', 'ready', 'live', 'error', 'stopped'].includes(status)) {
+        return { data: null, error: { code: '22023', message: `Unsupported destination status: ${status}` } };
+      }
+      const destinations = localDb.stream_destinations || [];
+      const existing = destinations.find((d: any) => d.id === p_destination_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast destination not found' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === existing.stream_id);
+      if (!stream) {
+        return { data: null, error: { code: '23503', message: 'Broadcast not found' } };
+      }
+      const destAssignments = getActorAssignmentsForPermission('manage_stream_destinations');
+      if (!actorCanManageScopeWith(destAssignments, stream.branch_id ? 'branch' : 'church', stream.branch_id, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to update broadcast destination status.' } };
+      }
+      const cleanErr = p_last_error ? String(p_last_error).trim().slice(0, 500) || null : null;
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...existing,
+        status,
+        last_error:
+          status === 'error'
+            ? cleanErr || 'Destination health check reported an error.'
+            : ['idle', 'ready', 'live'].includes(status)
+              ? null
+              : cleanErr || existing.last_error || null,
+        started_at: status === 'live' ? (existing.started_at || nowIso) : existing.started_at ?? null,
+        ended_at:
+          ['stopped', 'error'].includes(status) && existing.started_at
+            ? nowIso
+            : ['idle', 'ready', 'live'].includes(status)
+              ? null
+              : existing.ended_at ?? null,
+        updated_at: nowIso
+      };
+      localDb.stream_destinations = destinations.map((d: any) => (d.id === p_destination_id ? updated : d));
+      appendStreamAuditLog('stream.destination.status_changed', 'stream_destination', updated.id, stream.branch_id ?? null, {
+        stream_id: updated.stream_id,
+        provider: updated.provider,
+        destination_name: updated.destination_name,
+        old_status: existing.status,
+        new_status: status,
+        masked_key_hint: updated.masked_key_hint ?? null
+      });
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'destination_status', streamId: updated.stream_id } }));
+      return { data: projectSafeDestination(updated), error: null };
+    }
+
+    if (functionName === 'rotate_stream_destination_credential') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const {
+        p_destination_id,
+        p_credential_backend = 'edge_secret',
+        p_secret_reference = '',
+        p_masked_key_hint = null,
+        p_public_metadata = {}
+      } = args;
+      const backend = String(p_credential_backend || 'edge_secret').trim().toLowerCase();
+      const refCheck = sanitizeMockSecretRef(backend, p_secret_reference);
+      if (!refCheck.ok) {
+        return { data: null, error: { code: '22023', message: refCheck.message } };
+      }
+      const hintCheck = sanitizeMockMaskedHint(p_masked_key_hint);
+      if (!hintCheck.ok) {
+        return { data: null, error: { code: '22023', message: hintCheck.message } };
+      }
+
+      const destinations = localDb.stream_destinations || [];
+      const existing = destinations.find((d: any) => d.id === p_destination_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast destination not found' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === existing.stream_id);
+      if (!stream) {
+        return { data: null, error: { code: '23503', message: 'Broadcast not found' } };
+      }
+      const destAssignments = getActorAssignmentsForPermission('manage_stream_destinations');
+      if (!actorCanManageScopeWith(destAssignments, stream.branch_id ? 'branch' : 'church', stream.branch_id, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to rotate broadcast credentials.' } };
+      }
+
+      const nowIso = new Date().toISOString();
+      const maskedHint = hintCheck.value || '••••rot';
+      const creds = localDb.stream_credentials || [];
+      const prevActive =
+        creds.find((c: any) => c.stream_id === existing.stream_id && c.provider === existing.provider && c.status === 'active') ||
+        (existing.credential_id ? creds.find((c: any) => c.id === existing.credential_id) : null);
+
+      if (prevActive && prevActive.status === 'active') {
+        localDb.stream_credentials = creds.map((c: any) =>
+          c.id === prevActive.id ? { ...c, status: 'revoked', revoked_at: nowIso } : c
+        );
+        appendStreamAuditLog('stream.credential.revoked', 'stream_credential', prevActive.id, stream.branch_id ?? null, {
+          stream_id: existing.stream_id,
+          provider: existing.provider,
+          credential_backend: prevActive.credential_backend,
+          masked_hint: prevActive.masked_hint,
+          status: 'revoked',
+          rotated_from_credential_id: prevActive.rotated_from_credential_id ?? null
+        });
+      }
+
+      const newCred = {
+        id: createMockUuid(),
+        stream_id: existing.stream_id,
+        provider: existing.provider,
+        secret_reference: refCheck.value,
+        credential_backend: backend,
+        masked_hint: maskedHint,
+        public_metadata: p_public_metadata || {},
+        rotated_from_credential_id: prevActive?.id ?? null,
+        status: 'active',
+        created_by_profile_id: actor.id,
+        created_at: nowIso,
+        revoked_at: null
+      };
+      localDb.stream_credentials = [...(localDb.stream_credentials || []), newCred];
+      const updatedDest = {
+        ...existing,
+        credential_id: newCred.id,
+        masked_key_hint: maskedHint,
+        updated_at: nowIso
+      };
+      localDb.stream_destinations = destinations.map((d: any) => (d.id === p_destination_id ? updatedDest : d));
+      appendStreamAuditLog('stream.credential.rotated', 'stream_credential', newCred.id, stream.branch_id ?? null, {
+        stream_id: existing.stream_id,
+        provider: existing.provider,
+        credential_backend: backend,
+        masked_hint: maskedHint,
+        status: 'active',
+        rotated_from_credential_id: prevActive?.id ?? null
+      });
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'destination_credential_rotated', streamId: existing.stream_id } }));
+      return { data: projectSafeDestination(updatedDest), error: null };
+    }
+
+    if (functionName === 'delete_stream_destination') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_destination_id } = args;
+      const destinations = localDb.stream_destinations || [];
+      const existing = destinations.find((d: any) => d.id === p_destination_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast destination not found' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === existing.stream_id);
+      if (!stream) {
+        return { data: null, error: { code: '23503', message: 'Broadcast not found' } };
+      }
+      const destAssignments = getActorAssignmentsForPermission('manage_stream_destinations');
+      if (!actorCanManageScopeWith(destAssignments, stream.branch_id ? 'branch' : 'church', stream.branch_id, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to delete broadcast destinations.' } };
+      }
+
+      const nowIso = new Date().toISOString();
+      const remaining = destinations.filter((d: any) => d.id !== p_destination_id);
+      localDb.stream_destinations = remaining;
+      if (existing.credential_id && !remaining.some((d: any) => d.credential_id === existing.credential_id)) {
+        localDb.stream_credentials = (localDb.stream_credentials || []).map((c: any) =>
+          c.id === existing.credential_id && c.status === 'active'
+            ? { ...c, status: 'revoked', revoked_at: nowIso }
+            : c
+        );
+      }
+      appendStreamAuditLog('stream.destination.deleted', 'stream_destination', p_destination_id, stream.branch_id ?? null, {
+        stream_id: existing.stream_id,
+        provider: existing.provider,
+        destination_name: existing.destination_name
+      });
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'destination_deleted', streamId: existing.stream_id } }));
+      return { data: true, error: null };
     }
 
     return { data: null, error: { message: `Mock RPC function not implemented: ${functionName}` } };

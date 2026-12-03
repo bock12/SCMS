@@ -5,7 +5,18 @@ import {
   supabaseDataClient,
   supabaseIntegrationEnabled
 } from './supabaseIntegration';
-import type { ChatMention, ChatMessage, ChurchEvent, EventOccurrence, Profile, Stream } from './types';
+import type {
+  ChatMention,
+  ChatMessage,
+  ChurchEvent,
+  EventOccurrence,
+  Profile,
+  Stream,
+  StreamCredentialBackend,
+  StreamDestination,
+  StreamDestinationProvider,
+  StreamDestinationStatus
+} from './types';
 import { formatLocalDateKey } from './eventAccountService';
 
 export const STREAMS_UPDATED_EVENT = 'church_streams_updated';
@@ -819,5 +830,443 @@ export function subscribeToStreamsFeed(
       // Ignore cleanup errors
     }
   };
+}
+
+export interface DestinationProviderMeta {
+  provider: StreamDestinationProvider;
+  label: string;
+  endpointLabel: string;
+  endpointPlaceholder: string;
+  playbackPlaceholder: string;
+  defaultBackend: StreamCredentialBackend;
+  secretExample: string;
+  guidance: string;
+}
+
+export const DESTINATION_PROVIDER_META: Record<StreamDestinationProvider, DestinationProviderMeta> = {
+  youtube: {
+    provider: 'youtube',
+    label: 'YouTube Live',
+    endpointLabel: 'YouTube RTMP Ingest URL (Optional)',
+    endpointPlaceholder: 'rtmps://a.rtmp.youtube.com/live2',
+    playbackPlaceholder: 'https://www.youtube.com/watch?v=...',
+    defaultBackend: 'edge_secret',
+    secretExample: 'edge_secret:YOUTUBE_STREAM_KEY_MAIN',
+    guidance:
+      'Store the YouTube stream key in Supabase Edge Function secrets and link its reference here. Passive viewers continue watching via the independent YouTube embed URL.'
+  },
+  obs_whip: {
+    provider: 'obs_whip',
+    label: 'OBS Studio (WHIP / WebRTC)',
+    endpointLabel: 'OBS WHIP Server URL',
+    endpointPlaceholder: 'https://livekit.church.example/whip/sanctuary',
+    playbackPlaceholder: 'https://church.example/sanctuary/live',
+    defaultBackend: 'livekit_ingress',
+    secretExample: 'livekit_ingress:lk_ing_main_whip',
+    guidance:
+      'In OBS Studio -> Settings -> Stream, choose WHIP, paste the HTTPS WHIP Server URL, and authenticate with the Bearer Token provisioned server-side by LiveKit Ingress.'
+  },
+  obs_rtmp: {
+    provider: 'obs_rtmp',
+    label: 'OBS Studio (RTMP / RTMPS)',
+    endpointLabel: 'OBS RTMP / RTMPS Server URL',
+    endpointPlaceholder: 'rtmps://ingress.livekit.church.example/x',
+    playbackPlaceholder: 'https://church.example/sanctuary/live',
+    defaultBackend: 'livekit_ingress',
+    secretExample: 'livekit_ingress:lk_ing_main_rtmp',
+    guidance:
+      'In OBS Studio -> Settings -> Stream, choose Custom, paste the rtmps:// or rtmp:// server URL, and supply the stream key managed via your server-side LiveKit RTMP Ingress.'
+  },
+  cms_livekit: {
+    provider: 'cms_livekit',
+    label: 'CMS LiveKit Stage',
+    endpointLabel: 'LiveKit Room Host URL (Optional)',
+    endpointPlaceholder: 'https://livekit.church.example',
+    playbackPlaceholder: 'https://church.example/portal/streaming',
+    defaultBackend: 'livekit_ingress',
+    secretExample: 'edge_secret:LIVEKIT_API_SECRET',
+    guidance:
+      'Used for in-app interactive LiveKit stage participation. Room tokens are minted exclusively inside authenticated Edge Functions using server-side secrets.'
+  },
+  custom_rtmp: {
+    provider: 'custom_rtmp',
+    label: 'Custom RTMP / CDN',
+    endpointLabel: 'Custom RTMP / RTMPS Server URL',
+    endpointPlaceholder: 'rtmps://stream.example.org/live',
+    playbackPlaceholder: 'https://cdn.example.org/live/stream.m3u8',
+    defaultBackend: 'edge_secret',
+    secretExample: 'edge_secret:CUSTOM_RTMP_STREAM_KEY',
+    guidance:
+      'Use custom RTMP/RTMPS endpoints for partner CDNs or backup encoders. Credentials stay in server-side secret references only.'
+  }
+};
+
+export interface SaveStreamDestinationInput {
+  id?: string | null;
+  stream_id: string;
+  provider: StreamDestinationProvider;
+  destination_name: string;
+  playback_url?: string | null;
+  ingest_endpoint?: string | null;
+  external_stream_id?: string | null;
+  is_primary?: boolean;
+  status?: StreamDestinationStatus | null;
+  credential_backend?: StreamCredentialBackend;
+  secret_reference?: string | null;
+  masked_key_hint?: string | null;
+  public_metadata?: Record<string, any>;
+}
+
+export interface RotateDestinationCredentialInput {
+  destination_id: string;
+  credential_backend: StreamCredentialBackend;
+  secret_reference: string;
+  masked_key_hint?: string | null;
+  public_metadata?: Record<string, any>;
+}
+
+const RAW_SECRET_PREFIX_REGEX = /^(rtmps?:\/\/|https?:\/\/|sk_|sk-|aiza|ghp_|eyj)/i;
+
+export function validateDestinationIngestEndpoint(
+  provider: StreamDestinationProvider,
+  rawUrl: string | null | undefined
+): { valid: boolean; normalized: string | null; error: string | null } {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) {
+    return { valid: true, normalized: null, error: null };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, normalized: null, error: 'Enter a valid ingest endpoint URL.' };
+  }
+
+  const protocol = parsed.protocol.toLowerCase();
+  if (provider === 'obs_rtmp' || provider === 'custom_rtmp') {
+    if (protocol !== 'rtmp:' && protocol !== 'rtmps:') {
+      return {
+        valid: false,
+        normalized: null,
+        error: 'RTMP ingest endpoints must begin with rtmp:// or rtmps://'
+      };
+    }
+    return { valid: true, normalized: trimmed, error: null };
+  }
+
+  if (provider === 'obs_whip') {
+    if (protocol !== 'https:' && protocol !== 'http:') {
+      return {
+        valid: false,
+        normalized: null,
+        error: 'OBS WHIP endpoints must begin with https:// or http://'
+      };
+    }
+    return { valid: true, normalized: trimmed, error: null };
+  }
+
+  if (protocol !== 'https:' && protocol !== 'http:' && protocol !== 'rtmps:' && protocol !== 'rtmp:') {
+    return {
+      valid: false,
+      normalized: null,
+      error: 'Ingest endpoint must use https://, http://, rtmps://, or rtmp://'
+    };
+  }
+  return { valid: true, normalized: trimmed, error: null };
+}
+
+export function validateSecretReferenceInput(
+  backend: StreamCredentialBackend,
+  rawRef: string | null | undefined,
+  options?: { required?: boolean }
+): { valid: boolean; normalized: string | null; error: string | null } {
+  const trimmed = (rawRef || '').trim();
+  if (!trimmed) {
+    if (options?.required) {
+      return {
+        valid: false,
+        normalized: null,
+        error: 'A server-side secret reference is required (never enter a raw stream key).'
+      };
+    }
+    return { valid: true, normalized: null, error: null };
+  }
+
+  if (trimmed.length > 160) {
+    return { valid: false, normalized: null, error: 'Secret reference cannot exceed 160 characters.' };
+  }
+  if (/\s/.test(trimmed)) {
+    return { valid: false, normalized: null, error: 'Secret reference must not contain whitespace.' };
+  }
+  if (RAW_SECRET_PREFIX_REGEX.test(trimmed)) {
+    return {
+      valid: false,
+      normalized: null,
+      error: 'Store a server-side secret reference (e.g. edge_secret:YOUTUBE_STREAM_KEY_MAIN), not a raw stream key or URL.'
+    };
+  }
+
+  if (backend === 'edge_secret') {
+    if (!/^(edge_secret:)?[A-Za-z][A-Za-z0-9_]{2,79}$/.test(trimmed)) {
+      return {
+        valid: false,
+        normalized: null,
+        error: 'Edge Function secret references must match edge_secret:SECRET_NAME.'
+      };
+    }
+    const body = trimmed.replace(/^edge_secret:/i, '').toUpperCase();
+    return { valid: true, normalized: `edge_secret:${body}`, error: null };
+  }
+
+  if (backend === 'vault') {
+    if (!/^(vault:)?[A-Za-z0-9_.:-]{3,120}$/.test(trimmed)) {
+      return {
+        valid: false,
+        normalized: null,
+        error: 'Vault secret references must match vault:<secret-id-or-name>.'
+      };
+    }
+    const body = trimmed.replace(/^vault:/i, '');
+    return { valid: true, normalized: `vault:${body}`, error: null };
+  }
+
+  if (backend === 'livekit_ingress') {
+    if (!/^(livekit_ingress:)?[A-Za-z0-9_-]{3,120}$/.test(trimmed)) {
+      return {
+        valid: false,
+        normalized: null,
+        error: 'LiveKit ingress references must match livekit_ingress:<ingress-id>.'
+      };
+    }
+    const body = trimmed.replace(/^livekit_ingress:/i, '');
+    return { valid: true, normalized: `livekit_ingress:${body}`, error: null };
+  }
+
+  return { valid: false, normalized: null, error: 'Unsupported credential backend.' };
+}
+
+export function validateMaskedHintInput(
+  rawHint: string | null | undefined
+): { valid: boolean; normalized: string | null; error: string | null } {
+  const trimmed = (rawHint || '').trim();
+  if (!trimmed) {
+    return { valid: true, normalized: null, error: null };
+  }
+  if (trimmed.length > 32) {
+    return { valid: false, normalized: null, error: 'Masked key hint cannot exceed 32 characters.' };
+  }
+  if (RAW_SECRET_PREFIX_REGEX.test(trimmed)) {
+    return {
+      valid: false,
+      normalized: null,
+      error: 'Masked hint must only be a short masked preview (e.g. ••••9f3a), never a raw secret or URL.'
+    };
+  }
+  return { valid: true, normalized: trimmed, error: null };
+}
+
+export function normalizeStreamDestinationRow(row: any): StreamDestination {
+  return {
+    id: row.id,
+    stream_id: row.stream_id,
+    provider: row.provider as StreamDestinationProvider,
+    destination_name: row.destination_name || 'Untitled Destination',
+    playback_url: row.playback_url ?? null,
+    ingest_endpoint: row.ingest_endpoint ?? null,
+    external_stream_id: row.external_stream_id ?? null,
+    credential_id: row.credential_id ?? null,
+    masked_key_hint: row.masked_key_hint ?? null,
+    status: (row.status || 'idle') as StreamDestinationStatus,
+    is_primary: Boolean(row.is_primary),
+    last_error: row.last_error ?? null,
+    started_at: row.started_at ?? null,
+    ended_at: row.ended_at ?? null,
+    created_by_profile_id: row.created_by_profile_id ?? null,
+    created_at: row.created_at || new Date().toISOString(),
+    updated_at: row.updated_at || new Date().toISOString(),
+    credential_backend: (row.credential_backend ?? null) as StreamCredentialBackend | null,
+    credential_status: (row.credential_status ?? null) as 'active' | 'revoked' | null,
+    rotated_from_credential_id: row.rotated_from_credential_id ?? null
+  };
+}
+
+export async function listStreamDestinations(streamId: string): Promise<StreamDestination[]> {
+  const client = getStreamReadClient();
+  const { data, error } = await client.rpc('list_stream_destinations', {
+    p_stream_id: streamId
+  });
+  if (error) throw error;
+  return Array.isArray(data) ? data.map(normalizeStreamDestinationRow) : [];
+}
+
+export async function listStreamDestinationsSummaryMap(
+  streamIds: string[]
+): Promise<Record<string, StreamDestination[]>> {
+  const uniqueIds = Array.from(new Set(streamIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return {};
+
+  try {
+    const client = getStreamReadClient();
+    const { data, error } = await client
+      .from('stream_destinations')
+      .select(
+        'id, stream_id, provider, destination_name, playback_url, ingest_endpoint, external_stream_id, credential_id, masked_key_hint, status, is_primary, last_error, started_at, ended_at, created_by_profile_id, created_at, updated_at'
+      )
+      .in('stream_id', uniqueIds)
+      .order('created_at', { ascending: true });
+
+    if (error || !Array.isArray(data)) return {};
+    const grouped: Record<string, StreamDestination[]> = {};
+    data.forEach((row: any) => {
+      const normalized = normalizeStreamDestinationRow(row);
+      if (!grouped[normalized.stream_id]) grouped[normalized.stream_id] = [];
+      grouped[normalized.stream_id].push(normalized);
+    });
+    Object.values(grouped).forEach(list => {
+      list.sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
+    });
+    return grouped;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveStreamDestination(
+  input: SaveStreamDestinationInput
+): Promise<StreamDestination> {
+  const name = (input.destination_name || '').trim();
+  if (!name) {
+    throw new Error('Destination name is required.');
+  }
+
+  const playbackTrimmed = (input.playback_url || '').trim();
+  if (playbackTrimmed && !isSafeHttpUrl(playbackTrimmed)) {
+    throw new Error('Playback URL must begin with https:// or http://');
+  }
+
+  const ingestCheck = validateDestinationIngestEndpoint(input.provider, input.ingest_endpoint);
+  if (!ingestCheck.valid) {
+    throw new Error(ingestCheck.error || 'Invalid ingest endpoint URL.');
+  }
+
+  const backend = input.credential_backend || DESTINATION_PROVIDER_META[input.provider].defaultBackend;
+  const secretCheck = validateSecretReferenceInput(backend, input.secret_reference);
+  if (!secretCheck.valid) {
+    throw new Error(secretCheck.error || 'Invalid credential secret reference.');
+  }
+
+  const hintCheck = validateMaskedHintInput(input.masked_key_hint);
+  if (!hintCheck.valid) {
+    throw new Error(hintCheck.error || 'Invalid masked key hint.');
+  }
+
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('save_stream_destination', {
+    p_destination_id: input.id || null,
+    p_stream_id: input.stream_id,
+    p_provider: input.provider,
+    p_destination_name: name,
+    p_playback_url: playbackTrimmed || null,
+    p_ingest_endpoint: ingestCheck.normalized,
+    p_external_stream_id: (input.external_stream_id || '').trim() || null,
+    p_is_primary: Boolean(input.is_primary),
+    p_status: input.status || null,
+    p_credential_backend: backend,
+    p_secret_reference: secretCheck.normalized,
+    p_masked_key_hint: hintCheck.normalized,
+    p_public_metadata: input.public_metadata || {}
+  });
+
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Broadcast destination was not saved.');
+
+  const saved = normalizeStreamDestinationRow(row);
+  emitStreamsUpdated({
+    action: input.id ? 'destination_updated' : 'destination_created',
+    streamId: saved.stream_id,
+    destinationId: saved.id
+  });
+  return saved;
+}
+
+export async function setStreamDestinationStatus(
+  destinationId: string,
+  status: StreamDestinationStatus,
+  lastError?: string | null
+): Promise<StreamDestination> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('set_stream_destination_status', {
+    p_destination_id: destinationId,
+    p_status: status,
+    p_last_error: lastError?.trim() || null
+  });
+
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Unable to update destination status.');
+
+  const updated = normalizeStreamDestinationRow(row);
+  emitStreamsUpdated({
+    action: 'destination_status',
+    streamId: updated.stream_id,
+    destinationId: updated.id,
+    status: updated.status
+  });
+  return updated;
+}
+
+export async function rotateStreamDestinationCredential(
+  input: RotateDestinationCredentialInput
+): Promise<StreamDestination> {
+  const secretCheck = validateSecretReferenceInput(input.credential_backend, input.secret_reference, {
+    required: true
+  });
+  if (!secretCheck.valid || !secretCheck.normalized) {
+    throw new Error(secretCheck.error || 'A valid server-side secret reference is required.');
+  }
+
+  const hintCheck = validateMaskedHintInput(input.masked_key_hint);
+  if (!hintCheck.valid) {
+    throw new Error(hintCheck.error || 'Invalid masked key hint.');
+  }
+
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('rotate_stream_destination_credential', {
+    p_destination_id: input.destination_id,
+    p_credential_backend: input.credential_backend,
+    p_secret_reference: secretCheck.normalized,
+    p_masked_key_hint: hintCheck.normalized,
+    p_public_metadata: input.public_metadata || {}
+  });
+
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Unable to rotate destination credential reference.');
+
+  const updated = normalizeStreamDestinationRow(row);
+  emitStreamsUpdated({
+    action: 'destination_credential_rotated',
+    streamId: updated.stream_id,
+    destinationId: updated.id
+  });
+  return updated;
+}
+
+export async function deleteStreamDestination(
+  destinationId: string,
+  streamId?: string
+): Promise<void> {
+  const client = getStreamWriteClient();
+  const { error } = await client.rpc('delete_stream_destination', {
+    p_destination_id: destinationId
+  });
+  if (error) throw error;
+  emitStreamsUpdated({
+    action: 'destination_deleted',
+    streamId,
+    destinationId
+  });
 }
 
