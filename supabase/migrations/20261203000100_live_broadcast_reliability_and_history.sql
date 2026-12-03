@@ -121,11 +121,27 @@ alter table public.stream_recordings enable row level security;
 revoke all on table public.stream_recordings from public, anon, authenticated;
 grant select on table public.stream_recordings to authenticated;
 
+-- Use a migration-local trigger function so the fresh-install baseline does not
+-- depend on an optional helper that may not exist in reconstructed databases.
+create or replace function private.set_stream_recording_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $
+begin
+  new.updated_at := pg_catalog.now();
+  return new;
+end;
+$;
+
+revoke all on function private.set_stream_recording_updated_at()
+  from public, anon, authenticated, service_role;
+
 drop trigger if exists trg_stream_recordings_set_updated_at on public.stream_recordings;
 create trigger trg_stream_recordings_set_updated_at
   before update on public.stream_recordings
   for each row
-  execute function private.set_updated_at();
+  execute function private.set_stream_recording_updated_at();
 
 create or replace function private.audit_stream_recording_changes()
 returns trigger
