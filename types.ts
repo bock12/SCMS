@@ -318,6 +318,29 @@ export interface StreamJoinRequest {
   reviewer_last_name?: string | null;
 }
 
+export type LiveKitStageRole = 'viewer' | 'speaker' | 'host';
+export type LiveKitPublishSource = 'microphone' | 'camera' | 'screen_share';
+
+export interface LiveKitStageTokenResponse {
+  configured: boolean;
+  token?: string;
+  serverUrl?: string;
+  roomName: string;
+  participantIdentity: string;
+  participantName: string;
+  stageRole: LiveKitStageRole;
+  requestType?: StreamJoinRequestType | null;
+  joinRequestId?: string | null;
+  canPublish: boolean;
+  canPublishSources: LiveKitPublishSource[];
+  canSubscribe: boolean;
+  canPublishData: boolean;
+  roomAdmin: boolean;
+  ttlSeconds: number;
+  expiresAt: string;
+  error?: string;
+}
+
 
 export interface Ministry {
   id: string;

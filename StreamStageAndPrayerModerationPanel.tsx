@@ -8,12 +8,14 @@ import {
   Heart,
   Lock,
   Mic,
+  Radio,
   ShieldAlert,
   Trash2,
   UserMinus,
   Users,
   X
 } from 'lucide-react';
+import { LiveKitStageRoom } from './LiveKitStageRoom';
 import {
   deleteStreamPrayerRequest,
   listStreamJoinRequests,
@@ -393,6 +395,37 @@ export const StreamStageAndPrayerModerationPanel: React.FC<StreamStageAndPrayerM
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Host LiveKit Stage Studio */}
+        {currentProfile && stream.status === 'live' && (canApproveStage || canManageStreams) && (
+          <div className="pt-3 border-t border-slate-100 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center gap-2">
+                  <Radio size={15} className="text-emerald-600 shrink-0" />
+                  <h4 className="text-xs sm:text-sm font-black text-slate-900">LiveKit Host Stage Studio</h4>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Join with host audio/video controls, monitor room connections, and remove active speakers in real time.
+                </p>
+              </div>
+              {stream.livekit_room_name && (
+                <span className="text-[11px] font-mono text-slate-500 truncate max-w-full">
+                  Room: {stream.livekit_room_name}
+                </span>
+              )}
+            </div>
+
+            <LiveKitStageRoom
+              stream={stream}
+              currentProfile={currentProfile}
+              mode="host"
+              activeJoinRequests={activeStageRequests}
+              canModerateStage={canApproveStage}
+              onRemoveParticipant={requestId => handleReviewStage(requestId, 'removed')}
+            />
           </div>
         )}
       </section>

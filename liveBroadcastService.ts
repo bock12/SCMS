@@ -10,6 +10,9 @@ import type {
   ChatMessage,
   ChurchEvent,
   EventOccurrence,
+  LiveKitPublishSource,
+  LiveKitStageRole,
+  LiveKitStageTokenResponse,
   Profile,
   Stream,
   StreamCredentialBackend,
@@ -482,6 +485,9 @@ export async function setChurchStreamStatus(
   if (!data) throw new Error('Broadcast status could not be updated.');
 
   const updated = normalizeStreamRow(data);
+  if (['ended', 'archived', 'cancelled'].includes(updated.status)) {
+    void closeLiveKitStageRoom(updated.id).catch(() => undefined);
+  }
   emitStreamsUpdated({ action: 'status', streamId: updated.id, status: updated.status });
   return updated;
 }
@@ -1352,6 +1358,9 @@ export async function setStreamStageEnabled(
   if (error) throw error;
   if (!data) throw new Error('Unable to update broadcast stage availability.');
   const updated = normalizeStreamRow(data);
+  if (!updated.stage_enabled) {
+    void closeLiveKitStageRoom(updated.id).catch(() => undefined);
+  }
   emitStreamsUpdated({ action: 'stage_toggled', streamId: updated.id, stageEnabled: updated.stage_enabled });
   emitStreamStageUpdated({ action: 'stage_toggled', streamId: updated.id, stageEnabled: updated.stage_enabled });
   return updated;
@@ -1491,6 +1500,9 @@ export async function reviewStreamJoinRequest(
   const row = Array.isArray(data) ? data[0] : data;
   if (!row) throw new Error('Unable to moderate stage request.');
   const normalized = normalizeStreamJoinRequestRow(row);
+  if (decision === 'removed') {
+    void revokeLiveKitStageParticipant(normalized.stream_id, normalized.profile_id).catch(() => undefined);
+  }
   emitStreamStageUpdated({ action: `reviewed_${decision}`, streamId: normalized.stream_id, requestId: normalized.id });
   return normalized;
 }
@@ -1615,6 +1627,154 @@ export function subscribeToStreamJoinRequests(
       window.removeEventListener(STREAM_STAGE_UPDATED_EVENT, handleWindowSync);
       window.removeEventListener('storage', handleStorageSync);
     }
+  };
+}
+
+// --- Task 6: Server-Side LiveKit Stage Token Issuance & Participant Revocation ---
+
+async function parseEdgeFunctionErrorBody(error: any): Promise<Record<string, any> | null> {
+  try {
+    if (error && typeof error === 'object' && 'context' in error && error.context instanceof Response) {
+      const cloned = error.context.clone();
+      return (await cloned.json()) as Record<string, any>;
+    }
+  } catch {
+    // Ignore non-JSON error payloads
+  }
+  return null;
+}
+
+export async function requestLiveKitStageToken(
+  streamId: string,
+  requestedRole: LiveKitStageRole = 'viewer'
+): Promise<LiveKitStageTokenResponse> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.functions.invoke('livekit-stage-token', {
+    body: {
+      action: 'issue_token',
+      streamId,
+      requestedRole
+    }
+  });
+
+  if (error) {
+    const parsed = await parseEdgeFunctionErrorBody(error);
+    if (parsed?.configured === false && parsed?.authorization) {
+      const auth = parsed.authorization;
+      return {
+        configured: false,
+        roomName: String(auth.roomName || ''),
+        participantIdentity: String(auth.participantIdentity || ''),
+        participantName: String(auth.participantName || ''),
+        stageRole: (auth.stageRole || requestedRole) as LiveKitStageRole,
+        requestType: auth.requestType ?? null,
+        joinRequestId: auth.joinRequestId ?? null,
+        canPublish: Boolean(auth.canPublish),
+        canPublishSources: Array.isArray(auth.canPublishSources)
+          ? (auth.canPublishSources as LiveKitPublishSource[])
+          : [],
+        canSubscribe: Boolean(auth.canSubscribe ?? true),
+        canPublishData: Boolean(auth.canPublishData),
+        roomAdmin: Boolean(auth.roomAdmin),
+        ttlSeconds: Number(auth.ttlSeconds || 900),
+        expiresAt: String(auth.expiresAt || new Date(Date.now() + 900000).toISOString()),
+        error: String(parsed.error || 'LiveKit Cloud server credentials are not configured yet.')
+      };
+    }
+    throw new Error(parsed?.error || error.message || 'Unable to authorize LiveKit stage access.');
+  }
+
+  if (!data) {
+    throw new Error('LiveKit token service returned an empty response.');
+  }
+
+  if (data.configured === false) {
+    return {
+      configured: false,
+      roomName: String(data.roomName || ''),
+      participantIdentity: String(data.participantIdentity || ''),
+      participantName: String(data.participantName || ''),
+      stageRole: (data.stageRole || requestedRole) as LiveKitStageRole,
+      requestType: data.requestType ?? null,
+      joinRequestId: data.joinRequestId ?? null,
+      canPublish: Boolean(data.canPublish),
+      canPublishSources: Array.isArray(data.canPublishSources)
+        ? (data.canPublishSources as LiveKitPublishSource[])
+        : [],
+      canSubscribe: Boolean(data.canSubscribe ?? true),
+      canPublishData: Boolean(data.canPublishData),
+      roomAdmin: Boolean(data.roomAdmin),
+      ttlSeconds: Number(data.ttlSeconds || 900),
+      expiresAt: String(data.expiresAt || new Date(Date.now() + 900000).toISOString()),
+      error: data.error ? String(data.error) : undefined
+    };
+  }
+
+  if (!data.token || !data.serverUrl) {
+    throw new Error(data.error || 'LiveKit token response did not include connection credentials.');
+  }
+
+  return {
+    configured: true,
+    token: String(data.token),
+    serverUrl: String(data.serverUrl),
+    roomName: String(data.roomName || ''),
+    participantIdentity: String(data.participantIdentity || ''),
+    participantName: String(data.participantName || ''),
+    stageRole: (data.stageRole || requestedRole) as LiveKitStageRole,
+    requestType: data.requestType ?? null,
+    joinRequestId: data.joinRequestId ?? null,
+    canPublish: Boolean(data.canPublish),
+    canPublishSources: Array.isArray(data.canPublishSources)
+      ? (data.canPublishSources as LiveKitPublishSource[])
+      : [],
+    canSubscribe: Boolean(data.canSubscribe ?? true),
+    canPublishData: Boolean(data.canPublishData),
+    roomAdmin: Boolean(data.roomAdmin),
+    ttlSeconds: Number(data.ttlSeconds || 900),
+    expiresAt: String(data.expiresAt || new Date(Date.now() + 900000).toISOString())
+  };
+}
+
+export async function revokeLiveKitStageParticipant(
+  streamId: string,
+  targetProfileId: string
+): Promise<{ ok: boolean; enforcedOnLiveKit: boolean }> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.functions.invoke('livekit-stage-token', {
+    body: {
+      action: 'revoke_participant',
+      streamId,
+      targetProfileId
+    }
+  });
+  if (error) {
+    const parsed = await parseEdgeFunctionErrorBody(error);
+    throw new Error(parsed?.error || error.message || 'Unable to remove participant from LiveKit stage.');
+  }
+  return {
+    ok: Boolean(data?.ok ?? true),
+    enforcedOnLiveKit: Boolean(data?.enforcedOnLiveKit ?? false)
+  };
+}
+
+export async function closeLiveKitStageRoom(
+  streamId: string
+): Promise<{ ok: boolean; enforcedOnLiveKit: boolean }> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.functions.invoke('livekit-stage-token', {
+    body: {
+      action: 'close_room',
+      streamId
+    }
+  });
+  if (error) {
+    const parsed = await parseEdgeFunctionErrorBody(error);
+    throw new Error(parsed?.error || error.message || 'Unable to close LiveKit stage room.');
+  }
+  return {
+    ok: Boolean(data?.ok ?? true),
+    enforcedOnLiveKit: Boolean(data?.enforcedOnLiveKit ?? false)
   };
 }
 

@@ -5953,6 +5953,218 @@ export const supabase = {
       return { data: enriched, error: null };
     }
 
+    if (functionName === 'authorize_livekit_stage_token') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      if (
+        (actor.portal_access_status && actor.portal_access_status !== 'active') ||
+        (actor.status && actor.status !== 'active') ||
+        (actor.membership_status || 'active') === 'archived'
+      ) {
+        return { data: null, error: { code: '42501', message: 'Active member portal access is required for stage participation' } };
+      }
+      const { p_stream_id, p_requested_role = 'viewer' } = args;
+      const requestedRole = String(p_requested_role || 'viewer').trim().toLowerCase();
+      if (!['viewer', 'speaker', 'host'].includes(requestedRole)) {
+        return { data: null, error: { code: '22023', message: `Unsupported LiveKit stage role: ${p_requested_role}` } };
+      }
+      const streams = localDb.streams || [];
+      const stream = streams.find((s: any) => s.id === p_stream_id);
+      if (!stream) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      if (stream.status !== 'live') {
+        return { data: null, error: { code: '42501', message: 'Interactive LiveKit stage access is only available while the broadcast is live.' } };
+      }
+      if (!actorCanParticipateInStream(stream)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to access this broadcast stage.' } };
+      }
+
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      const canApproveStage = actorCanManageScopeWith(
+        getActorAssignmentsForPermission('approve_stream_stage'),
+        scopeType,
+        stream.branch_id ?? null,
+        null
+      );
+      const canManageStreams = actorCanManageScopeWith(
+        getActorAssignmentsForPermission('manage_streams'),
+        scopeType,
+        stream.branch_id ?? null,
+        null
+      );
+      const isHost = canApproveStage || canManageStreams;
+
+      let canPublish = false;
+      let canPublishData = false;
+      let roomAdmin = false;
+      let canPublishSources: string[] = [];
+      let ttlSeconds = 900;
+      let joinReq: any = null;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      if (requestedRole === 'host') {
+        if (!isHost) {
+          return { data: null, error: { code: '42501', message: 'Only authorized pastors or broadcast moderators can join the LiveKit stage as host.' } };
+        }
+        canPublish = true;
+        canPublishData = true;
+        roomAdmin = canApproveStage;
+        canPublishSources = ['microphone', 'camera', 'screen_share'];
+        ttlSeconds = 900;
+      } else if (requestedRole === 'speaker') {
+        if (!stream.stage_enabled) {
+          return { data: null, error: { code: '42501', message: 'Interactive stage is currently closed for this broadcast.' } };
+        }
+        const requests = localDb.stream_join_requests || [];
+        joinReq = requests.find(
+          (j: any) =>
+            j.stream_id === p_stream_id &&
+            j.profile_id === actor.id &&
+            ['approved', 'on_stage'].includes(j.status)
+        );
+        if (!joinReq) {
+          return { data: null, error: { code: '42501', message: 'Moderator approval is required before publishing audio or video on the live stage.' } };
+        }
+        const expiresAtMs = joinReq.expires_at ? new Date(joinReq.expires_at).getTime() : 0;
+        if (!expiresAtMs || expiresAtMs <= nowMs) {
+          return { data: null, error: { code: '42501', message: 'Your stage invitation has expired. Please raise your hand again.' } };
+        }
+        if (joinReq.status === 'approved') {
+          const updatedReq = {
+            ...joinReq,
+            status: 'on_stage',
+            stage_joined_at: joinReq.stage_joined_at || nowIso,
+            updated_at: nowIso
+          };
+          localDb.stream_join_requests = requests.map((j: any) => (j.id === joinReq.id ? updatedReq : j));
+          joinReq = updatedReq;
+          notifyStreamStageChannel(p_stream_id, 'UPDATE', enrichJoinRow(updatedReq), joinReq);
+        }
+        canPublish = true;
+        canPublishData = false;
+        roomAdmin = false;
+        canPublishSources = joinReq.request_type === 'audio_video' ? ['microphone', 'camera'] : ['microphone'];
+        ttlSeconds = Math.max(30, Math.min(900, Math.floor((expiresAtMs - nowMs) / 1000)));
+      } else {
+        if (!stream.stage_enabled) {
+          return { data: null, error: { code: '42501', message: 'Interactive stage is currently closed for this broadcast.' } };
+        }
+        canPublish = false;
+        canPublishData = false;
+        roomAdmin = false;
+        canPublishSources = [];
+        ttlSeconds = 900;
+      }
+
+      const roomName =
+        (stream.livekit_room_name && String(stream.livekit_room_name).trim()) ||
+        `stream-${String(stream.id).replace(/-/g, '')}`;
+
+      if (stream.livekit_room_name !== roomName) {
+        const updatedStream = { ...stream, livekit_room_name: roomName, updated_at: nowIso };
+        localDb.streams = streams.map((s: any) => (s.id === stream.id ? updatedStream : s));
+        notifyStreamsFeedListeners('UPDATE', updatedStream, stream);
+      }
+
+      const participantName =
+        `${actor.first_name || ''} ${actor.last_name || ''}`.trim() || 'Sanctuary Member';
+
+      appendStreamAuditLog('stream.livekit.token_authorized', 'stream', stream.id, stream.branch_id ?? null, {
+        room_name: roomName,
+        stage_role: requestedRole,
+        participant_identity: actor.id,
+        can_publish: canPublish,
+        can_publish_sources: canPublishSources,
+        ttl_seconds: ttlSeconds,
+        join_request_id: joinReq?.id ?? null
+      });
+      saveLocalDatabase(localDb);
+
+      return {
+        data: {
+          stream_id: stream.id,
+          room_name: roomName,
+          participant_identity: actor.id,
+          participant_name: participantName,
+          stage_role: requestedRole,
+          request_type: joinReq?.request_type ?? null,
+          join_request_id: joinReq?.id ?? null,
+          can_publish: canPublish,
+          can_publish_sources: canPublishSources,
+          can_subscribe: true,
+          can_publish_data: canPublishData,
+          room_admin: roomAdmin,
+          ttl_seconds: ttlSeconds,
+          expires_at: new Date(nowMs + ttlSeconds * 1000).toISOString()
+        },
+        error: null
+      };
+    }
+
+    if (functionName === 'authorize_livekit_stage_kick') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_stream_id, p_target_profile_id = null } = args;
+      const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
+      if (!stream) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      const canApproveStage = actorCanManageScopeWith(
+        getActorAssignmentsForPermission('approve_stream_stage'),
+        scopeType,
+        stream.branch_id ?? null,
+        null
+      );
+      const canManageStreams = actorCanManageScopeWith(
+        getActorAssignmentsForPermission('manage_streams'),
+        scopeType,
+        stream.branch_id ?? null,
+        null
+      );
+
+      if (p_target_profile_id) {
+        if (!canApproveStage) {
+          return { data: null, error: { code: '42501', message: 'Insufficient permission to remove participants from the live stage.' } };
+        }
+        if (p_target_profile_id === actor.id) {
+          return { data: null, error: { code: '42501', message: 'Moderators cannot self-moderate their own stage participation.' } };
+        }
+      } else if (!canApproveStage && !canManageStreams) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to close the live stage room.' } };
+      }
+
+      const roomName =
+        (stream.livekit_room_name && String(stream.livekit_room_name).trim()) ||
+        `stream-${String(stream.id).replace(/-/g, '')}`;
+
+      appendStreamAuditLog(
+        p_target_profile_id ? 'stream.livekit.participant_removed' : 'stream.livekit.room_closed',
+        'stream',
+        stream.id,
+        stream.branch_id ?? null,
+        {
+          room_name: roomName,
+          target_identity: p_target_profile_id ?? null
+        }
+      );
+      saveLocalDatabase(localDb);
+
+      return {
+        data: {
+          stream_id: stream.id,
+          room_name: roomName,
+          target_identity: p_target_profile_id ?? null,
+          scope: p_target_profile_id ? 'participant' : 'room'
+        },
+        error: null
+      };
+    }
+
     return { data: null, error: { message: `Mock RPC function not implemented: ${functionName}` } };
   },
 
@@ -6018,6 +6230,53 @@ export const supabase = {
       }
       if (functionName === 'stream-playback-url') {
         return { data: { url: 'https://example.com/stream/index.m3u8' }, error: null };
+      }
+      if (functionName === 'livekit-stage-token') {
+        const action = body.action || 'issue_token';
+        if (action === 'revoke_participant' || action === 'close_room') {
+          const { data: kickData, error: kickError } = await supabase.rpc('authorize_livekit_stage_kick', {
+            p_stream_id: body.streamId,
+            p_target_profile_id: action === 'revoke_participant' ? body.targetProfileId : null
+          });
+          if (kickError) return { data: null, error: kickError };
+          return {
+            data: {
+              ok: true,
+              enforcedOnLiveKit: false,
+              scope: kickData.scope,
+              roomName: kickData.room_name
+            },
+            error: null
+          };
+        }
+
+        const { data: decision, error: decisionError } = await supabase.rpc('authorize_livekit_stage_token', {
+          p_stream_id: body.streamId,
+          p_requested_role: body.requestedRole || 'viewer'
+        });
+        if (decisionError) return { data: null, error: decisionError };
+        return {
+          data: {
+            configured: false,
+            streamId: decision.stream_id,
+            roomName: decision.room_name,
+            participantIdentity: decision.participant_identity,
+            participantName: decision.participant_name,
+            stageRole: decision.stage_role,
+            requestType: decision.request_type ?? null,
+            joinRequestId: decision.join_request_id ?? null,
+            canPublish: Boolean(decision.can_publish),
+            canPublishSources: decision.can_publish_sources || [],
+            canSubscribe: Boolean(decision.can_subscribe),
+            canPublishData: Boolean(decision.can_publish_data),
+            roomAdmin: Boolean(decision.room_admin),
+            ttlSeconds: Number(decision.ttl_seconds || 900),
+            expiresAt: decision.expires_at,
+            error:
+              'LiveKit Cloud server credentials (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) are managed via Supabase Edge Function secrets for live multi-user WebRTC transport.'
+          },
+          error: null
+        };
       }
       return { data: {}, error: null };
     }

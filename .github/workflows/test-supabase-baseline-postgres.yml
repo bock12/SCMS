@@ -70,6 +70,7 @@ on:
       - "supabase/migrations/20261202000500_link_streams_to_events.sql"
       - "supabase/migrations/20261202000600_stream_destinations_and_obs_config.sql"
       - "supabase/migrations/20261202000700_stream_prayer_and_stage_workflows.sql"
+      - "supabase/migrations/20261202000800_livekit_stage_token_authorization.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
       - "supabase/tests/ministry_roster_lifecycle.sql"
@@ -88,6 +89,7 @@ on:
       - "supabase/tests/live_broadcasting_event_linking.sql"
       - "supabase/tests/live_broadcasting_destinations_obs.sql"
       - "supabase/tests/live_broadcasting_prayer_and_stage.sql"
+      - "supabase/tests/live_broadcasting_livekit_tokens.sql"
       - "scripts/build-supabase-baseline.mjs"
       - "scripts/build-supabase-baseline.test.mjs"
       - ".github/workflows/test-supabase-baseline-postgres.yml"
@@ -1606,6 +1608,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000500_link_streams_to_events.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000600_stream_destinations_and_obs_config.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000700_stream_prayer_and_stage_workflows.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000800_livekit_stage_token_authorization.sql
 
       - name: Verify live broadcasting Phase 1 foundation schema, RLS, permissions, and audit logs
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_phase1_foundation.sql
@@ -1618,3 +1621,6 @@ jobs:
 
       - name: Verify private/shared prayer requests and Raise-Hand interactive stage workflows
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_prayer_and_stage.sql
+
+      - name: Verify LiveKit stage token authorization, role/source clamping, kick guards, and audit logs
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_livekit_tokens.sql

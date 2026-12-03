@@ -15,6 +15,7 @@ import {
   Users,
   X
 } from 'lucide-react';
+import { LiveKitStageRoom } from './LiveKitStageRoom';
 import {
   cancelStreamJoinRequest,
   deleteStreamPrayerRequest,
@@ -363,9 +364,17 @@ export const StreamSanctuaryInteractivePanel: React.FC<StreamSanctuaryInteractiv
                 </div>
 
                 {myActiveStageRequest.status === 'on_stage' && (
-                  <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-2 font-medium">
-                    Your participant turn is active. Full WebRTC microphone and camera room connection activates in the upcoming studio stage update.
-                  </p>
+                  <div className="pt-1">
+                    <LiveKitStageRoom
+                      stream={stream}
+                      currentProfile={currentProfile}
+                      mode="speaker"
+                      joinRequest={myActiveStageRequest}
+                      activeJoinRequests={activeStageSpeakers}
+                      autoConnect={true}
+                      onLeaveStage={() => handleCancelStage(myActiveStageRequest.id)}
+                    />
+                  </div>
                 )}
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -400,12 +409,22 @@ export const StreamSanctuaryInteractivePanel: React.FC<StreamSanctuaryInteractiv
             ) : (
               <form onSubmit={handleRaiseHand} className="space-y-3">
                 {myLatestClosedStageRequest && (
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+                  <div
+                    className={`rounded-xl border px-3 py-2 text-[11px] flex items-center justify-between gap-2 ${
+                      myLatestClosedStageRequest.status === 'removed'
+                        ? 'bg-rose-50 border-rose-200 text-rose-800'
+                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
                     <span>
-                      Previous stage request status:{' '}
-                      <strong className="uppercase text-slate-800">{myLatestClosedStageRequest.status}</strong>
+                      {myLatestClosedStageRequest.status === 'removed'
+                        ? 'Your stage turn was ended by a broadcast moderator.'
+                        : 'Previous stage request status:'}{' '}
+                      {myLatestClosedStageRequest.status !== 'removed' && (
+                        <strong className="uppercase text-slate-800">{myLatestClosedStageRequest.status}</strong>
+                      )}
                     </span>
-                    <span className="tabular-nums text-slate-400">
+                    <span className="tabular-nums opacity-75">
                       {new Date(myLatestClosedStageRequest.updated_at).toLocaleTimeString([], { timeStyle: 'short' })}
                     </span>
                   </div>
@@ -461,6 +480,23 @@ export const StreamSanctuaryInteractivePanel: React.FC<StreamSanctuaryInteractiv
                   <span>{stageBusy ? 'Submitting…' : 'Raise Hand to Join Stage'}</span>
                 </button>
               </form>
+            )}
+
+            {isStageOpen && myActiveStageRequest?.status !== 'on_stage' && (
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-slate-800">Interactive Stage Feed</p>
+                  <p className="text-[11px] text-slate-500">
+                    Connect read-only to hear and see pastors and approved speakers live in the stage room.
+                  </p>
+                </div>
+                <LiveKitStageRoom
+                  stream={stream}
+                  currentProfile={currentProfile}
+                  mode="viewer"
+                  activeJoinRequests={activeStageSpeakers}
+                />
+              </div>
             )}
           </div>
         </section>
