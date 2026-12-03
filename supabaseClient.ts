@@ -1148,6 +1148,8 @@ function loadLocalDatabase() {
       if (!Array.isArray(parsed.welfare_campaign_branch_quotas)) parsed.welfare_campaign_branch_quotas = [];
       if (!Array.isArray(parsed.welfare_passbook_entries)) parsed.welfare_passbook_entries = [];
       if (!Array.isArray(parsed.stream_destinations)) parsed.stream_destinations = [];
+      if (!Array.isArray(parsed.stream_prayer_requests)) parsed.stream_prayer_requests = [];
+      if (!Array.isArray(parsed.stream_join_requests)) parsed.stream_join_requests = [];
       if (!Array.isArray(parsed.audit_logs)) parsed.audit_logs = [];
       if (!Array.isArray(parsed.stream_credentials)) {
         parsed.stream_credentials = [];
@@ -1266,6 +1268,8 @@ function loadLocalDatabase() {
     event_registrations: initialEventRegistrations,
     stream_destinations: [],
     stream_credentials: [],
+    stream_prayer_requests: [],
+    stream_join_requests: [],
     audit_logs: []
   };
 
@@ -1552,6 +1556,22 @@ class LocalQueryBuilder {
       return;
     }
 
+    if (this.tableName === 'stream_prayer_requests' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Use submit_stream_prayer_request / update_stream_prayer_request / delete_stream_prayer_request RPCs.' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'stream_join_requests' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Use submit_stream_join_request / review_stream_join_request / enter_stream_stage / cancel_stream_join_request RPCs.' }
+      });
+      return;
+    }
+
     const rows = (localDb[this.tableName] || []) as any[];
 
     // 1. DELETE
@@ -1751,6 +1771,109 @@ class LocalQueryBuilder {
             return false;
           });
         }).map(({ secret_reference: _stripped, ...safeRow }: any) => safeRow);
+      }
+    } else if (this.tableName === 'stream_prayer_requests') {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      if (!caller || (caller.portal_access_status && caller.portal_access_status !== 'active')) {
+        result = [];
+      } else {
+        const nowTs = Date.now();
+        const callerHasPerm = (permKey: string, branchId: string | null) => {
+          return (localDb.profile_role_assignments || []).some((a: any) => {
+            if (a.profile_id !== caller.id || !a.is_active) return false;
+            if (a.assigned_at && new Date(a.assigned_at).getTime() > nowTs) return false;
+            if (a.expires_at && new Date(a.expires_at).getTime() <= nowTs) return false;
+            const role = (localDb.roles || []).find((r: any) => r.id === a.role_id && r.is_active);
+            if (!role) return false;
+            const permIds = (localDb.role_permissions || []).filter((rp: any) => rp.role_id === role.id).map((rp: any) => rp.permission_id);
+            const hasKey = (localDb.permissions || []).some((perm: any) => permIds.includes(perm.id) && perm.key === permKey);
+            if (!hasKey) return false;
+            if (a.scope_type === 'church') return true;
+            if (!branchId) return false;
+            if (a.scope_type === 'branch') return a.branch_id === branchId;
+            if (a.scope_type === 'district') {
+              const b = (localDb.church_branches || []).find((br: any) => br.id === branchId);
+              return b?.district_id === a.district_id;
+            }
+            return false;
+          });
+        };
+        result = result.filter(req => {
+          const stream = (localDb.streams || []).find((s: any) => s.id === req.stream_id);
+          if (!stream) return false;
+          if (req.profile_id === caller.id) return true;
+          if (req.privacy_level === 'private') {
+            return (
+              req.assigned_to_profile_id === caller.id ||
+              callerHasPerm('view_private_prayer_requests', stream.branch_id ?? null)
+            );
+          }
+          if (
+            req.assigned_to_profile_id === caller.id ||
+            callerHasPerm('view_private_prayer_requests', stream.branch_id ?? null) ||
+            callerHasPerm('manage_streams', stream.branch_id ?? null)
+          ) {
+            return true;
+          }
+          return (
+            req.status !== 'archived' &&
+            stream.visibility !== 'private' &&
+            ['live', 'ended', 'archived'].includes(stream.status) &&
+            (!stream.branch_id || caller.branch_id === stream.branch_id || callerHasPerm('view_streams', stream.branch_id))
+          );
+        });
+      }
+    } else if (this.tableName === 'stream_join_requests') {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      if (!caller || (caller.portal_access_status && caller.portal_access_status !== 'active')) {
+        result = [];
+      } else {
+        const nowTs = Date.now();
+        const callerHasPerm = (permKey: string, branchId: string | null) => {
+          return (localDb.profile_role_assignments || []).some((a: any) => {
+            if (a.profile_id !== caller.id || !a.is_active) return false;
+            if (a.assigned_at && new Date(a.assigned_at).getTime() > nowTs) return false;
+            if (a.expires_at && new Date(a.expires_at).getTime() <= nowTs) return false;
+            const role = (localDb.roles || []).find((r: any) => r.id === a.role_id && r.is_active);
+            if (!role) return false;
+            const permIds = (localDb.role_permissions || []).filter((rp: any) => rp.role_id === role.id).map((rp: any) => rp.permission_id);
+            const hasKey = (localDb.permissions || []).some((perm: any) => permIds.includes(perm.id) && perm.key === permKey);
+            if (!hasKey) return false;
+            if (a.scope_type === 'church') return true;
+            if (!branchId) return false;
+            if (a.scope_type === 'branch') return a.branch_id === branchId;
+            if (a.scope_type === 'district') {
+              const b = (localDb.church_branches || []).find((br: any) => br.id === branchId);
+              return b?.district_id === a.district_id;
+            }
+            return false;
+          });
+        };
+        result = result.filter(req => {
+          const stream = (localDb.streams || []).find((s: any) => s.id === req.stream_id);
+          if (!stream) return false;
+          if (req.profile_id === caller.id) return true;
+          if (
+            callerHasPerm('approve_stream_stage', stream.branch_id ?? null) ||
+            callerHasPerm('manage_streams', stream.branch_id ?? null)
+          ) {
+            return true;
+          }
+          return (
+            req.status === 'on_stage' &&
+            stream.status === 'live' &&
+            stream.visibility !== 'private' &&
+            (!stream.branch_id || caller.branch_id === stream.branch_id || callerHasPerm('view_streams', stream.branch_id))
+          );
+        });
       }
     }
 
@@ -4255,6 +4378,19 @@ export const supabase = {
           updated_at: nowIso
         };
         localDb.streams = streams.map((item: any) => (item.id === p_stream_id ? updated : item));
+        if (updated.status !== 'live' || !updated.stage_enabled) {
+          const closeNowIso = new Date().toISOString();
+          localDb.stream_join_requests = (localDb.stream_join_requests || []).map((req: any) =>
+            req.stream_id === p_stream_id && ['pending', 'approved', 'on_stage'].includes(req.status)
+              ? {
+                  ...req,
+                  status: 'expired',
+                  stage_left_at: req.status === 'on_stage' ? (req.stage_left_at || closeNowIso) : req.stage_left_at,
+                  updated_at: closeNowIso
+                }
+              : req
+          );
+        }
         saveLocalDatabase(localDb);
         notifyStreamsFeedListeners('UPDATE', updated, existing);
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'updated', streamId: updated.id } }));
@@ -4316,6 +4452,18 @@ export const supabase = {
         updated_at: nowIso
       };
       localDb.streams = streams.map((item: any) => (item.id === p_stream_id ? updated : item));
+      if (updated.status !== 'live') {
+        localDb.stream_join_requests = (localDb.stream_join_requests || []).map((req: any) =>
+          req.stream_id === p_stream_id && ['pending', 'approved', 'on_stage'].includes(req.status)
+            ? {
+                ...req,
+                status: 'expired',
+                stage_left_at: req.status === 'on_stage' ? (req.stage_left_at || nowIso) : req.stage_left_at,
+                updated_at: nowIso
+              }
+            : req
+        );
+      }
       saveLocalDatabase(localDb);
       notifyStreamsFeedListeners('UPDATE', updated, existing);
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'status', streamId: updated.id, status: p_status } }));
@@ -4337,6 +4485,8 @@ export const supabase = {
       localDb.stream_chat_messages = (localDb.stream_chat_messages || []).filter((msg: any) => msg.stream_id !== p_stream_id);
       localDb.stream_destinations = (localDb.stream_destinations || []).filter((d: any) => d.stream_id !== p_stream_id);
       localDb.stream_credentials = (localDb.stream_credentials || []).filter((c: any) => c.stream_id !== p_stream_id);
+      localDb.stream_prayer_requests = (localDb.stream_prayer_requests || []).filter((p: any) => p.stream_id !== p_stream_id);
+      localDb.stream_join_requests = (localDb.stream_join_requests || []).filter((j: any) => j.stream_id !== p_stream_id);
       localDb.audit_logs = [
         ...(localDb.audit_logs || []),
         {
@@ -5153,6 +5303,654 @@ export const supabase = {
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'destination_deleted', streamId: existing.stream_id } }));
       return { data: true, error: null };
+    }
+
+    const actorCanParticipateInStream = (stream: any) => {
+      if (!actor || !stream) return false;
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      if (
+        actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, stream.branch_id ?? null, null) ||
+        actorCanManageScopeWith(getActorAssignmentsForPermission('approve_stream_stage'), scopeType, stream.branch_id ?? null, null) ||
+        actorCanManageScopeWith(getActorAssignmentsForPermission('view_private_prayer_requests'), scopeType, stream.branch_id ?? null, null)
+      ) {
+        return true;
+      }
+      if (stream.visibility === 'private') return false;
+      return (
+        !stream.branch_id ||
+        actor.branch_id === stream.branch_id ||
+        actorCanManageScopeWith(getActorAssignmentsForPermission('view_streams'), scopeType, stream.branch_id ?? null, null)
+      );
+    };
+
+    const notifyStreamPrayerChannel = (streamId: string, eventType: 'INSERT' | 'UPDATE' | 'DELETE', newRow?: any, oldRow?: any) => {
+      const listeners = channelMap.get(`stream_prayers:${streamId}`) || [];
+      listeners.forEach(l => {
+        if (l.event === 'postgres_changes') {
+          l.callback({ eventType, new: eventType === 'DELETE' ? undefined : newRow, old: oldRow });
+        }
+      });
+    };
+
+    const notifyStreamStageChannel = (streamId: string, eventType: 'INSERT' | 'UPDATE' | 'DELETE', newRow?: any, oldRow?: any) => {
+      const listeners = channelMap.get(`stream_stage:${streamId}`) || [];
+      listeners.forEach(l => {
+        if (l.event === 'postgres_changes') {
+          l.callback({ eventType, new: eventType === 'DELETE' ? undefined : newRow, old: oldRow });
+        }
+      });
+    };
+
+    const enrichPrayerRow = (row: any) => {
+      const reqProf = (localDb.profiles || []).find((p: any) => p.id === row.profile_id);
+      const asgProf = row.assigned_to_profile_id
+        ? (localDb.profiles || []).find((p: any) => p.id === row.assigned_to_profile_id)
+        : null;
+      return {
+        ...row,
+        requester_first_name: reqProf?.first_name || 'Member',
+        requester_last_name: reqProf?.last_name || '',
+        requester_avatar_url: reqProf?.avatar_url ?? null,
+        assignee_first_name: asgProf?.first_name ?? null,
+        assignee_last_name: asgProf?.last_name ?? null
+      };
+    };
+
+    const enrichJoinRow = (row: any) => {
+      const memberProf = (localDb.profiles || []).find((p: any) => p.id === row.profile_id);
+      const reviewerProf = row.reviewed_by_profile_id
+        ? (localDb.profiles || []).find((p: any) => p.id === row.reviewed_by_profile_id)
+        : null;
+      const effectiveStatus =
+        row.status === 'approved' && row.expires_at && new Date(row.expires_at).getTime() <= Date.now()
+          ? 'expired'
+          : row.status;
+      return {
+        ...row,
+        status: effectiveStatus,
+        member_first_name: memberProf?.first_name || 'Member',
+        member_last_name: memberProf?.last_name || '',
+        member_avatar_url: memberProf?.avatar_url ?? null,
+        reviewer_first_name: reviewerProf?.first_name ?? null,
+        reviewer_last_name: reviewerProf?.last_name ?? null
+      };
+    };
+
+    if (functionName === 'set_stream_stage_enabled') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_stream_id, p_stage_enabled } = args;
+      const streams = localDb.streams || [];
+      const existing = streams.find((s: any) => s.id === p_stream_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      const scopeType = existing.branch_id ? 'branch' : 'church';
+      const canConfig =
+        actorCanManageScopeWith(getActorAssignmentsForPermission('approve_stream_stage'), scopeType, existing.branch_id ?? null, null) ||
+        actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, existing.branch_id ?? null, null);
+      if (!canConfig) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to configure live stage access in this scope' } };
+      }
+      const nextEnabled = Boolean(p_stage_enabled);
+      if (nextEnabled && ['ended', 'archived', 'cancelled'].includes(existing.status)) {
+        return { data: null, error: { code: '22023', message: 'Cannot enable interactive stage on a broadcast that has ended or been cancelled.' } };
+      }
+      const nowIso = new Date().toISOString();
+      const updated = { ...existing, stage_enabled: nextEnabled, updated_at: nowIso };
+      localDb.streams = streams.map((s: any) => (s.id === p_stream_id ? updated : s));
+      if (!nextEnabled) {
+        localDb.stream_join_requests = (localDb.stream_join_requests || []).map((req: any) =>
+          req.stream_id === p_stream_id && ['pending', 'approved', 'on_stage'].includes(req.status)
+            ? {
+                ...req,
+                status: 'expired',
+                stage_left_at: req.status === 'on_stage' ? (req.stage_left_at || nowIso) : req.stage_left_at,
+                updated_at: nowIso
+              }
+            : req
+        );
+      }
+      appendStreamAuditLog('stream.updated', 'stream', updated.id, updated.branch_id ?? null, {
+        title: updated.title,
+        old_status: existing.status,
+        new_status: updated.status,
+        visibility: updated.visibility || updated.privacy,
+        broadcast_mode: updated.broadcast_mode || 'external_embed',
+        event_id: updated.event_id ?? null,
+        stage_enabled: nextEnabled
+      });
+      saveLocalDatabase(localDb);
+      notifyStreamsFeedListeners('UPDATE', updated, existing);
+      notifyStreamStageChannel(p_stream_id, 'UPDATE', updated);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'stage_toggled', streamId: p_stream_id } }));
+      return { data: updated, error: null };
+    }
+
+    if (functionName === 'list_stream_prayer_requests') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_stream_id } = args;
+      const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
+      if (!stream) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      if (!actorCanParticipateInStream(stream)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to view prayer requests for this broadcast' } };
+      }
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      const canViewPrivate = actorCanManageScopeWith(
+        getActorAssignmentsForPermission('view_private_prayer_requests'),
+        scopeType,
+        stream.branch_id ?? null,
+        null
+      );
+      const canManageStreams = actorCanManageScopeWith(
+        getActorAssignmentsForPermission('manage_streams'),
+        scopeType,
+        stream.branch_id ?? null,
+        null
+      );
+      const list = (localDb.stream_prayer_requests || [])
+        .filter((r: any) => {
+          if (r.stream_id !== p_stream_id) return false;
+          if (r.profile_id === actor.id) return true;
+          if (r.privacy_level === 'private') {
+            return r.assigned_to_profile_id === actor.id || canViewPrivate;
+          }
+          if (r.assigned_to_profile_id === actor.id || canViewPrivate || canManageStreams) {
+            return true;
+          }
+          return (
+            r.status !== 'archived' &&
+            stream.visibility !== 'private' &&
+            ['live', 'ended', 'archived'].includes(stream.status)
+          );
+        })
+        .sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at)))
+        .map(enrichPrayerRow);
+      return { data: list, error: null };
+    }
+
+    if (functionName === 'submit_stream_prayer_request') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_stream_id, p_request_text, p_privacy_level = 'private' } = args;
+      const cleanText = String(p_request_text || '').trim();
+      if (!cleanText) {
+        return { data: null, error: { code: '22023', message: 'Please enter your prayer request before submitting.' } };
+      }
+      if (cleanText.length > 1500) {
+        return { data: null, error: { code: '22001', message: 'Prayer request cannot exceed 1500 characters.' } };
+      }
+      const privacy = String(p_privacy_level || 'private').trim().toLowerCase();
+      if (!['private', 'shared'].includes(privacy)) {
+        return { data: null, error: { code: '22023', message: 'Prayer privacy level must be private or shared.' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
+      if (!stream) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      if (stream.status === 'cancelled') {
+        return { data: null, error: { code: '42501', message: 'Prayer requests cannot be submitted to a cancelled broadcast.' } };
+      }
+      if (!actorCanParticipateInStream(stream)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to submit prayer requests on this broadcast.' } };
+      }
+      const nowIso = new Date().toISOString();
+      const created = {
+        id: createMockUuid(),
+        stream_id: p_stream_id,
+        profile_id: actor.id,
+        request_text: cleanText,
+        privacy_level: privacy,
+        status: 'pending',
+        assigned_to_profile_id: null,
+        reviewed_by_profile_id: null,
+        reviewed_at: null,
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+      localDb.stream_prayer_requests = [created, ...(localDb.stream_prayer_requests || [])];
+      appendStreamAuditLog('stream.prayer.submitted', 'stream_prayer_request', created.id, stream.branch_id ?? null, {
+        stream_id: p_stream_id,
+        target_profile_id: actor.id,
+        privacy_level: privacy,
+        old_status: null,
+        new_status: 'pending',
+        assigned_to_profile_id: null
+      });
+      saveLocalDatabase(localDb);
+      const enriched = enrichPrayerRow(created);
+      notifyStreamPrayerChannel(p_stream_id, 'INSERT', enriched);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_stream_prayers_updated', { detail: { action: 'submitted', streamId: p_stream_id, prayerId: created.id } }));
+      return { data: enriched, error: null };
+    }
+
+    if (functionName === 'update_stream_prayer_request') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_prayer_id, p_status = null, p_assigned_to_profile_id = null, p_clear_assignee = false } = args;
+      const prayers = localDb.stream_prayer_requests || [];
+      const existing = prayers.find((p: any) => p.id === p_prayer_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Prayer request not found' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === existing.stream_id);
+      if (!stream) {
+        return { data: null, error: { code: '23503', message: 'Broadcast not found' } };
+      }
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      const canViewPrivate = actorCanManageScopeWith(
+        getActorAssignmentsForPermission('view_private_prayer_requests'),
+        scopeType,
+        stream.branch_id ?? null,
+        null
+      );
+      const canManageStreams = actorCanManageScopeWith(
+        getActorAssignmentsForPermission('manage_streams'),
+        scopeType,
+        stream.branch_id ?? null,
+        null
+      );
+      if (existing.privacy_level === 'private') {
+        if (!canViewPrivate && existing.assigned_to_profile_id !== actor.id) {
+          return { data: null, error: { code: '42501', message: 'Insufficient permission to steward private prayer requests.' } };
+        }
+      } else if (!canViewPrivate && !canManageStreams && existing.assigned_to_profile_id !== actor.id) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to update prayer request status.' } };
+      }
+
+      const nextStatus = p_status ? String(p_status).trim().toLowerCase() : existing.status;
+      if (!['pending', 'praying', 'answered', 'archived'].includes(nextStatus)) {
+        return { data: null, error: { code: '22023', message: `Unsupported prayer request status: ${nextStatus}` } };
+      }
+      let nextAssignee = existing.assigned_to_profile_id ?? null;
+      if (p_clear_assignee) {
+        if (existing.privacy_level === 'private' && !canViewPrivate) {
+          return { data: null, error: { code: '42501', message: 'Only pastoral prayer stewards can reassign private prayer requests.' } };
+        }
+        nextAssignee = null;
+      } else if (p_assigned_to_profile_id) {
+        if (existing.privacy_level === 'private' && !canViewPrivate) {
+          return { data: null, error: { code: '42501', message: 'Only pastoral prayer stewards can assign private prayer requests.' } };
+        }
+        const target = (localDb.profiles || []).find((p: any) => p.id === p_assigned_to_profile_id);
+        if (!target || (target.portal_access_status && target.portal_access_status !== 'active') || target.membership_status === 'archived') {
+          return { data: null, error: { code: '22023', message: 'Assigned steward must have an active portal profile.' } };
+        }
+        nextAssignee = p_assigned_to_profile_id;
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...existing,
+        status: nextStatus,
+        assigned_to_profile_id: nextAssignee,
+        reviewed_by_profile_id: actor.id,
+        reviewed_at: nowIso,
+        updated_at: nowIso
+      };
+      localDb.stream_prayer_requests = prayers.map((p: any) => (p.id === p_prayer_id ? updated : p));
+      if (existing.status !== updated.status || existing.assigned_to_profile_id !== updated.assigned_to_profile_id) {
+        const action = existing.status !== updated.status ? 'stream.prayer.status_changed' : 'stream.prayer.assigned';
+        appendStreamAuditLog(action, 'stream_prayer_request', updated.id, stream.branch_id ?? null, {
+          stream_id: updated.stream_id,
+          target_profile_id: updated.profile_id,
+          privacy_level: updated.privacy_level,
+          old_status: existing.status,
+          new_status: updated.status,
+          assigned_to_profile_id: updated.assigned_to_profile_id
+        });
+      }
+      saveLocalDatabase(localDb);
+      const enriched = enrichPrayerRow(updated);
+      notifyStreamPrayerChannel(updated.stream_id, 'UPDATE', enriched, existing);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_stream_prayers_updated', { detail: { action: 'updated', streamId: updated.stream_id, prayerId: updated.id } }));
+      return { data: enriched, error: null };
+    }
+
+    if (functionName === 'delete_stream_prayer_request') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_prayer_id } = args;
+      const prayers = localDb.stream_prayer_requests || [];
+      const existing = prayers.find((p: any) => p.id === p_prayer_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Prayer request not found' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === existing.stream_id);
+      if (!stream) {
+        return { data: null, error: { code: '23503', message: 'Broadcast not found' } };
+      }
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      const canViewPrivate = actorCanManageScopeWith(
+        getActorAssignmentsForPermission('view_private_prayer_requests'),
+        scopeType,
+        stream.branch_id ?? null,
+        null
+      );
+      const canManageStreams = actorCanManageScopeWith(
+        getActorAssignmentsForPermission('manage_streams'),
+        scopeType,
+        stream.branch_id ?? null,
+        null
+      );
+      if (existing.profile_id !== actor.id) {
+        if (existing.privacy_level === 'private' && !canViewPrivate) {
+          return { data: null, error: { code: '42501', message: 'Insufficient permission to delete private prayer requests.' } };
+        }
+        if (existing.privacy_level === 'shared' && !canViewPrivate && !canManageStreams) {
+          return { data: null, error: { code: '42501', message: 'Insufficient permission to delete this prayer request.' } };
+        }
+      }
+      localDb.stream_prayer_requests = prayers.filter((p: any) => p.id !== p_prayer_id);
+      appendStreamAuditLog('stream.prayer.deleted', 'stream_prayer_request', existing.id, stream.branch_id ?? null, {
+        stream_id: existing.stream_id,
+        target_profile_id: existing.profile_id,
+        privacy_level: existing.privacy_level,
+        old_status: existing.status,
+        new_status: null,
+        assigned_to_profile_id: existing.assigned_to_profile_id ?? null
+      });
+      saveLocalDatabase(localDb);
+      notifyStreamPrayerChannel(existing.stream_id, 'DELETE', undefined, existing);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_stream_prayers_updated', { detail: { action: 'deleted', streamId: existing.stream_id, prayerId: p_prayer_id } }));
+      return { data: true, error: null };
+    }
+
+    if (functionName === 'list_stream_join_requests') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_stream_id } = args;
+      const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
+      if (!stream) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      const isModerator =
+        actorCanManageScopeWith(getActorAssignmentsForPermission('approve_stream_stage'), scopeType, stream.branch_id ?? null, null) ||
+        actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, stream.branch_id ?? null, null);
+      const canParticipate = actorCanParticipateInStream(stream);
+      if (!isModerator && !canParticipate) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to view stage requests for this broadcast' } };
+      }
+      const list = (localDb.stream_join_requests || [])
+        .filter((j: any) => {
+          if (j.stream_id !== p_stream_id) return false;
+          if (j.profile_id === actor.id || isModerator) return true;
+          return j.status === 'on_stage' && stream.status === 'live' && stream.visibility !== 'private' && canParticipate;
+        })
+        .sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at)))
+        .map(enrichJoinRow);
+      return { data: list, error: null };
+    }
+
+    if (functionName === 'submit_stream_join_request') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_stream_id, p_request_type = 'audio', p_note = null } = args;
+      const reqType = String(p_request_type || 'audio').trim().toLowerCase();
+      if (!['audio', 'audio_video'].includes(reqType)) {
+        return { data: null, error: { code: '22023', message: 'Stage request type must be audio or audio_video.' } };
+      }
+      const cleanNote = p_note ? String(p_note).trim() || null : null;
+      if (cleanNote && cleanNote.length > 500) {
+        return { data: null, error: { code: '22001', message: 'Raise-Hand note cannot exceed 500 characters.' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
+      if (!stream) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      if (!actorCanParticipateInStream(stream)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to request live stage access for this broadcast.' } };
+      }
+      if (stream.status !== 'live' || !stream.stage_enabled) {
+        return { data: null, error: { code: '42501', message: 'Interactive stage requests are only accepted while the broadcast is live with stage enabled.' } };
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      localDb.stream_join_requests = (localDb.stream_join_requests || []).map((j: any) =>
+        j.stream_id === p_stream_id &&
+        j.profile_id === actor.id &&
+        j.status === 'approved' &&
+        j.expires_at &&
+        new Date(j.expires_at).getTime() <= nowMs
+          ? { ...j, status: 'expired', updated_at: nowIso }
+          : j
+      );
+      const duplicate = (localDb.stream_join_requests || []).some(
+        (j: any) =>
+          j.stream_id === p_stream_id &&
+          j.profile_id === actor.id &&
+          ['pending', 'approved', 'on_stage'].includes(j.status)
+      );
+      if (duplicate) {
+        return { data: null, error: { code: '23505', message: 'You already have an active stage request for this broadcast.' } };
+      }
+      const created = {
+        id: createMockUuid(),
+        stream_id: p_stream_id,
+        profile_id: actor.id,
+        request_type: reqType,
+        note: cleanNote,
+        status: 'pending',
+        reviewed_by_profile_id: null,
+        reviewed_at: null,
+        expires_at: null,
+        stage_joined_at: null,
+        stage_left_at: null,
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+      localDb.stream_join_requests = [created, ...(localDb.stream_join_requests || [])];
+      appendStreamAuditLog('stream.stage.requested', 'stream_join_request', created.id, stream.branch_id ?? null, {
+        stream_id: p_stream_id,
+        target_profile_id: actor.id,
+        request_type: reqType,
+        old_status: null,
+        new_status: 'pending',
+        expires_at: null
+      });
+      saveLocalDatabase(localDb);
+      const enriched = enrichJoinRow(created);
+      notifyStreamStageChannel(p_stream_id, 'INSERT', enriched);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_stream_stage_updated', { detail: { action: 'submitted', streamId: p_stream_id, requestId: created.id } }));
+      return { data: enriched, error: null };
+    }
+
+    if (functionName === 'cancel_stream_join_request') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_request_id } = args;
+      const requests = localDb.stream_join_requests || [];
+      const existing = requests.find((j: any) => j.id === p_request_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Stage participation request not found' } };
+      }
+      if (existing.profile_id !== actor.id) {
+        return { data: null, error: { code: '42501', message: 'You can only withdraw or leave your own stage participation request.' } };
+      }
+      if (!['pending', 'approved', 'on_stage'].includes(existing.status)) {
+        return { data: null, error: { code: '22023', message: 'This stage request is already closed.' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === existing.stream_id);
+      const nowIso = new Date().toISOString();
+      const nextStatus = existing.status === 'pending' ? 'cancelled' : 'expired';
+      const updated = {
+        ...existing,
+        status: nextStatus,
+        stage_left_at: existing.status === 'on_stage' ? (existing.stage_left_at || nowIso) : existing.stage_left_at,
+        updated_at: nowIso
+      };
+      localDb.stream_join_requests = requests.map((j: any) => (j.id === p_request_id ? updated : j));
+      appendStreamAuditLog(
+        nextStatus === 'cancelled' ? 'stream.stage.cancelled' : 'stream.stage.expired',
+        'stream_join_request',
+        updated.id,
+        stream?.branch_id ?? null,
+        {
+          stream_id: updated.stream_id,
+          target_profile_id: updated.profile_id,
+          request_type: updated.request_type,
+          old_status: existing.status,
+          new_status: nextStatus,
+          expires_at: updated.expires_at ?? null
+        }
+      );
+      saveLocalDatabase(localDb);
+      const enriched = enrichJoinRow(updated);
+      notifyStreamStageChannel(updated.stream_id, 'UPDATE', enriched, existing);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_stream_stage_updated', { detail: { action: 'cancelled', streamId: updated.stream_id, requestId: updated.id } }));
+      return { data: enriched, error: null };
+    }
+
+    if (functionName === 'review_stream_join_request') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_request_id, p_decision, p_ttl_minutes = 30 } = args;
+      const decision = String(p_decision || '').trim().toLowerCase();
+      if (!['approved', 'rejected', 'removed'].includes(decision)) {
+        return { data: null, error: { code: '22023', message: 'Stage moderation decision must be approved, rejected, or removed.' } };
+      }
+      const ttl = Number(p_ttl_minutes ?? 30);
+      if (!Number.isFinite(ttl) || ttl < 1 || ttl > 240) {
+        return { data: null, error: { code: '22023', message: 'Stage approval TTL must be between 1 and 240 minutes.' } };
+      }
+      const requests = localDb.stream_join_requests || [];
+      const existing = requests.find((j: any) => j.id === p_request_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Stage participation request not found' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === existing.stream_id);
+      if (!stream) {
+        return { data: null, error: { code: '23503', message: 'Broadcast not found' } };
+      }
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      if (!actorCanManageScopeWith(getActorAssignmentsForPermission('approve_stream_stage'), scopeType, stream.branch_id ?? null, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to approve or remove stage participants in this scope.' } };
+      }
+      if (existing.profile_id === actor.id) {
+        return { data: null, error: { code: '42501', message: 'Self-approval or self-moderation of stage participation requests is prohibited.' } };
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      let updated: any;
+      if (decision === 'approved') {
+        if (existing.status !== 'pending') {
+          return { data: null, error: { code: '22023', message: 'Only pending stage requests can be approved.' } };
+        }
+        if (stream.status !== 'live' || !stream.stage_enabled) {
+          return { data: null, error: { code: '42501', message: 'Stage requests can only be approved while the broadcast is live with stage enabled.' } };
+        }
+        updated = {
+          ...existing,
+          status: 'approved',
+          reviewed_by_profile_id: actor.id,
+          reviewed_at: nowIso,
+          expires_at: new Date(nowMs + ttl * 60000).toISOString(),
+          updated_at: nowIso
+        };
+      } else if (decision === 'rejected') {
+        if (existing.status !== 'pending') {
+          return { data: null, error: { code: '22023', message: 'Only pending stage requests can be rejected.' } };
+        }
+        updated = {
+          ...existing,
+          status: 'rejected',
+          reviewed_by_profile_id: actor.id,
+          reviewed_at: nowIso,
+          expires_at: null,
+          updated_at: nowIso
+        };
+      } else {
+        if (!['pending', 'approved', 'on_stage'].includes(existing.status)) {
+          return { data: null, error: { code: '22023', message: 'Only pending, approved, or active stage participants can be removed.' } };
+        }
+        updated = {
+          ...existing,
+          status: 'removed',
+          reviewed_by_profile_id: actor.id,
+          reviewed_at: nowIso,
+          expires_at: null,
+          stage_left_at: existing.status === 'on_stage' ? (existing.stage_left_at || nowIso) : existing.stage_left_at,
+          updated_at: nowIso
+        };
+      }
+
+      localDb.stream_join_requests = requests.map((j: any) => (j.id === p_request_id ? updated : j));
+      appendStreamAuditLog(`stream.stage.${decision}`, 'stream_join_request', updated.id, stream.branch_id ?? null, {
+        stream_id: updated.stream_id,
+        target_profile_id: updated.profile_id,
+        request_type: updated.request_type,
+        old_status: existing.status,
+        new_status: updated.status,
+        expires_at: updated.expires_at ?? null
+      });
+      saveLocalDatabase(localDb);
+      const enriched = enrichJoinRow(updated);
+      notifyStreamStageChannel(updated.stream_id, 'UPDATE', enriched, existing);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_stream_stage_updated', { detail: { action: `reviewed_${decision}`, streamId: updated.stream_id, requestId: updated.id } }));
+      return { data: enriched, error: null };
+    }
+
+    if (functionName === 'enter_stream_stage') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_request_id } = args;
+      const requests = localDb.stream_join_requests || [];
+      const existing = requests.find((j: any) => j.id === p_request_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Stage participation request not found' } };
+      }
+      if (existing.profile_id !== actor.id) {
+        return { data: null, error: { code: '42501', message: 'Only the approved participant can join the stage with this request.' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === existing.stream_id);
+      if (!stream) {
+        return { data: null, error: { code: '23503', message: 'Broadcast not found' } };
+      }
+      if (existing.status !== 'approved') {
+        return { data: null, error: { code: '42501', message: 'A valid approved stage invitation is required before entering the live stage.' } };
+      }
+      if (stream.status !== 'live' || !stream.stage_enabled) {
+        return { data: null, error: { code: '42501', message: 'Interactive stage is currently closed for this broadcast.' } };
+      }
+      if (!existing.expires_at || new Date(existing.expires_at).getTime() <= Date.now()) {
+        return { data: null, error: { code: '42501', message: 'Your stage invitation has expired. Please raise your hand again.' } };
+      }
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...existing,
+        status: 'on_stage',
+        stage_joined_at: existing.stage_joined_at || nowIso,
+        updated_at: nowIso
+      };
+      localDb.stream_join_requests = requests.map((j: any) => (j.id === p_request_id ? updated : j));
+      appendStreamAuditLog('stream.stage.joined', 'stream_join_request', updated.id, stream.branch_id ?? null, {
+        stream_id: updated.stream_id,
+        target_profile_id: updated.profile_id,
+        request_type: updated.request_type,
+        old_status: existing.status,
+        new_status: 'on_stage',
+        expires_at: updated.expires_at ?? null
+      });
+      saveLocalDatabase(localDb);
+      const enriched = enrichJoinRow(updated);
+      notifyStreamStageChannel(updated.stream_id, 'UPDATE', enriched, existing);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_stream_stage_updated', { detail: { action: 'entered_stage', streamId: updated.stream_id, requestId: updated.id } }));
+      return { data: enriched, error: null };
     }
 
     return { data: null, error: { message: `Mock RPC function not implemented: ${functionName}` } };

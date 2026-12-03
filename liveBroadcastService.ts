@@ -15,11 +15,19 @@ import type {
   StreamCredentialBackend,
   StreamDestination,
   StreamDestinationProvider,
-  StreamDestinationStatus
+  StreamDestinationStatus,
+  StreamJoinRequest,
+  StreamJoinRequestStatus,
+  StreamJoinRequestType,
+  StreamPrayerPrivacy,
+  StreamPrayerRequest,
+  StreamPrayerStatus
 } from './types';
 import { formatLocalDateKey } from './eventAccountService';
 
 export const STREAMS_UPDATED_EVENT = 'church_streams_updated';
+export const STREAM_PRAYERS_UPDATED_EVENT = 'church_stream_prayers_updated';
+export const STREAM_STAGE_UPDATED_EVENT = 'church_stream_stage_updated';
 
 export const LIVE_CHAT_EMOJIS = ['🙏', '🙌', '❤️', '🔥', '👏', '✨', '😊', '💯'] as const;
 
@@ -123,7 +131,7 @@ function getStreamWriteClient(): any {
 }
 
 export function emitStreamsUpdated(detail?: Record<string, any>) {
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     window.dispatchEvent(new CustomEvent(STREAMS_UPDATED_EVENT, { detail }));
   }
 }
@@ -1269,4 +1277,345 @@ export async function deleteStreamDestination(
     destinationId
   });
 }
+
+// --- Task 5: Private & Shared Prayer Requests + Raise-Hand Stage Participation ---
+
+export function emitStreamPrayersUpdated(detail?: Record<string, any>) {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(STREAM_PRAYERS_UPDATED_EVENT, { detail }));
+  }
+}
+
+export function emitStreamStageUpdated(detail?: Record<string, any>) {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(STREAM_STAGE_UPDATED_EVENT, { detail }));
+  }
+}
+
+export function normalizeStreamPrayerRequestRow(row: any): StreamPrayerRequest {
+  const reqProfile = row?.requester || row?.profile;
+  const asgProfile = row?.assignee;
+  return {
+    id: row.id,
+    stream_id: row.stream_id,
+    profile_id: row.profile_id,
+    request_text: row.request_text || '',
+    privacy_level: (row.privacy_level === 'shared' ? 'shared' : 'private') as StreamPrayerPrivacy,
+    status: (row.status || 'pending') as StreamPrayerStatus,
+    assigned_to_profile_id: row.assigned_to_profile_id ?? null,
+    reviewed_by_profile_id: row.reviewed_by_profile_id ?? null,
+    reviewed_at: row.reviewed_at ?? null,
+    created_at: row.created_at || new Date().toISOString(),
+    updated_at: row.updated_at || row.created_at || new Date().toISOString(),
+    requester_first_name: row.requester_first_name ?? reqProfile?.first_name ?? undefined,
+    requester_last_name: row.requester_last_name ?? reqProfile?.last_name ?? undefined,
+    requester_avatar_url: row.requester_avatar_url ?? reqProfile?.avatar_url ?? null,
+    assignee_first_name: row.assignee_first_name ?? asgProfile?.first_name ?? null,
+    assignee_last_name: row.assignee_last_name ?? asgProfile?.last_name ?? null
+  };
+}
+
+export function normalizeStreamJoinRequestRow(row: any): StreamJoinRequest {
+  const memberProfile = row?.member || row?.profile;
+  const reviewerProfile = row?.reviewer;
+  return {
+    id: row.id,
+    stream_id: row.stream_id,
+    profile_id: row.profile_id,
+    request_type: (row.request_type === 'audio_video' ? 'audio_video' : 'audio') as StreamJoinRequestType,
+    note: row.note ?? null,
+    status: (row.status || 'pending') as StreamJoinRequestStatus,
+    reviewed_by_profile_id: row.reviewed_by_profile_id ?? null,
+    reviewed_at: row.reviewed_at ?? null,
+    expires_at: row.expires_at ?? null,
+    stage_joined_at: row.stage_joined_at ?? null,
+    stage_left_at: row.stage_left_at ?? null,
+    created_at: row.created_at || new Date().toISOString(),
+    updated_at: row.updated_at || row.created_at || new Date().toISOString(),
+    member_first_name: row.member_first_name ?? memberProfile?.first_name ?? undefined,
+    member_last_name: row.member_last_name ?? memberProfile?.last_name ?? undefined,
+    member_avatar_url: row.member_avatar_url ?? memberProfile?.avatar_url ?? null,
+    reviewer_first_name: row.reviewer_first_name ?? reviewerProfile?.first_name ?? null,
+    reviewer_last_name: row.reviewer_last_name ?? reviewerProfile?.last_name ?? null
+  };
+}
+
+export async function setStreamStageEnabled(
+  streamId: string,
+  stageEnabled: boolean
+): Promise<Stream> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('set_stream_stage_enabled', {
+    p_stream_id: streamId,
+    p_stage_enabled: stageEnabled
+  });
+  if (error) throw error;
+  if (!data) throw new Error('Unable to update broadcast stage availability.');
+  const updated = normalizeStreamRow(data);
+  emitStreamsUpdated({ action: 'stage_toggled', streamId: updated.id, stageEnabled: updated.stage_enabled });
+  emitStreamStageUpdated({ action: 'stage_toggled', streamId: updated.id, stageEnabled: updated.stage_enabled });
+  return updated;
+}
+
+export async function listStreamPrayerRequests(streamId: string): Promise<StreamPrayerRequest[]> {
+  const client = getStreamReadClient();
+  const { data, error } = await client.rpc('list_stream_prayer_requests', {
+    p_stream_id: streamId
+  });
+  if (error) throw error;
+  return Array.isArray(data) ? data.map(normalizeStreamPrayerRequestRow) : [];
+}
+
+export async function submitStreamPrayerRequest(
+  streamId: string,
+  rawRequestText: string,
+  privacyLevel: StreamPrayerPrivacy = 'private'
+): Promise<StreamPrayerRequest> {
+  const text = rawRequestText.trim();
+  if (!text) {
+    throw new Error('Please enter your prayer request before submitting.');
+  }
+  if (text.length > 1500) {
+    throw new Error('Prayer request cannot exceed 1500 characters.');
+  }
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('submit_stream_prayer_request', {
+    p_stream_id: streamId,
+    p_request_text: text,
+    p_privacy_level: privacyLevel
+  });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Prayer request could not be submitted.');
+  const normalized = normalizeStreamPrayerRequestRow(row);
+  emitStreamPrayersUpdated({ action: 'submitted', streamId, prayerId: normalized.id });
+  return normalized;
+}
+
+export async function updateStreamPrayerRequest(
+  prayerId: string,
+  options: {
+    status?: StreamPrayerStatus;
+    assignedToProfileId?: string | null;
+    clearAssignee?: boolean;
+  }
+): Promise<StreamPrayerRequest> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('update_stream_prayer_request', {
+    p_prayer_id: prayerId,
+    p_status: options.status ?? null,
+    p_assigned_to_profile_id: options.assignedToProfileId ?? null,
+    p_clear_assignee: Boolean(options.clearAssignee)
+  });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Prayer request could not be updated.');
+  const normalized = normalizeStreamPrayerRequestRow(row);
+  emitStreamPrayersUpdated({ action: 'updated', streamId: normalized.stream_id, prayerId: normalized.id });
+  return normalized;
+}
+
+export async function deleteStreamPrayerRequest(
+  prayerId: string,
+  streamId?: string
+): Promise<boolean> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('delete_stream_prayer_request', {
+    p_prayer_id: prayerId
+  });
+  if (error) throw error;
+  emitStreamPrayersUpdated({ action: 'deleted', streamId, prayerId });
+  return Boolean(data ?? true);
+}
+
+export async function listStreamJoinRequests(streamId: string): Promise<StreamJoinRequest[]> {
+  const client = getStreamReadClient();
+  const { data, error } = await client.rpc('list_stream_join_requests', {
+    p_stream_id: streamId
+  });
+  if (error) throw error;
+  return Array.isArray(data) ? data.map(normalizeStreamJoinRequestRow) : [];
+}
+
+export async function submitStreamJoinRequest(
+  streamId: string,
+  requestType: StreamJoinRequestType = 'audio',
+  note?: string | null
+): Promise<StreamJoinRequest> {
+  const trimmedNote = note ? note.trim() : null;
+  if (trimmedNote && trimmedNote.length > 500) {
+    throw new Error('Raise-Hand note cannot exceed 500 characters.');
+  }
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('submit_stream_join_request', {
+    p_stream_id: streamId,
+    p_request_type: requestType,
+    p_note: trimmedNote
+  });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Unable to submit stage request.');
+  const normalized = normalizeStreamJoinRequestRow(row);
+  emitStreamStageUpdated({ action: 'submitted', streamId, requestId: normalized.id });
+  return normalized;
+}
+
+export async function cancelStreamJoinRequest(
+  requestId: string,
+  streamId?: string
+): Promise<StreamJoinRequest> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('cancel_stream_join_request', {
+    p_request_id: requestId
+  });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Unable to withdraw stage request.');
+  const normalized = normalizeStreamJoinRequestRow(row);
+  emitStreamStageUpdated({ action: 'cancelled', streamId: streamId || normalized.stream_id, requestId: normalized.id });
+  return normalized;
+}
+
+export async function reviewStreamJoinRequest(
+  requestId: string,
+  decision: 'approved' | 'rejected' | 'removed',
+  ttlMinutes = 30
+): Promise<StreamJoinRequest> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('review_stream_join_request', {
+    p_request_id: requestId,
+    p_decision: decision,
+    p_ttl_minutes: ttlMinutes
+  });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Unable to moderate stage request.');
+  const normalized = normalizeStreamJoinRequestRow(row);
+  emitStreamStageUpdated({ action: `reviewed_${decision}`, streamId: normalized.stream_id, requestId: normalized.id });
+  return normalized;
+}
+
+export async function enterStreamStage(requestId: string): Promise<StreamJoinRequest> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('enter_stream_stage', {
+    p_request_id: requestId
+  });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Unable to enter live stage.');
+  const normalized = normalizeStreamJoinRequestRow(row);
+  emitStreamStageUpdated({ action: 'entered_stage', streamId: normalized.stream_id, requestId: normalized.id });
+  return normalized;
+}
+
+export function subscribeToStreamPrayerRequests(
+  streamId: string,
+  onChanged: (payload?: { eventType?: string; id?: string }) => void
+): () => void {
+  const client = getStreamReadClient();
+  const channel = client.channel(`stream_prayers:${streamId}`);
+
+  channel
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'stream_prayer_requests',
+        filter: `stream_id=eq.${streamId}`
+      },
+      (payload: any) => {
+        onChanged({
+          eventType: payload?.eventType,
+          id: payload?.new?.id || payload?.old?.id
+        });
+      }
+    )
+    .subscribe();
+
+  const handleWindowSync = (e: Event) => {
+    const detail = (e as CustomEvent)?.detail;
+    if (!detail?.streamId || detail.streamId === streamId) {
+      onChanged({ eventType: detail?.action, id: detail?.prayerId });
+    }
+  };
+  const handleStorageSync = (e: StorageEvent) => {
+    if (e.key === 'faithconnect_db_v2') {
+      onChanged({ eventType: 'storage' });
+    }
+  };
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener(STREAM_PRAYERS_UPDATED_EVENT, handleWindowSync);
+    window.addEventListener('storage', handleStorageSync);
+  }
+
+  return () => {
+    try {
+      client.removeChannel(channel);
+    } catch {
+      // Ignore cleanup errors
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener(STREAM_PRAYERS_UPDATED_EVENT, handleWindowSync);
+      window.removeEventListener('storage', handleStorageSync);
+    }
+  };
+}
+
+export function subscribeToStreamJoinRequests(
+  streamId: string,
+  onChanged: (payload?: { eventType?: string; id?: string }) => void
+): () => void {
+  const client = getStreamReadClient();
+  const channel = client.channel(`stream_stage:${streamId}`);
+
+  channel
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'stream_join_requests',
+        filter: `stream_id=eq.${streamId}`
+      },
+      (payload: any) => {
+        onChanged({
+          eventType: payload?.eventType,
+          id: payload?.new?.id || payload?.old?.id
+        });
+      }
+    )
+    .subscribe();
+
+  const handleWindowSync = (e: Event) => {
+    const detail = (e as CustomEvent)?.detail;
+    if (!detail?.streamId || detail.streamId === streamId) {
+      onChanged({ eventType: detail?.action, id: detail?.requestId });
+    }
+  };
+  const handleStorageSync = (e: StorageEvent) => {
+    if (e.key === 'faithconnect_db_v2') {
+      onChanged({ eventType: 'storage' });
+    }
+  };
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener(STREAM_STAGE_UPDATED_EVENT, handleWindowSync);
+    window.addEventListener('storage', handleStorageSync);
+  }
+
+  return () => {
+    try {
+      client.removeChannel(channel);
+    } catch {
+      // Ignore cleanup errors
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener(STREAM_STAGE_UPDATED_EVENT, handleWindowSync);
+      window.removeEventListener('storage', handleStorageSync);
+    }
+  };
+}
+
 

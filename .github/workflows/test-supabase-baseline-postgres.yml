@@ -69,6 +69,7 @@ on:
       - "supabase/migrations/20261202000400_live_broadcasting_phase1_foundation.sql"
       - "supabase/migrations/20261202000500_link_streams_to_events.sql"
       - "supabase/migrations/20261202000600_stream_destinations_and_obs_config.sql"
+      - "supabase/migrations/20261202000700_stream_prayer_and_stage_workflows.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
       - "supabase/tests/ministry_roster_lifecycle.sql"
@@ -86,6 +87,7 @@ on:
       - "supabase/tests/live_broadcasting_phase1_foundation.sql"
       - "supabase/tests/live_broadcasting_event_linking.sql"
       - "supabase/tests/live_broadcasting_destinations_obs.sql"
+      - "supabase/tests/live_broadcasting_prayer_and_stage.sql"
       - "scripts/build-supabase-baseline.mjs"
       - "scripts/build-supabase-baseline.test.mjs"
       - ".github/workflows/test-supabase-baseline-postgres.yml"
@@ -1595,7 +1597,7 @@ jobs:
           $finance_journal_api_grants$;
           SQL
 
-      - name: Apply live broadcasting Option 1, Realtime, interactive chat, Phase 1 foundation, event linking, and destinations/OBS migrations
+      - name: Apply live broadcasting Option 1, Realtime, interactive chat, Phase 1 foundation, event linking, destinations/OBS, and prayer/stage migrations
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000100_option1_live_broadcast_management.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000200_enable_streams_realtime.sql
@@ -1603,6 +1605,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000400_live_broadcasting_phase1_foundation.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000500_link_streams_to_events.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000600_stream_destinations_and_obs_config.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000700_stream_prayer_and_stage_workflows.sql
 
       - name: Verify live broadcasting Phase 1 foundation schema, RLS, permissions, and audit logs
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_phase1_foundation.sql
@@ -1612,3 +1615,6 @@ jobs:
 
       - name: Verify independent broadcast destinations, OBS RTMP/WHIP config, credential rotation, and RBAC
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_destinations_obs.sql
+
+      - name: Verify private/shared prayer requests and Raise-Hand interactive stage workflows
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_prayer_and_stage.sql

@@ -24,6 +24,7 @@ import {
   subscribeToStreamsFeed
 } from './liveBroadcastService';
 import { LiveStreamChatPanel } from './LiveStreamChatPanel';
+import { StreamSanctuaryInteractivePanel } from './StreamSanctuaryInteractivePanel';
 import {
   getActiveConsoleForRoute,
   HeaderNotificationBell,
@@ -11899,6 +11900,11 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
                     <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{activeLiveStream.description}</p>
                   )}
                 </div>
+
+                <StreamSanctuaryInteractivePanel
+                  stream={activeLiveStream}
+                  currentProfile={profile}
+                />
               </div>
 
               {/* Interactive Live Chat Panel */}

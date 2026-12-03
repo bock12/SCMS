@@ -265,6 +265,60 @@ export interface ChatMessage {
   };
 }
 
+export type StreamPrayerPrivacy = 'private' | 'shared';
+export type StreamPrayerStatus = 'pending' | 'praying' | 'answered' | 'archived';
+
+export interface StreamPrayerRequest {
+  id: string;
+  stream_id: string;
+  profile_id: string;
+  request_text: string;
+  privacy_level: StreamPrayerPrivacy;
+  status: StreamPrayerStatus;
+  assigned_to_profile_id?: string | null;
+  reviewed_by_profile_id?: string | null;
+  reviewed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  requester_first_name?: string;
+  requester_last_name?: string;
+  requester_avatar_url?: string | null;
+  assignee_first_name?: string | null;
+  assignee_last_name?: string | null;
+}
+
+export type StreamJoinRequestType = 'audio' | 'audio_video';
+export type StreamJoinRequestStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled'
+  | 'on_stage'
+  | 'removed'
+  | 'expired';
+
+export interface StreamJoinRequest {
+  id: string;
+  stream_id: string;
+  profile_id: string;
+  request_type: StreamJoinRequestType;
+  note?: string | null;
+  status: StreamJoinRequestStatus;
+  reviewed_by_profile_id?: string | null;
+  reviewed_at?: string | null;
+  expires_at?: string | null;
+  stage_joined_at?: string | null;
+  stage_left_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  member_first_name?: string;
+  member_last_name?: string;
+  member_avatar_url?: string | null;
+  reviewer_first_name?: string | null;
+  reviewer_last_name?: string | null;
+}
+
+
 export interface Ministry {
   id: string;
   branch_id?: string | null;

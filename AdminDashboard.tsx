@@ -31,10 +31,12 @@ import {
   setChurchStreamStatus,
   STREAMS_UPDATED_EVENT,
   subscribeToStreamChannel,
+  subscribeToStreamsFeed,
   toLocalDateTimeInputValue
 } from './liveBroadcastService';
 import { LiveStreamChatPanel } from './LiveStreamChatPanel';
 import { StreamDestinationsPanel } from './StreamDestinationsPanel';
+import { StreamStageAndPrayerModerationPanel } from './StreamStageAndPrayerModerationPanel';
 import { getCustomRoles, getRoleAssignments } from './roleService';
 import { hasEffectivePermission, hasAnyEffectivePermission, ADMIN_DASHBOARD_PERMISSION_KEYS, PERMISSION_LABELS, type PermissionResolution } from './permissionResolutionService';
 import { usePermissionResolution } from './usePermissionResolution';
@@ -6061,6 +6063,9 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
                     <span className={mediaInfo.embedUrl ? 'text-emerald-700' : 'text-amber-700'}>
                       {mediaInfo.embedUrl ? 'Embed link ready' : 'Embed link pending'}
                     </span>
+                    <span className={stream.stage_enabled ? 'text-indigo-700' : 'text-slate-400'}>
+                      {stream.stage_enabled ? 'Live Stage Open' : 'Stage Closed'}
+                    </span>
                   </div>
 
                   <div className="text-[11px] text-slate-500 font-medium flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -6512,11 +6517,16 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
 // --- Stream Chat & Studio Details (Exported for /admin/streaming/:streamId) ---
 
 export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
-  const { resolution: streamPermissions, loading: streamPermissionsLoading } = usePermissionResolution(profile?.id, profile?.branch_id);
-  const canManageStreams = hasEffectivePermission(streamPermissions, 'manage_streams');
-  const canManageDestinations = hasEffectivePermission(streamPermissions, 'manage_stream_destinations');
   const { streamId } = useParams();
   const [stream, setStream] = useState<Stream | null>(null);
+  const { resolution: streamPermissions, loading: streamPermissionsLoading } = usePermissionResolution(
+    profile?.id,
+    stream ? stream.branch_id : profile?.branch_id
+  );
+  const canManageStreams = hasEffectivePermission(streamPermissions, 'manage_streams');
+  const canManageDestinations = hasEffectivePermission(streamPermissions, 'manage_stream_destinations');
+  const canApproveStage = hasEffectivePermission(streamPermissions, 'approve_stream_stage');
+  const canViewPrivatePrayers = hasEffectivePermission(streamPermissions, 'view_private_prayer_requests');
   const [linkedEvent, setLinkedEvent] = useState<ChurchEvent | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingUrl, setSavingUrl] = useState(false);
@@ -6576,9 +6586,22 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
       onPresenceCountChange: count => setViewerCount(count)
     });
 
+    const unsubscribeStreamFeed = subscribeToStreamsFeed({
+      onStreamChanged: (eventType, updatedStream, oldId) => {
+        if (eventType === 'DELETE' && oldId === streamId) {
+          setStream(null);
+          return;
+        }
+        if (updatedStream && updatedStream.id === streamId) {
+          setStream(updatedStream);
+        }
+      }
+    });
+
     return () => {
       mounted = false;
       unsubscribe();
+      unsubscribeStreamFeed();
     };
   }, [streamId, profile?.id]);
 
@@ -6643,7 +6666,7 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
   };
 
   if (streamPermissionsLoading) return <div className="p-10 text-center text-slate-400">Loading broadcast permissions…</div>;
-  if (!profile || !canManageStreams) {
+  if (!profile || (!canManageStreams && !canApproveStage && !canViewPrivatePrayers)) {
     return <div className="p-10 text-center text-slate-500 font-bold">Access Denied</div>;
   }
 
@@ -6788,17 +6811,31 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
             stream={stream}
             canManageDestinations={canManageDestinations}
           />
+
+          <StreamStageAndPrayerModerationPanel
+            stream={stream}
+            currentProfile={profile}
+            canApproveStage={canApproveStage}
+            canViewPrivatePrayers={canViewPrivatePrayers}
+            canManageStreams={canManageStreams}
+            onStreamUpdated={setStream}
+          />
         </div>
 
         {/* Right Column: Broadcast Controls & Live Chat Moderation */}
         <div className="space-y-4 sm:space-y-6 min-w-0">
           <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-4">
-            <h3 className="font-bold text-slate-800 text-sm">Broadcast Controls</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-slate-800 text-sm">Broadcast Controls</h3>
+              <span className={`text-[11px] font-bold ${stream.stage_enabled ? 'text-indigo-700' : 'text-slate-500'}`}>
+                {stream.stage_enabled ? 'Stage Open' : 'Stage Closed'}
+              </span>
+            </div>
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-400 uppercase block">Broadcast State</label>
               <select
                 value={stream.status}
-                disabled={updatingStatus}
+                disabled={updatingStatus || !canManageStreams}
                 onChange={e => void updateStatus(e.target.value as Stream['status'])}
                 className="w-full min-h-[42px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
               >
@@ -6817,7 +6854,7 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
                       : 'Hidden from live playback until you click Start Live Broadcast.'}
               </p>
             </div>
-            {stream.status !== 'live' ? (
+            {canManageStreams && stream.status !== 'live' ? (
               <button
                 type="button"
                 disabled={updatingStatus}
@@ -6827,7 +6864,7 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
                 <Radio size={14} />
                 <span>Start Live Broadcast</span>
               </button>
-            ) : (
+            ) : canManageStreams ? (
               <button
                 type="button"
                 disabled={updatingStatus}
@@ -6837,8 +6874,8 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
                 <Square size={13} />
                 <span>End Live Broadcast</span>
               </button>
-            )}
-            {stream.status === 'ended' && (
+            ) : null}
+            {canManageStreams && stream.status === 'ended' && (
               <button
                 type="button"
                 disabled={updatingStatus}
@@ -6849,7 +6886,7 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
                 <span>Publish to Past Videos</span>
               </button>
             )}
-            {stream.status === 'archived' && (
+            {canManageStreams && stream.status === 'archived' && (
               <button
                 type="button"
                 disabled={updatingStatus}
