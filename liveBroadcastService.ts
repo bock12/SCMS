@@ -11,10 +11,12 @@ import type {
   ChurchEvent,
   EventOccurrence,
   LiveKitPublishSource,
+  LiveKitRoomSyncResult,
   LiveKitStageRole,
   LiveKitStageTokenResponse,
   Profile,
   Stream,
+  StreamAnalyticsSummary,
   StreamCredentialBackend,
   StreamDestination,
   StreamDestinationProvider,
@@ -22,15 +24,24 @@ import type {
   StreamJoinRequest,
   StreamJoinRequestStatus,
   StreamJoinRequestType,
+  StreamOperationalEvent,
+  StreamOperationalSeverity,
+  StreamOperationalSource,
+  StreamParticipantConnectionState,
   StreamPrayerPrivacy,
   StreamPrayerRequest,
-  StreamPrayerStatus
+  StreamPrayerStatus,
+  StreamRecording,
+  StreamRecordingProvider,
+  StreamRecordingStatus
 } from './types';
 import { formatLocalDateKey } from './eventAccountService';
 
 export const STREAMS_UPDATED_EVENT = 'church_streams_updated';
 export const STREAM_PRAYERS_UPDATED_EVENT = 'church_stream_prayers_updated';
 export const STREAM_STAGE_UPDATED_EVENT = 'church_stream_stage_updated';
+export const STREAM_RECORDINGS_UPDATED_EVENT = 'church_stream_recordings_updated';
+export const STREAM_OPERATIONAL_EVENTS_UPDATED_EVENT = 'church_stream_operational_events_updated';
 
 export const LIVE_CHAT_EMOJIS = ['🙏', '🙌', '❤️', '🔥', '👏', '✨', '😊', '💯'] as const;
 
@@ -346,7 +357,14 @@ export function normalizeStreamRow(row: any): Stream {
     event_id: row.event_id ?? null,
     event_occurrence_date: row.event_occurrence_date ?? null,
     livekit_room_name: row.livekit_room_name ?? null,
-    stage_enabled: Boolean(row.stage_enabled ?? false)
+    stage_enabled: Boolean(row.stage_enabled ?? false),
+    livekit_room_status: (row.livekit_room_status || 'idle') as Stream['livekit_room_status'],
+    livekit_active_participants: Number(row.livekit_active_participants ?? 0),
+    livekit_last_webhook_at: row.livekit_last_webhook_at ?? null,
+    livekit_last_synced_at: row.livekit_last_synced_at ?? null,
+    peak_concurrent_viewers: Number(row.peak_concurrent_viewers ?? row.view_count ?? 0),
+    recording_status: (row.recording_status || 'none') as Stream['recording_status'],
+    last_error: row.last_error ?? null
   };
 }
 
@@ -486,7 +504,14 @@ export async function setChurchStreamStatus(
 
   const updated = normalizeStreamRow(data);
   if (['ended', 'archived', 'cancelled'].includes(updated.status)) {
-    void closeLiveKitStageRoom(updated.id).catch(() => undefined);
+    void closeLiveKitStageRoom(updated.id).catch(err => {
+      void reportStreamParticipantConnection(
+        updated.id,
+        'offline',
+        err?.message || 'LiveKit room shutdown requires manual reconciliation.',
+        'warning'
+      ).catch(() => undefined);
+    });
   }
   emitStreamsUpdated({ action: 'status', streamId: updated.id, status: updated.status });
   return updated;
@@ -1336,6 +1361,10 @@ export function normalizeStreamJoinRequestRow(row: any): StreamJoinRequest {
     expires_at: row.expires_at ?? null,
     stage_joined_at: row.stage_joined_at ?? null,
     stage_left_at: row.stage_left_at ?? null,
+    connection_state: (row.connection_state || 'offline') as StreamParticipantConnectionState,
+    disconnected_at: row.disconnected_at ?? null,
+    reconnect_grace_until: row.reconnect_grace_until ?? null,
+    last_connected_at: row.last_connected_at ?? null,
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at || row.created_at || new Date().toISOString(),
     member_first_name: row.member_first_name ?? memberProfile?.first_name ?? undefined,
@@ -1777,5 +1806,329 @@ export async function closeLiveKitStageRoom(
     enforcedOnLiveKit: Boolean(data?.enforcedOnLiveKit ?? false)
   };
 }
+
+// --- Task 7: Reliability Reconciliation, Connection Telemetry, Recordings & Operational Monitoring ---
+
+export function emitStreamRecordingsUpdated(detail?: Record<string, any>) {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(STREAM_RECORDINGS_UPDATED_EVENT, { detail }));
+  }
+}
+
+export function emitStreamOperationalEventsUpdated(detail?: Record<string, any>) {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(STREAM_OPERATIONAL_EVENTS_UPDATED_EVENT, { detail }));
+  }
+}
+
+export function formatStreamDuration(durationSeconds: number | null | undefined): string {
+  if (durationSeconds === null || durationSeconds === undefined || Number.isNaN(durationSeconds) || durationSeconds < 0) {
+    return '—';
+  }
+  const total = Math.floor(durationSeconds);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) {
+    return `${hours}h ${mins.toString().padStart(2, '0')}m`;
+  }
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+export function normalizeStreamRecordingRow(row: any): StreamRecording {
+  return {
+    id: row.id,
+    stream_id: row.stream_id,
+    recording_title: row.recording_title || 'Broadcast Recording',
+    provider: (row.provider || 'manual_url') as StreamRecordingProvider,
+    external_egress_id: row.external_egress_id ?? null,
+    playback_url: row.playback_url ?? null,
+    storage_path: row.storage_path ?? null,
+    status: (row.status || 'ready') as StreamRecordingStatus,
+    duration_seconds:
+      row.duration_seconds !== null && row.duration_seconds !== undefined
+        ? Number(row.duration_seconds)
+        : null,
+    file_size_bytes:
+      row.file_size_bytes !== null && row.file_size_bytes !== undefined
+        ? Number(row.file_size_bytes)
+        : null,
+    started_at: row.started_at || row.created_at || new Date().toISOString(),
+    ended_at: row.ended_at ?? null,
+    is_published: Boolean(row.is_published),
+    metadata: row.metadata && typeof row.metadata === 'object' ? row.metadata : {},
+    created_by_profile_id: row.created_by_profile_id ?? null,
+    created_at: row.created_at || new Date().toISOString(),
+    updated_at: row.updated_at || row.created_at || new Date().toISOString()
+  };
+}
+
+export function normalizeStreamOperationalEventRow(row: any): StreamOperationalEvent {
+  return {
+    id: row.id,
+    stream_id: row.stream_id,
+    branch_id: row.branch_id ?? null,
+    source: (row.source || 'lifecycle') as StreamOperationalSource,
+    severity: (row.severity || 'info') as StreamOperationalSeverity,
+    event_type: row.event_type || 'stream.event',
+    message: row.message || '',
+    external_event_id: row.external_event_id ?? null,
+    actor_profile_id: row.actor_profile_id ?? null,
+    details: row.details && typeof row.details === 'object' ? row.details : {},
+    created_at: row.created_at || new Date().toISOString()
+  };
+}
+
+export async function syncLiveKitStageRoom(streamId: string): Promise<LiveKitRoomSyncResult> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.functions.invoke('livekit-stage-token', {
+    body: {
+      action: 'sync_room',
+      streamId
+    }
+  });
+  if (error) {
+    const parsed = await parseEdgeFunctionErrorBody(error);
+    throw new Error(parsed?.error || error.message || 'Unable to synchronize LiveKit room state.');
+  }
+  emitStreamsUpdated({ action: 'livekit_synced', streamId });
+  emitStreamStageUpdated({ action: 'livekit_synced', streamId });
+  emitStreamOperationalEventsUpdated({ action: 'synced', streamId });
+  return {
+    ok: Boolean(data?.ok ?? true),
+    enforcedOnLiveKit: Boolean(data?.enforcedOnLiveKit ?? false),
+    roomName: String(data?.roomName || ''),
+    reconciliation: data?.reconciliation || {
+      stream_id: streamId,
+      room_status: 'idle',
+      active_participants: 0,
+      connected_requests: 0,
+      grace_disconnected: 0,
+      expired_requests: 0,
+      synced_at: new Date().toISOString()
+    }
+  };
+}
+
+export async function reportStreamParticipantConnection(
+  streamId: string,
+  state: 'connected' | 'reconnecting' | 'dropped' | 'offline',
+  reason?: string | null,
+  severity: StreamOperationalSeverity = 'info'
+): Promise<void> {
+  const client = getStreamWriteClient();
+  const { error } = await client.rpc('report_stream_participant_connection', {
+    p_stream_id: streamId,
+    p_state: state,
+    p_reason: reason?.trim() || null,
+    p_severity: severity
+  });
+  if (error) throw error;
+  emitStreamStageUpdated({ action: 'connection_telemetry', streamId, state });
+  emitStreamOperationalEventsUpdated({ action: 'client_rtc', streamId });
+}
+
+export async function listStreamRecordings(streamId?: string | null): Promise<StreamRecording[]> {
+  const client = getStreamReadClient();
+  const { data, error } = await client.rpc('list_stream_recordings', {
+    p_stream_id: streamId || null
+  });
+  if (error) throw error;
+  return Array.isArray(data) ? data.map(normalizeStreamRecordingRow) : [];
+}
+
+export interface SaveStreamRecordingInput {
+  id?: string | null;
+  stream_id: string;
+  recording_title: string;
+  provider?: StreamRecordingProvider;
+  playback_url?: string | null;
+  status?: StreamRecordingStatus;
+  duration_seconds?: number | null;
+  file_size_bytes?: number | null;
+  is_published?: boolean;
+  external_egress_id?: string | null;
+  metadata?: Record<string, any>;
+}
+
+export async function saveStreamRecording(input: SaveStreamRecordingInput): Promise<StreamRecording> {
+  const title = (input.recording_title || '').trim();
+  if (!title) {
+    throw new Error('Recording title is required.');
+  }
+  const cleanUrl = (input.playback_url || '').trim();
+  if (cleanUrl && !isSafeHttpUrl(cleanUrl)) {
+    throw new Error('Recording playback URL must begin with https:// or http://');
+  }
+
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('save_stream_recording', {
+    p_recording_id: input.id || null,
+    p_stream_id: input.stream_id,
+    p_recording_title: title,
+    p_provider: input.provider || 'manual_url',
+    p_playback_url: cleanUrl || null,
+    p_status: input.status || 'ready',
+    p_duration_seconds:
+      input.duration_seconds !== undefined && input.duration_seconds !== null
+        ? Math.max(0, Math.round(input.duration_seconds))
+        : null,
+    p_file_size_bytes:
+      input.file_size_bytes !== undefined && input.file_size_bytes !== null
+        ? Math.max(0, Math.round(input.file_size_bytes))
+        : null,
+    p_is_published: Boolean(input.is_published),
+    p_external_egress_id: input.external_egress_id?.trim() || null,
+    p_metadata: input.metadata || {}
+  });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Recording could not be saved.');
+  const saved = normalizeStreamRecordingRow(row);
+  emitStreamRecordingsUpdated({ action: input.id ? 'updated' : 'created', streamId: saved.stream_id, recordingId: saved.id });
+  emitStreamsUpdated({ action: 'recording_saved', streamId: saved.stream_id });
+  return saved;
+}
+
+export async function deleteStreamRecording(recordingId: string, streamId?: string): Promise<void> {
+  const client = getStreamWriteClient();
+  const { error } = await client.rpc('delete_stream_recording', {
+    p_recording_id: recordingId
+  });
+  if (error) throw error;
+  emitStreamRecordingsUpdated({ action: 'deleted', streamId, recordingId });
+}
+
+export async function listStreamOperationalEvents(
+  streamId?: string | null,
+  limit = 50
+): Promise<StreamOperationalEvent[]> {
+  const client = getStreamReadClient();
+  const { data, error } = await client.rpc('list_stream_operational_events', {
+    p_stream_id: streamId || null,
+    p_limit: limit
+  });
+  if (error) throw error;
+  return Array.isArray(data) ? data.map(normalizeStreamOperationalEventRow) : [];
+}
+
+export async function listStreamOperationalSummaries(
+  streamId?: string | null
+): Promise<StreamAnalyticsSummary[]> {
+  const client = getStreamReadClient();
+  const { data, error } = await client.rpc('get_stream_operational_summary', {
+    p_stream_id: streamId || null
+  });
+  if (error) throw error;
+  if (!Array.isArray(data)) return [];
+  return data.map((row: any) => ({
+    stream_id: row.stream_id,
+    title: row.title || 'Broadcast',
+    status: row.status || 'scheduled',
+    view_count: Number(row.view_count ?? 0),
+    peak_concurrent_viewers: Number(row.peak_concurrent_viewers ?? row.view_count ?? 0),
+    chat_messages_count: Number(row.chat_messages_count ?? 0),
+    prayer_requests_count: Number(row.prayer_requests_count ?? 0),
+    stage_participants_count: Number(row.stage_participants_count ?? 0),
+    active_stage_speakers_count: Number(row.active_stage_speakers_count ?? 0),
+    recordings_count: Number(row.recordings_count ?? 0),
+    published_recordings_count: Number(row.published_recordings_count ?? 0),
+    warning_events_count: Number(row.warning_events_count ?? 0),
+    error_events_count: Number(row.error_events_count ?? 0),
+    duration_seconds:
+      row.duration_seconds !== null && row.duration_seconds !== undefined
+        ? Number(row.duration_seconds)
+        : null,
+    livekit_room_status: (row.livekit_room_status || 'idle') as StreamAnalyticsSummary['livekit_room_status'],
+    livekit_active_participants: Number(row.livekit_active_participants ?? 0),
+    recording_status: (row.recording_status || 'none') as StreamAnalyticsSummary['recording_status'],
+    last_error: row.last_error ?? null,
+    livekit_last_webhook_at: row.livekit_last_webhook_at ?? null,
+    livekit_last_synced_at: row.livekit_last_synced_at ?? null
+  }));
+}
+
+export function subscribeToStreamRecordings(
+  streamId: string | null | undefined,
+  onChanged: () => void
+): () => void {
+  const client = getStreamReadClient();
+  const channel = client.channel(`stream_recordings:${streamId || 'all'}`);
+  channel
+    .on(
+      'postgres_changes',
+      streamId
+        ? {
+            event: '*',
+            schema: 'public',
+            table: 'stream_recordings',
+            filter: `stream_id=eq.${streamId}`
+          }
+        : {
+            event: '*',
+            schema: 'public',
+            table: 'stream_recordings'
+          },
+      () => onChanged()
+    )
+    .subscribe();
+
+  const handleWindowSync = (e: Event) => {
+    const detail = (e as CustomEvent)?.detail;
+    if (!streamId || !detail?.streamId || detail.streamId === streamId) onChanged();
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener(STREAM_RECORDINGS_UPDATED_EVENT, handleWindowSync);
+  }
+  return () => {
+    try {
+      client.removeChannel(channel);
+    } catch {
+      // Ignore cleanup errors
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener(STREAM_RECORDINGS_UPDATED_EVENT, handleWindowSync);
+    }
+  };
+}
+
+export function subscribeToStreamOperationalEvents(
+  streamId: string,
+  onChanged: () => void
+): () => void {
+  const client = getStreamReadClient();
+  const channel = client.channel(`stream_operational_events:${streamId}`);
+  channel
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'stream_operational_events',
+        filter: `stream_id=eq.${streamId}`
+      },
+      () => onChanged()
+    )
+    .subscribe();
+
+  const handleWindowSync = (e: Event) => {
+    const detail = (e as CustomEvent)?.detail;
+    if (!detail?.streamId || detail.streamId === streamId) onChanged();
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener(STREAM_OPERATIONAL_EVENTS_UPDATED_EVENT, handleWindowSync);
+  }
+  return () => {
+    try {
+      client.removeChannel(channel);
+    } catch {
+      // Ignore cleanup errors
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener(STREAM_OPERATIONAL_EVENTS_UPDATED_EVENT, handleWindowSync);
+    }
+  };
+}
+
 
 

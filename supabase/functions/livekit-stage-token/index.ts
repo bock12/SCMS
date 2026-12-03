@@ -8,7 +8,7 @@ const corsHeaders = {
 };
 
 type StageRole = "viewer" | "speaker" | "host";
-type TokenAction = "issue_token" | "revoke_participant" | "close_room";
+type TokenAction = "issue_token" | "revoke_participant" | "close_room" | "sync_room";
 
 interface AuthorizationDecision {
   stream_id: string;
@@ -32,6 +32,13 @@ interface KickDecision {
   room_name: string;
   target_identity: string | null;
   scope: "participant" | "room";
+}
+
+interface SyncDecision {
+  stream_id: string;
+  room_name: string;
+  status: string;
+  stage_enabled: boolean;
 }
 
 const UUID_PATTERN =
@@ -154,7 +161,7 @@ Deno.serve(async (request: Request) => {
   if (!UUID_PATTERN.test(streamId)) {
     return jsonResponse({ error: "A valid broadcast streamId is required." }, 400);
   }
-  if (!["issue_token", "revoke_participant", "close_room"].includes(action)) {
+  if (!["issue_token", "revoke_participant", "close_room", "sync_room"].includes(action)) {
     return jsonResponse({ error: "Unsupported LiveKit stage action." }, 400);
   }
   if (action === "issue_token" && !["viewer", "speaker", "host"].includes(requestedRole)) {
@@ -189,6 +196,130 @@ Deno.serve(async (request: Request) => {
     const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY") || "";
     const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET") || "";
     const normalizedUrls = normalizeLiveKitUrls(livekitRawUrl);
+
+    if (action === "sync_room") {
+      const { data: syncAuthData, error: syncAuthError } = await userClient.rpc(
+        "authorize_livekit_room_sync",
+        { p_stream_id: streamId }
+      );
+      if (syncAuthError || !syncAuthData) {
+        return jsonResponse(
+          { error: syncAuthError?.message || "Insufficient permission to reconcile LiveKit room state." },
+          403
+        );
+      }
+
+      const syncMeta = syncAuthData as SyncDecision;
+      let roomExists = false;
+      let activeIdentities: string[] = [];
+      let recordingActive = false;
+      let syncNote = "Synchronized stage grace windows in Supabase (LiveKit Cloud credentials not configured).";
+      let enforcedOnLiveKit = false;
+
+      if (normalizedUrls && livekitApiKey && livekitApiSecret) {
+        enforcedOnLiveKit = true;
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        const adminToken = await signLiveKitJwt(livekitApiKey, livekitApiSecret, {
+          sub: "scms-room-reconciler",
+          nbf: nowSeconds - 5,
+          exp: nowSeconds + 60,
+          jti: crypto.randomUUID(),
+          video: {
+            room: syncMeta.room_name,
+            roomAdmin: true,
+            roomList: true,
+          },
+        });
+
+        const roomsRes = await fetch(
+          `${normalizedUrls.httpUrl}/twirp/livekit.RoomService/ListRooms`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${adminToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ names: [syncMeta.room_name] }),
+          }
+        );
+
+        if (roomsRes.ok) {
+          const roomsJson = (await roomsRes.json()) as { rooms?: Array<{ name?: string }> };
+          roomExists = Boolean(roomsJson.rooms && roomsJson.rooms.length > 0);
+        }
+
+        if (roomExists) {
+          const partsRes = await fetch(
+            `${normalizedUrls.httpUrl}/twirp/livekit.RoomService/ListParticipants`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${adminToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ room: syncMeta.room_name }),
+            }
+          );
+          if (partsRes.ok) {
+            const partsJson = (await partsRes.json()) as {
+              participants?: Array<{ identity?: string }>;
+            };
+            activeIdentities = (partsJson.participants || [])
+              .map((p) => p.identity || "")
+              .filter(Boolean);
+          }
+
+          try {
+            const egressRes = await fetch(
+              `${normalizedUrls.httpUrl}/twirp/livekit.Egress/ListEgress`,
+              {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${adminToken}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ roomName: syncMeta.room_name, active: true }),
+              }
+            );
+            if (egressRes.ok) {
+              const egressJson = (await egressRes.json()) as { items?: unknown[] };
+              recordingActive = Boolean(egressJson.items && egressJson.items.length > 0);
+            }
+          } catch {
+            // Optional egress inspection failure should not block room participant reconciliation
+          }
+        }
+
+        syncNote = roomExists
+          ? `Verified ${activeIdentities.length} active LiveKit participant(s) in ${syncMeta.room_name}.`
+          : `Confirmed LiveKit room ${syncMeta.room_name} is inactive; reconciled Supabase stage state.`;
+      }
+
+      const { data: reconciled, error: reconcileError } = await userClient.rpc(
+        "reconcile_livekit_room_state",
+        {
+          p_stream_id: streamId,
+          p_room_exists: roomExists,
+          p_active_identities: activeIdentities,
+          p_recording_active: recordingActive,
+          p_note: syncNote,
+        }
+      );
+
+      if (reconcileError) {
+        return jsonResponse(
+          { error: reconcileError.message || "Failed to persist LiveKit reconciliation." },
+          500
+        );
+      }
+
+      return jsonResponse({
+        ok: true,
+        enforcedOnLiveKit,
+        roomName: syncMeta.room_name,
+        reconciliation: reconciled,
+      });
+    }
 
     if (action === "revoke_participant" || action === "close_room") {
       const { data: kickData, error: kickError } = await userClient.rpc(

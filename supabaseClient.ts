@@ -1150,6 +1150,8 @@ function loadLocalDatabase() {
       if (!Array.isArray(parsed.stream_destinations)) parsed.stream_destinations = [];
       if (!Array.isArray(parsed.stream_prayer_requests)) parsed.stream_prayer_requests = [];
       if (!Array.isArray(parsed.stream_join_requests)) parsed.stream_join_requests = [];
+      if (!Array.isArray(parsed.stream_recordings)) parsed.stream_recordings = [];
+      if (!Array.isArray(parsed.stream_operational_events)) parsed.stream_operational_events = [];
       if (!Array.isArray(parsed.audit_logs)) parsed.audit_logs = [];
       if (!Array.isArray(parsed.stream_credentials)) {
         parsed.stream_credentials = [];
@@ -1270,6 +1272,8 @@ function loadLocalDatabase() {
     stream_credentials: [],
     stream_prayer_requests: [],
     stream_join_requests: [],
+    stream_recordings: [],
+    stream_operational_events: [],
     audit_logs: []
   };
 
@@ -2456,7 +2460,13 @@ export const supabase = {
       }
       const nextCount = Number(target.view_count || 0) + 1;
       localDb.streams = streams.map((item: any) =>
-        item.id === p_stream_id ? { ...item, view_count: nextCount } : item
+        item.id === p_stream_id
+          ? {
+              ...item,
+              view_count: nextCount,
+              peak_concurrent_viewers: Math.max(Number(item.peak_concurrent_viewers || 0), nextCount)
+            }
+          : item
       );
       saveLocalDatabase(localDb);
       return { data: nextCount, error: null };
@@ -4351,6 +4361,7 @@ export const supabase = {
 
       const nowIso = new Date().toISOString();
       if (existing) {
+        const isClosing = ['ended', 'archived', 'cancelled'].includes(p_status);
         const updated = {
           ...existing,
           branch_id: targetBranchId,
@@ -4368,9 +4379,16 @@ export const supabase = {
           event_id: eventId,
           event_occurrence_date: eventId ? occurrenceDate : null,
           livekit_room_name: existing.livekit_room_name ?? null,
-          stage_enabled: Boolean(existing.stage_enabled ?? false),
+          stage_enabled: isClosing ? false : Boolean(existing.stage_enabled ?? false),
+          livekit_room_status: isClosing && (existing.livekit_room_name || existing.livekit_room_status === 'active')
+            ? 'ended'
+            : (existing.livekit_room_status || 'idle'),
+          livekit_active_participants: isClosing ? 0 : Number(existing.livekit_active_participants || 0),
+          peak_concurrent_viewers: Math.max(Number(existing.peak_concurrent_viewers || 0), Number(existing.view_count || 0)),
+          recording_status: existing.recording_status || 'none',
+          last_error: p_status === 'live' && existing.status !== 'live' ? null : (existing.last_error ?? null),
           started_at: p_status === 'live' && !existing.started_at ? nowIso : existing.started_at ?? null,
-          ended_at: ['ended', 'archived', 'cancelled'].includes(p_status) && !existing.ended_at
+          ended_at: isClosing && !existing.ended_at
             ? nowIso
             : ['live', 'scheduled'].includes(p_status)
               ? null
@@ -4379,17 +4397,43 @@ export const supabase = {
         };
         localDb.streams = streams.map((item: any) => (item.id === p_stream_id ? updated : item));
         if (updated.status !== 'live' || !updated.stage_enabled) {
-          const closeNowIso = new Date().toISOString();
           localDb.stream_join_requests = (localDb.stream_join_requests || []).map((req: any) =>
             req.stream_id === p_stream_id && ['pending', 'approved', 'on_stage'].includes(req.status)
               ? {
                   ...req,
                   status: 'expired',
-                  stage_left_at: req.status === 'on_stage' ? (req.stage_left_at || closeNowIso) : req.stage_left_at,
-                  updated_at: closeNowIso
+                  connection_state: 'offline',
+                  reconnect_grace_until: null,
+                  stage_left_at: req.status === 'on_stage' ? (req.stage_left_at || nowIso) : req.stage_left_at,
+                  updated_at: nowIso
                 }
               : req
           );
+        }
+        if (isClosing) {
+          localDb.stream_destinations = (localDb.stream_destinations || []).map((dest: any) =>
+            dest.stream_id === p_stream_id && dest.status === 'live'
+              ? { ...dest, status: 'stopped', ended_at: dest.ended_at || nowIso, updated_at: nowIso }
+              : dest
+          );
+          let stoppedRecs = 0;
+          localDb.stream_recordings = (localDb.stream_recordings || []).map((rec: any) => {
+            if (rec.stream_id === p_stream_id && rec.status === 'recording') {
+              stoppedRecs += 1;
+              return {
+                ...rec,
+                status: 'processing',
+                ended_at: rec.ended_at || nowIso,
+                duration_seconds: rec.duration_seconds ?? Math.max(0, Math.floor((Date.now() - Date.parse(rec.started_at || nowIso)) / 1000)),
+                updated_at: nowIso
+              };
+            }
+            return rec;
+          });
+          if (stoppedRecs > 0 && updated.recording_status === 'recording') {
+            updated.recording_status = 'processing';
+            localDb.streams = localDb.streams.map((item: any) => (item.id === p_stream_id ? updated : item));
+          }
         }
         saveLocalDatabase(localDb);
         notifyStreamsFeedListeners('UPDATE', updated, existing);
@@ -4415,6 +4459,10 @@ export const supabase = {
         event_occurrence_date: eventId ? occurrenceDate : null,
         livekit_room_name: null,
         stage_enabled: false,
+        livekit_room_status: 'idle',
+        livekit_active_participants: 0,
+        peak_concurrent_viewers: 0,
+        recording_status: 'none',
         started_at: p_status === 'live' ? nowIso : null,
         ended_at: ['ended', 'archived', 'cancelled'].includes(p_status) ? nowIso : null,
         view_count: 0,
@@ -4440,11 +4488,18 @@ export const supabase = {
         return { data: null, error: { code: '42501', message: 'Insufficient permission to update broadcast status.' } };
       }
       const nowIso = new Date().toISOString();
-      const updated = {
+      const isClosing = ['ended', 'archived', 'cancelled'].includes(p_status);
+      let updated = {
         ...existing,
         status: p_status,
+        stage_enabled: isClosing ? false : Boolean(existing.stage_enabled ?? false),
+        livekit_room_status: isClosing && (existing.livekit_room_name || existing.livekit_room_status === 'active')
+          ? 'ended'
+          : (existing.livekit_room_status || 'idle'),
+        livekit_active_participants: isClosing ? 0 : Number(existing.livekit_active_participants || 0),
+        last_error: p_status === 'live' && existing.status !== 'live' ? null : (existing.last_error ?? null),
         started_at: p_status === 'live' && !existing.started_at ? nowIso : existing.started_at ?? null,
-        ended_at: ['ended', 'archived', 'cancelled'].includes(p_status) && !existing.ended_at
+        ended_at: isClosing && !existing.ended_at
           ? nowIso
           : ['live', 'scheduled'].includes(p_status)
             ? null
@@ -4458,11 +4513,79 @@ export const supabase = {
             ? {
                 ...req,
                 status: 'expired',
+                connection_state: 'offline',
+                reconnect_grace_until: null,
                 stage_left_at: req.status === 'on_stage' ? (req.stage_left_at || nowIso) : req.stage_left_at,
                 updated_at: nowIso
               }
             : req
         );
+      }
+      if (isClosing) {
+        let stoppedDests = 0;
+        localDb.stream_destinations = (localDb.stream_destinations || []).map((dest: any) => {
+          if (dest.stream_id === p_stream_id && dest.status === 'live') {
+            stoppedDests += 1;
+            return { ...dest, status: 'stopped', ended_at: dest.ended_at || nowIso, updated_at: nowIso };
+          }
+          return dest;
+        });
+        let stoppedRecs = 0;
+        localDb.stream_recordings = (localDb.stream_recordings || []).map((rec: any) => {
+          if (rec.stream_id === p_stream_id && rec.status === 'recording') {
+            stoppedRecs += 1;
+            return {
+              ...rec,
+              status: 'processing',
+              ended_at: rec.ended_at || nowIso,
+              duration_seconds: rec.duration_seconds ?? Math.max(0, Math.floor((Date.now() - Date.parse(rec.started_at || nowIso)) / 1000)),
+              updated_at: nowIso
+            };
+          }
+          return rec;
+        });
+        if (stoppedRecs > 0 && updated.recording_status === 'recording') {
+          updated = { ...updated, recording_status: 'processing' };
+          localDb.streams = localDb.streams.map((item: any) => (item.id === p_stream_id ? updated : item));
+        }
+        if (existing.status !== p_status) {
+          localDb.stream_operational_events = [
+            {
+              id: createMockUuid(),
+              stream_id: p_stream_id,
+              branch_id: existing.branch_id ?? null,
+              source: 'lifecycle',
+              severity: 'info',
+              event_type: 'stream.lifecycle.terminated',
+              message: `Broadcast moved to ${p_status}; stage closed and live ingest/recordings finalized.`,
+              actor_profile_id: actor.id,
+              details: {
+                previous_status: existing.status,
+                next_status: p_status,
+                stopped_destinations: stoppedDests,
+                finalized_recordings: stoppedRecs
+              },
+              created_at: nowIso
+            },
+            ...(localDb.stream_operational_events || [])
+          ];
+        }
+      } else if (p_status === 'live' && existing.status !== 'live') {
+        localDb.stream_operational_events = [
+          {
+            id: createMockUuid(),
+            stream_id: p_stream_id,
+            branch_id: existing.branch_id ?? null,
+            source: 'lifecycle',
+            severity: 'info',
+            event_type: 'stream.lifecycle.started',
+            message: 'Broadcast started live transmission.',
+            actor_profile_id: actor.id,
+            details: { previous_status: existing.status, next_status: p_status },
+            created_at: nowIso
+          },
+          ...(localDb.stream_operational_events || [])
+        ];
       }
       saveLocalDatabase(localDb);
       notifyStreamsFeedListeners('UPDATE', updated, existing);
@@ -4487,6 +4610,8 @@ export const supabase = {
       localDb.stream_credentials = (localDb.stream_credentials || []).filter((c: any) => c.stream_id !== p_stream_id);
       localDb.stream_prayer_requests = (localDb.stream_prayer_requests || []).filter((p: any) => p.stream_id !== p_stream_id);
       localDb.stream_join_requests = (localDb.stream_join_requests || []).filter((j: any) => j.stream_id !== p_stream_id);
+      localDb.stream_recordings = (localDb.stream_recordings || []).filter((r: any) => r.stream_id !== p_stream_id);
+      localDb.stream_operational_events = (localDb.stream_operational_events || []).filter((e: any) => e.stream_id !== p_stream_id);
       localDb.audit_logs = [
         ...(localDb.audit_logs || []),
         {
@@ -6032,10 +6157,14 @@ export const supabase = {
         if (!expiresAtMs || expiresAtMs <= nowMs) {
           return { data: null, error: { code: '42501', message: 'Your stage invitation has expired. Please raise your hand again.' } };
         }
-        if (joinReq.status === 'approved') {
+        if (joinReq.status === 'approved' || joinReq.status === 'on_stage') {
           const updatedReq = {
             ...joinReq,
             status: 'on_stage',
+            connection_state: 'connected',
+            disconnected_at: null,
+            reconnect_grace_until: null,
+            last_connected_at: nowIso,
             stage_joined_at: joinReq.stage_joined_at || nowIso,
             updated_at: nowIso
           };
@@ -6063,8 +6192,12 @@ export const supabase = {
         (stream.livekit_room_name && String(stream.livekit_room_name).trim()) ||
         `stream-${String(stream.id).replace(/-/g, '')}`;
 
-      if (stream.livekit_room_name !== roomName) {
-        const updatedStream = { ...stream, livekit_room_name: roomName, updated_at: nowIso };
+      const nextRoomStatus =
+        !stream.livekit_room_status || ['idle', 'ended'].includes(stream.livekit_room_status)
+          ? 'active'
+          : stream.livekit_room_status;
+      if (stream.livekit_room_name !== roomName || stream.livekit_room_status !== nextRoomStatus) {
+        const updatedStream = { ...stream, livekit_room_name: roomName, livekit_room_status: nextRoomStatus, updated_at: nowIso };
         localDb.streams = streams.map((s: any) => (s.id === stream.id ? updatedStream : s));
         notifyStreamsFeedListeners('UPDATE', updatedStream, stream);
       }
@@ -6165,6 +6298,438 @@ export const supabase = {
       };
     }
 
+    if (functionName === 'authorize_livekit_room_sync') {
+      const { p_stream_id } = args;
+      const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
+      if (!stream) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      const isOperator =
+        actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, stream.branch_id ?? null, null) ||
+        actorCanManageScopeWith(getActorAssignmentsForPermission('approve_stream_stage'), scopeType, stream.branch_id ?? null, null);
+      if (!isOperator) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to synchronize LiveKit room state.' } };
+      }
+      const roomName =
+        (stream.livekit_room_name && String(stream.livekit_room_name).trim()) ||
+        `stream-${String(stream.id).replace(/-/g, '')}`;
+      return {
+        data: {
+          stream_id: stream.id,
+          room_name: roomName,
+          status: stream.status,
+          stage_enabled: Boolean(stream.stage_enabled ?? false)
+        },
+        error: null
+      };
+    }
+
+    if (functionName === 'reconcile_livekit_room_state') {
+      const { p_stream_id, p_room_exists = false, p_active_identities = [], p_recording_active = false, p_note = null } = args;
+      const streams = localDb.streams || [];
+      const stream = streams.find((s: any) => s.id === p_stream_id);
+      if (!stream) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      const isOperator =
+        actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, stream.branch_id ?? null, null) ||
+        actorCanManageScopeWith(getActorAssignmentsForPermission('approve_stream_stage'), scopeType, stream.branch_id ?? null, null);
+      if (!isOperator) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to reconcile LiveKit room state for this broadcast.' } };
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const activeSet = new Set<string>(Array.isArray(p_active_identities) ? p_active_identities.map(String) : []);
+      let expiredCount = 0;
+      let connectedCount = 0;
+      let graceCount = 0;
+
+      localDb.stream_join_requests = (localDb.stream_join_requests || []).map((req: any) => {
+        if (req.stream_id !== p_stream_id || !['approved', 'on_stage'].includes(req.status)) {
+          return req;
+        }
+        const expiresAtMs = req.expires_at ? new Date(req.expires_at).getTime() : 0;
+        const graceUntilMs = req.reconnect_grace_until ? new Date(req.reconnect_grace_until).getTime() : null;
+        const lastConnMs = req.last_connected_at ? new Date(req.last_connected_at).getTime() : null;
+        const shouldExpire =
+          stream.status !== 'live' ||
+          !stream.stage_enabled ||
+          !expiresAtMs ||
+          expiresAtMs <= nowMs ||
+          (req.connection_state === 'grace_disconnected' && graceUntilMs !== null && graceUntilMs <= nowMs) ||
+          (!p_room_exists && req.status === 'on_stage' && (graceUntilMs === null || graceUntilMs <= nowMs) && lastConnMs !== null && lastConnMs < nowMs - 90000);
+
+        if (shouldExpire) {
+          expiredCount += 1;
+          return {
+            ...req,
+            status: 'expired',
+            connection_state: 'offline',
+            reconnect_grace_until: null,
+            stage_left_at: req.status === 'on_stage' ? (req.stage_left_at || nowIso) : req.stage_left_at,
+            updated_at: nowIso
+          };
+        }
+        if (p_room_exists && activeSet.has(req.profile_id)) {
+          connectedCount += 1;
+          return {
+            ...req,
+            connection_state: 'connected',
+            disconnected_at: null,
+            reconnect_grace_until: null,
+            last_connected_at: nowIso,
+            updated_at: nowIso
+          };
+        }
+        if (stream.status === 'live' && stream.stage_enabled && req.status === 'on_stage' && req.connection_state === 'connected' && !activeSet.has(req.profile_id)) {
+          graceCount += 1;
+          return {
+            ...req,
+            connection_state: 'grace_disconnected',
+            disconnected_at: req.disconnected_at || nowIso,
+            reconnect_grace_until: req.reconnect_grace_until || new Date(nowMs + 90000).toISOString(),
+            updated_at: nowIso
+          };
+        }
+        return req;
+      });
+
+      let nextRoomStatus = stream.livekit_room_status || 'idle';
+      let participantCount = activeSet.size;
+      let severity: 'info' | 'warning' = 'info';
+      if (stream.status !== 'live') {
+        nextRoomStatus = stream.livekit_room_name ? 'ended' : 'idle';
+        participantCount = 0;
+      } else if (p_room_exists) {
+        nextRoomStatus = 'active';
+      } else if (stream.livekit_room_status === 'active') {
+        nextRoomStatus = 'reconciled_error';
+        severity = 'warning';
+      }
+
+      const updatedStream = {
+        ...stream,
+        livekit_room_status: nextRoomStatus,
+        livekit_active_participants: participantCount,
+        livekit_last_synced_at: nowIso,
+        peak_concurrent_viewers: Math.max(Number(stream.peak_concurrent_viewers || 0), Number(stream.view_count || 0), participantCount),
+        recording_status: p_recording_active
+          ? 'recording'
+          : stream.recording_status === 'recording' && !p_recording_active
+            ? 'processing'
+            : (stream.recording_status || 'none'),
+        updated_at: nowIso
+      };
+      localDb.streams = streams.map((s: any) => (s.id === p_stream_id ? updatedStream : s));
+      localDb.stream_operational_events = [
+        {
+          id: createMockUuid(),
+          stream_id: p_stream_id,
+          branch_id: stream.branch_id ?? null,
+          source: 'livekit_sync',
+          severity,
+          event_type: 'livekit.room.reconciled',
+          message: String(p_note || `Synchronized Supabase stage state with LiveKit room (${nextRoomStatus}).`).trim(),
+          actor_profile_id: actor.id,
+          details: {
+            room_exists: Boolean(p_room_exists),
+            active_participants: participantCount,
+            connected_requests: connectedCount,
+            grace_disconnected: graceCount,
+            expired_requests: expiredCount,
+            room_status: nextRoomStatus
+          },
+          created_at: nowIso
+        },
+        ...(localDb.stream_operational_events || [])
+      ];
+      saveLocalDatabase(localDb);
+      notifyStreamsFeedListeners('UPDATE', updatedStream, stream);
+      notifyStreamStageChannel(p_stream_id, 'UPDATE');
+      return {
+        data: {
+          stream_id: p_stream_id,
+          room_status: nextRoomStatus,
+          active_participants: participantCount,
+          connected_requests: connectedCount,
+          grace_disconnected: graceCount,
+          expired_requests: expiredCount,
+          synced_at: nowIso
+        },
+        error: null
+      };
+    }
+
+    if (functionName === 'report_stream_participant_connection') {
+      const { p_stream_id, p_state = 'connected', p_reason = null, p_severity = 'info' } = args;
+      const state = String(p_state || 'connected').trim().toLowerCase();
+      if (!['connected', 'reconnecting', 'dropped', 'offline'].includes(state)) {
+        return { data: null, error: { code: '22023', message: `Unsupported connection telemetry state: ${state}` } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
+      if (!stream) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      if (!actorCanParticipateInStream(stream)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to report stage connection state.' } };
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const nextConnState = state === 'dropped' ? 'grace_disconnected' : state;
+      localDb.stream_join_requests = (localDb.stream_join_requests || []).map((req: any) => {
+        if (req.stream_id !== p_stream_id || req.profile_id !== actor.id || !['approved', 'on_stage'].includes(req.status)) {
+          return req;
+        }
+        const expiresAtMs = req.expires_at ? new Date(req.expires_at).getTime() : 0;
+        return {
+          ...req,
+          connection_state: nextConnState,
+          disconnected_at: ['dropped', 'offline'].includes(state) ? (req.disconnected_at || nowIso) : state === 'connected' ? null : req.disconnected_at,
+          reconnect_grace_until: state === 'dropped' && stream.status === 'live' && expiresAtMs > nowMs
+            ? (req.reconnect_grace_until || new Date(nowMs + 90000).toISOString())
+            : state === 'connected'
+              ? null
+              : req.reconnect_grace_until,
+          last_connected_at: state === 'connected' ? nowIso : req.last_connected_at,
+          updated_at: nowIso
+        };
+      });
+      const sev = ['reconnecting', 'dropped'].includes(state) && p_severity === 'info'
+        ? 'warning'
+        : ['info', 'warning', 'error'].includes(String(p_severity))
+          ? String(p_severity)
+          : 'info';
+      localDb.stream_operational_events = [
+        {
+          id: createMockUuid(),
+          stream_id: p_stream_id,
+          branch_id: stream.branch_id ?? null,
+          source: 'client_rtc',
+          severity: sev,
+          event_type: `client.rtc.${state}`,
+          message: String(p_reason || `Stage participant connection state updated to ${state}.`).trim().slice(0, 280),
+          actor_profile_id: actor.id,
+          details: { connection_state: nextConnState },
+          created_at: nowIso
+        },
+        ...(localDb.stream_operational_events || [])
+      ];
+      saveLocalDatabase(localDb);
+      notifyStreamStageChannel(p_stream_id, 'UPDATE');
+      return { data: { ok: true, stream_id: p_stream_id, connection_state: nextConnState, reported_at: nowIso }, error: null };
+    }
+
+    if (functionName === 'list_stream_recordings') {
+      const { p_stream_id = null } = args;
+      const streamsById = new Map<string, any>((localDb.streams || []).map((s: any) => [s.id, s]));
+      const rows = (localDb.stream_recordings || [])
+        .filter((rec: any) => {
+          if (p_stream_id && rec.stream_id !== p_stream_id) return false;
+          const stream = streamsById.get(rec.stream_id);
+          if (!stream) return false;
+          const scopeType = stream.branch_id ? 'branch' : 'church';
+          const isOp =
+            actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, stream.branch_id ?? null, null) ||
+            actorCanManageScopeWith(getActorAssignmentsForPermission('approve_stream_stage'), scopeType, stream.branch_id ?? null, null);
+          if (isOp) return true;
+          return (
+            Boolean(rec.is_published) &&
+            ['ready', 'archived'].includes(rec.status) &&
+            ['ended', 'archived', 'live'].includes(stream.status) &&
+            actorCanParticipateInStream(stream)
+          );
+        })
+        .sort((a: any, b: any) => String(b.started_at || b.created_at).localeCompare(String(a.started_at || a.created_at)));
+      return { data: rows, error: null };
+    }
+
+    if (functionName === 'save_stream_recording') {
+      const {
+        p_recording_id = null,
+        p_stream_id = null,
+        p_recording_title = '',
+        p_provider = 'manual_url',
+        p_playback_url = null,
+        p_status = 'ready',
+        p_duration_seconds = null,
+        p_file_size_bytes = null,
+        p_is_published = false,
+        p_external_egress_id = null,
+        p_metadata = {}
+      } = args;
+      const title = String(p_recording_title || '').trim();
+      if (!title) {
+        return { data: null, error: { code: '22023', message: 'Recording title is required.' } };
+      }
+      const cleanUrl = p_playback_url ? String(p_playback_url).trim() || null : null;
+      if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+        return { data: null, error: { code: '22023', message: 'Recording playback URL must begin with https:// or http://' } };
+      }
+      const recordings = localDb.stream_recordings || [];
+      const existing = p_recording_id ? recordings.find((r: any) => r.id === p_recording_id) : null;
+      if (p_recording_id && !existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast recording not found.' } };
+      }
+      const targetStreamId = p_stream_id || existing?.stream_id;
+      const stream = (localDb.streams || []).find((s: any) => s.id === targetStreamId);
+      if (!stream) {
+        return { data: null, error: { code: '23503', message: 'Broadcast not found.' } };
+      }
+      const scopeType = stream.branch_id ? 'branch' : 'church';
+      if (!actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, stream.branch_id ?? null, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to manage recordings for this broadcast.' } };
+      }
+      const nowIso = new Date().toISOString();
+      let saved: any;
+      if (existing) {
+        saved = {
+          ...existing,
+          recording_title: title,
+          provider: p_provider,
+          playback_url: cleanUrl,
+          status: p_status,
+          duration_seconds: p_duration_seconds ?? existing.duration_seconds ?? null,
+          file_size_bytes: p_file_size_bytes ?? existing.file_size_bytes ?? null,
+          ended_at: ['ready', 'failed', 'archived'].includes(p_status) ? (existing.ended_at || nowIso) : existing.ended_at,
+          is_published: Boolean(p_is_published),
+          external_egress_id: p_external_egress_id || existing.external_egress_id || null,
+          metadata: p_metadata || existing.metadata || {},
+          updated_at: nowIso
+        };
+        localDb.stream_recordings = recordings.map((r: any) => (r.id === p_recording_id ? saved : r));
+      } else {
+        saved = {
+          id: createMockUuid(),
+          stream_id: stream.id,
+          recording_title: title,
+          provider: p_provider,
+          external_egress_id: p_external_egress_id || null,
+          playback_url: cleanUrl,
+          storage_path: null,
+          status: p_status,
+          duration_seconds: p_duration_seconds ?? null,
+          file_size_bytes: p_file_size_bytes ?? null,
+          started_at: stream.started_at || nowIso,
+          ended_at: ['ready', 'failed', 'archived'].includes(p_status) ? nowIso : null,
+          is_published: Boolean(p_is_published),
+          metadata: p_metadata || {},
+          created_by_profile_id: actor.id,
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+        localDb.stream_recordings = [saved, ...recordings];
+      }
+      const nextStreamRecStatus = ['ready', 'archived'].includes(p_status)
+        ? 'ready'
+        : p_status === 'recording' || p_status === 'processing'
+          ? p_status
+          : 'failed';
+      localDb.streams = (localDb.streams || []).map((s: any) =>
+        s.id === stream.id ? { ...s, recording_status: nextStreamRecStatus, updated_at: nowIso } : s
+      );
+      appendStreamAuditLog(
+        existing
+          ? (saved.is_published && !existing.is_published ? 'stream.recording.published' : 'stream.recording.updated')
+          : 'stream.recording.created',
+        'stream_recording',
+        saved.id,
+        stream.branch_id ?? null,
+        { stream_id: stream.id, provider: saved.provider, status: saved.status, is_published: saved.is_published }
+      );
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_stream_recordings_updated', { detail: { streamId: stream.id, recordingId: saved.id } }));
+      return { data: saved, error: null };
+    }
+
+    if (functionName === 'delete_stream_recording') {
+      const { p_recording_id } = args;
+      const existing = (localDb.stream_recordings || []).find((r: any) => r.id === p_recording_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast recording not found.' } };
+      }
+      const stream = (localDb.streams || []).find((s: any) => s.id === existing.stream_id);
+      const scopeType = stream?.branch_id ? 'branch' : 'church';
+      if (!stream || !actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, stream.branch_id ?? null, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to delete broadcast recordings.' } };
+      }
+      localDb.stream_recordings = (localDb.stream_recordings || []).filter((r: any) => r.id !== p_recording_id);
+      appendStreamAuditLog('stream.recording.deleted', 'stream_recording', existing.id, stream.branch_id ?? null, { stream_id: existing.stream_id });
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_stream_recordings_updated', { detail: { streamId: existing.stream_id, recordingId: p_recording_id } }));
+      return { data: true, error: null };
+    }
+
+    if (functionName === 'list_stream_operational_events') {
+      const { p_stream_id = null, p_limit = 50 } = args;
+      const limit = Math.max(1, Math.min(200, Number(p_limit || 50)));
+      const events = (localDb.stream_operational_events || [])
+        .filter((ev: any) => {
+          if (p_stream_id && ev.stream_id !== p_stream_id) return false;
+          const scopeType = ev.branch_id ? 'branch' : 'church';
+          return (
+            actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, ev.branch_id ?? null, null) ||
+            actorCanManageScopeWith(getActorAssignmentsForPermission('approve_stream_stage'), scopeType, ev.branch_id ?? null, null) ||
+            actorCanManageScopeWith(getActorAssignmentsForPermission('manage_stream_destinations'), scopeType, ev.branch_id ?? null, null)
+          );
+        })
+        .sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at)))
+        .slice(0, limit);
+      return { data: events, error: null };
+    }
+
+    if (functionName === 'get_stream_operational_summary') {
+      const { p_stream_id = null } = args;
+      const summaries = (localDb.streams || [])
+        .filter((s: any) => {
+          if (p_stream_id && s.id !== p_stream_id) return false;
+          const scopeType = s.branch_id ? 'branch' : 'church';
+          return (
+            actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, s.branch_id ?? null, null) ||
+            actorCanManageScopeWith(getActorAssignmentsForPermission('approve_stream_stage'), scopeType, s.branch_id ?? null, null) ||
+            actorCanManageScopeWith(getActorAssignmentsForPermission('manage_stream_destinations'), scopeType, s.branch_id ?? null, null)
+          );
+        })
+        .sort((a: any, b: any) => String(b.scheduled_start || '').localeCompare(String(a.scheduled_start || '')))
+        .map((s: any) => {
+          const chats = (localDb.stream_chat_messages || []).filter((m: any) => m.stream_id === s.id && (m.status || 'visible') === 'visible').length;
+          const prayers = (localDb.stream_prayer_requests || []).filter((p: any) => p.stream_id === s.id).length;
+          const joins = (localDb.stream_join_requests || []).filter((j: any) => j.stream_id === s.id);
+          const recs = (localDb.stream_recordings || []).filter((r: any) => r.stream_id === s.id);
+          const opEvents = (localDb.stream_operational_events || []).filter((e: any) => e.stream_id === s.id);
+          let durationSeconds: number | null = null;
+          if (s.started_at && s.ended_at) {
+            durationSeconds = Math.max(0, Math.floor((Date.parse(s.ended_at) - Date.parse(s.started_at)) / 1000));
+          } else if (s.started_at && s.status === 'live') {
+            durationSeconds = Math.max(0, Math.floor((Date.now() - Date.parse(s.started_at)) / 1000));
+          }
+          return {
+            stream_id: s.id,
+            title: s.title,
+            status: s.status,
+            view_count: Number(s.view_count || 0),
+            peak_concurrent_viewers: Math.max(Number(s.peak_concurrent_viewers || 0), Number(s.view_count || 0)),
+            chat_messages_count: chats,
+            prayer_requests_count: prayers,
+            stage_participants_count: joins.filter((j: any) => Boolean(j.stage_joined_at)).length,
+            active_stage_speakers_count: joins.filter((j: any) => j.status === 'on_stage').length,
+            recordings_count: recs.length,
+            published_recordings_count: recs.filter((r: any) => Boolean(r.is_published)).length,
+            warning_events_count: opEvents.filter((e: any) => e.severity === 'warning').length,
+            error_events_count: opEvents.filter((e: any) => e.severity === 'error').length,
+            duration_seconds: durationSeconds,
+            livekit_room_status: s.livekit_room_status || 'idle',
+            livekit_active_participants: Number(s.livekit_active_participants || 0),
+            recording_status: s.recording_status || 'none',
+            last_error: s.last_error ?? null,
+            livekit_last_webhook_at: s.livekit_last_webhook_at ?? null,
+            livekit_last_synced_at: s.livekit_last_synced_at ?? null
+          };
+        });
+      return { data: summaries, error: null };
+    }
+
     return { data: null, error: { message: `Mock RPC function not implemented: ${functionName}` } };
   },
 
@@ -6233,6 +6798,29 @@ export const supabase = {
       }
       if (functionName === 'livekit-stage-token') {
         const action = body.action || 'issue_token';
+        if (action === 'sync_room') {
+          const { data: syncAuth, error: syncAuthErr } = await supabase.rpc('authorize_livekit_room_sync', {
+            p_stream_id: body.streamId
+          });
+          if (syncAuthErr) return { data: null, error: syncAuthErr };
+          const { data: reconciled, error: reconcileErr } = await supabase.rpc('reconcile_livekit_room_state', {
+            p_stream_id: body.streamId,
+            p_room_exists: false,
+            p_active_identities: [],
+            p_recording_active: false,
+            p_note: 'Synchronized stage grace windows in Supabase (LiveKit Cloud credentials not configured).'
+          });
+          if (reconcileErr) return { data: null, error: reconcileErr };
+          return {
+            data: {
+              ok: true,
+              enforcedOnLiveKit: false,
+              roomName: syncAuth.room_name,
+              reconciliation: reconciled
+            },
+            error: null
+          };
+        }
         if (action === 'revoke_participant' || action === 'close_room') {
           const { data: kickData, error: kickError } = await supabase.rpc('authorize_livekit_stage_kick', {
             p_stream_id: body.streamId,

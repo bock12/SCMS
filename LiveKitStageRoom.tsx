@@ -29,13 +29,18 @@ import {
   MicOff,
   PhoneOff,
   Radio,
+  RefreshCw,
   Settings2,
   ShieldCheck,
   UserMinus,
   Users,
-  Volume2
+  Volume2,
+  WifiOff
 } from 'lucide-react';
-import { requestLiveKitStageToken } from './liveBroadcastService';
+import {
+  reportStreamParticipantConnection,
+  requestLiveKitStageToken
+} from './liveBroadcastService';
 import type {
   LiveKitStageRole,
   LiveKitStageTokenResponse,
@@ -119,6 +124,67 @@ export function evaluateLiveKitStageTermination(params: {
   return { shouldDisconnect: false, reason: null };
 }
 
+export function evaluateLiveKitDisconnectRecovery(params: {
+  reason?: DisconnectReason | string;
+  stream: Pick<Stream, 'status' | 'stage_enabled'>;
+  mode: LiveKitStageRole;
+  joinRequest?: Pick<StreamJoinRequest, 'id' | 'status' | 'expires_at'> | null;
+}): {
+  recoverable: boolean;
+  telemetryState: 'dropped' | 'offline';
+  severity: 'info' | 'warning' | 'error';
+  message: string;
+} {
+  const { reason, stream, mode, joinRequest } = params;
+
+  if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
+    return {
+      recoverable: false,
+      telemetryState: 'offline',
+      severity: 'info',
+      message: 'You were disconnected because a moderator removed you from the live stage.'
+    };
+  }
+
+  if (reason === DisconnectReason.CLIENT_INITIATED) {
+    return {
+      recoverable: false,
+      telemetryState: 'offline',
+      severity: 'info',
+      message: 'You disconnected from the live stage.'
+    };
+  }
+
+  const eligibility = evaluateLiveKitStageTermination({ stream, mode, joinRequest });
+  if (eligibility.shouldDisconnect) {
+    return {
+      recoverable: false,
+      telemetryState: 'offline',
+      severity: reason === DisconnectReason.ROOM_DELETED ? 'warning' : 'info',
+      message: eligibility.reason || 'The live stage session ended.'
+    };
+  }
+
+  if (reason === DisconnectReason.ROOM_DELETED) {
+    return {
+      recoverable: true,
+      telemetryState: 'dropped',
+      severity: 'warning',
+      message: 'Live stage room interrupted while broadcast is active. Click Reconnect to rejoin.'
+    };
+  }
+
+  return {
+    recoverable: true,
+    telemetryState: 'dropped',
+    severity: 'warning',
+    message:
+      mode === 'speaker'
+        ? 'Network connection dropped unexpectedly. Your approved speaker slot is preserved for a 90-second reconnection grace window.'
+        : 'Stage connection dropped unexpectedly. Click Reconnect to rejoin the live room.'
+  };
+}
+
 function formatCountdown(seconds: number | null): string {
   if (seconds === null || seconds < 0) return '0:00';
   const mins = Math.floor(seconds / 60);
@@ -142,6 +208,7 @@ function describeMediaFailure(failure?: MediaDeviceFailure, kind?: MediaDeviceKi
 
 interface StageRoomInnerProps {
   session: LiveKitStageTokenResponse;
+  streamId: string;
   currentProfile: Profile;
   activeJoinRequests: StreamJoinRequest[];
   canModerateStage: boolean;
@@ -154,6 +221,7 @@ interface StageRoomInnerProps {
 
 const StageRoomInner: React.FC<StageRoomInnerProps> = ({
   session,
+  streamId,
   currentProfile,
   activeJoinRequests,
   canModerateStage,
@@ -169,6 +237,7 @@ const StageRoomInner: React.FC<StageRoomInnerProps> = ({
   const { localParticipant } = useLocalParticipant();
   const [showDeviceMenu, setShowDeviceMenu] = useState(false);
   const [removingRequestId, setRemovingRequestId] = useState<string | null>(null);
+  const prevConnStateRef = useRef<LiveKitConnectionState | null>(null);
 
   const trackRefs = useTracks(
     [
@@ -177,6 +246,41 @@ const StageRoomInner: React.FC<StageRoomInnerProps> = ({
     ],
     { onlySubscribed: false }
   );
+
+  // Sync WebRTC Reconnecting / Connected transitions to PostgreSQL telemetry
+  useEffect(() => {
+    const prev = prevConnStateRef.current;
+    prevConnStateRef.current = connectionState;
+    if (prev === null) {
+      if (connectionState === LiveKitConnectionState.Connected && session.stageRole !== 'viewer') {
+        void reportStreamParticipantConnection(
+          streamId,
+          'connected',
+          `${session.stageRole} connected to LiveKit stage.`,
+          'info'
+        ).catch(() => undefined);
+      }
+      return;
+    }
+    if (connectionState === LiveKitConnectionState.Reconnecting && prev !== LiveKitConnectionState.Reconnecting) {
+      void reportStreamParticipantConnection(
+        streamId,
+        'reconnecting',
+        'WebRTC signal temporarily lost; automatic LiveKit reconnection in progress.',
+        'warning'
+      ).catch(() => undefined);
+    } else if (
+      connectionState === LiveKitConnectionState.Connected &&
+      prev === LiveKitConnectionState.Reconnecting
+    ) {
+      void reportStreamParticipantConnection(
+        streamId,
+        'connected',
+        'Stage participant recovered WebRTC connection.',
+        'info'
+      ).catch(() => undefined);
+    }
+  }, [connectionState, streamId, session.stageRole]);
 
   // Immediately stop local tracks and disconnect if parent termination signal activates
   useEffect(() => {
@@ -239,6 +343,12 @@ const StageRoomInner: React.FC<StageRoomInnerProps> = ({
     } catch {
       // Ignore cleanup errors
     }
+    void reportStreamParticipantConnection(
+      streamId,
+      'offline',
+      `${session.stageRole} manually left stage.`,
+      'info'
+    ).catch(() => undefined);
     void onLeaveStage?.();
   };
 
@@ -292,6 +402,13 @@ const StageRoomInner: React.FC<StageRoomInnerProps> = ({
           />
         </div>
       </div>
+
+      {connectionState === LiveKitConnectionState.Reconnecting && (
+        <div className="px-4 py-2.5 bg-amber-950/80 border-b border-amber-800/60 text-amber-200 text-xs font-semibold flex items-center gap-2">
+          <RefreshCw size={14} className="animate-spin shrink-0 text-amber-400" />
+          <span>Network instability detected — reconnecting your live stage session automatically…</span>
+        </div>
+      )}
 
       {/* Video & Placeholder Stage Tiles */}
       <div className="p-3 sm:p-4 space-y-3">
@@ -491,9 +608,14 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
   const [forceDisconnectSignal, setForceDisconnectSignal] = useState(false);
   const [removingRequestId, setRemovingRequestId] = useState<string | null>(null);
+  const [recoverableDrop, setRecoverableDrop] = useState(false);
+  const [networkOffline, setNetworkOffline] = useState(
+    typeof navigator !== 'undefined' && navigator.onLine === false
+  );
 
   const autoConnectKeyRef = useRef<string | null>(null);
   const refreshAttemptedForExpiryRef = useRef<string | null>(null);
+  const manualDisconnectRef = useRef(false);
 
   const termination = useMemo(
     () => evaluateLiveKitStageTermination({ stream, mode, joinRequest }),
@@ -504,13 +626,16 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
     const check = evaluateLiveKitStageTermination({ stream, mode, joinRequest });
     if (check.shouldDisconnect) {
       setErrorMsg(check.reason || 'Stage connection is not available right now.');
+      setRecoverableDrop(false);
       return;
     }
 
     setConnecting(true);
     setErrorMsg(null);
     setStatusNotice(null);
+    setRecoverableDrop(false);
     setForceDisconnectSignal(false);
+    manualDisconnectRef.current = false;
     try {
       const issued = await requestLiveKitStageToken(stream.id, mode);
       setSession(issued);
@@ -525,9 +650,37 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
     }
   }, [stream, mode, joinRequest]);
 
+  // Monitor browser offline/online state cleanly during active stage sessions
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOffline = () => {
+      setNetworkOffline(true);
+      if (session) {
+        void reportStreamParticipantConnection(
+          stream.id,
+          'reconnecting',
+          'Device network connection lost while in live stage.',
+          'warning'
+        ).catch(() => undefined);
+      }
+    };
+    const handleOnline = () => {
+      setNetworkOffline(false);
+      if (recoverableDrop && !termination.shouldDisconnect && !manualDisconnectRef.current) {
+        setStatusNotice('Network connection restored. Ready to rejoin the live stage.');
+      }
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [session, recoverableDrop, termination.shouldDisconnect, stream.id]);
+
   // Auto-connect once for the active turn/session when requested
   useEffect(() => {
-    if (!autoConnect || session || connecting || termination.shouldDisconnect) return;
+    if (!autoConnect || session || connecting || termination.shouldDisconnect || recoverableDrop) return;
     const key = `${stream.id}:${mode}:${joinRequest?.id || 'none'}:${joinRequest?.status || 'none'}`;
     if (autoConnectKeyRef.current === key) return;
     autoConnectKeyRef.current = key;
@@ -537,6 +690,7 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
     session,
     connecting,
     termination.shouldDisconnect,
+    recoverableDrop,
     stream.id,
     mode,
     joinRequest?.id,
@@ -544,18 +698,22 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
     connectToStage
   ]);
 
-  // Reset auto-connect guard cleanly if stream or join request changes
+  // Reset auto-connect guard cleanly if stream or mode changes
   useEffect(() => {
     setSession(null);
     setForceDisconnectSignal(false);
     setSecondsRemaining(null);
+    setRecoverableDrop(false);
     autoConnectKeyRef.current = null;
+    manualDisconnectRef.current = false;
   }, [stream.id, mode]);
 
   // Immediately terminate active stage session when stream ends, stage closes, or speaker is removed
   useEffect(() => {
-    if (!session) return;
     if (!termination.shouldDisconnect) return;
+
+    setRecoverableDrop(false);
+    if (!session) return;
 
     setForceDisconnectSignal(true);
     setSession(null);
@@ -591,6 +749,7 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
             .catch(() => {
               setForceDisconnectSignal(true);
               setSession(null);
+              setRecoverableDrop(false);
               setErrorMsg('Stage authorization window expired.');
             });
         }
@@ -599,6 +758,7 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
       if (msLeft <= 0) {
         setForceDisconnectSignal(true);
         setSession(null);
+        setRecoverableDrop(false);
         setErrorMsg('Stage token expired. Reconnect if your turn is still active.');
       }
     };
@@ -611,17 +771,46 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
   const handleRoomDisconnected = (reason?: DisconnectReason) => {
     setSession(null);
     setSecondsRemaining(null);
-    if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
-      setErrorMsg('You were disconnected because a moderator removed you from the live stage.');
-    } else if (reason === DisconnectReason.ROOM_DELETED) {
-      setErrorMsg('The live stage room was closed by the broadcast team.');
+    if (manualDisconnectRef.current) {
+      setRecoverableDrop(false);
+      return;
     }
+
+    const recovery = evaluateLiveKitDisconnectRecovery({
+      reason,
+      stream,
+      mode,
+      joinRequest
+    });
+
+    setRecoverableDrop(recovery.recoverable);
+    if (recovery.recoverable) {
+      setStatusNotice(recovery.message);
+      setErrorMsg(null);
+    } else {
+      setErrorMsg(recovery.message);
+    }
+
+    void reportStreamParticipantConnection(
+      stream.id,
+      recovery.telemetryState,
+      recovery.message,
+      recovery.severity
+    ).catch(() => undefined);
   };
 
   const handleDisconnectLocalOnly = () => {
+    manualDisconnectRef.current = true;
+    setRecoverableDrop(false);
     setForceDisconnectSignal(true);
     setSession(null);
     setSecondsRemaining(null);
+    void reportStreamParticipantConnection(
+      stream.id,
+      'offline',
+      `${mode} disconnected locally.`,
+      'info'
+    ).catch(() => undefined);
     void onLeaveStage?.();
   };
 
@@ -638,6 +827,12 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
   if (session && session.configured && session.token && session.serverUrl) {
     return (
       <div className="space-y-2.5 min-w-0">
+        {networkOffline && (
+          <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs font-medium flex items-start gap-2">
+            <WifiOff size={15} className="text-amber-600 shrink-0 mt-0.5" />
+            <span>You appear offline. We will hold your stage approval briefly while connectivity recovers.</span>
+          </div>
+        )}
         {errorMsg && (
           <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs font-medium flex items-start gap-2">
             <AlertCircle size={15} className="text-amber-600 shrink-0 mt-0.5" />
@@ -652,13 +847,20 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
           video={mode === 'host' || (mode === 'speaker' && session.canPublishSources.includes('camera'))}
           options={{ adaptiveStream: true, dynacast: true }}
           onDisconnected={handleRoomDisconnected}
-          onError={err => setErrorMsg(err?.message || 'LiveKit connection error.')}
-          onMediaDeviceFailure={(failure, kind) =>
-            setErrorMsg(describeMediaFailure(failure, kind))
-          }
+          onError={err => {
+            const msg = err?.message || 'LiveKit connection error.';
+            setErrorMsg(msg);
+            void reportStreamParticipantConnection(stream.id, 'reconnecting', msg, 'error').catch(() => undefined);
+          }}
+          onMediaDeviceFailure={(failure, kind) => {
+            const msg = describeMediaFailure(failure, kind);
+            setErrorMsg(msg);
+            void reportStreamParticipantConnection(stream.id, 'connected', msg, 'warning').catch(() => undefined);
+          }}
         >
           <StageRoomInner
             session={session}
+            streamId={stream.id}
             currentProfile={currentProfile}
             activeJoinRequests={activeJoinRequests}
             canModerateStage={canModerateStage}
@@ -666,6 +868,7 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
             forceDisconnectSignal={forceDisconnectSignal}
             onRemoveParticipant={onRemoveParticipant}
             onLeaveStage={() => {
+              manualDisconnectRef.current = true;
               setSession(null);
               void onLeaveStage?.();
             }}
@@ -793,11 +996,13 @@ export const LiveKitStageRoom: React.FC<LiveKitStageRoomProps> = ({
           <span>
             {connecting
               ? 'Authorizing Stage Session…'
-              : mode === 'host'
-                ? 'Connect Host Stage Studio'
-                : mode === 'speaker'
-                  ? 'Connect LiveKit Mic & Stage'
-                  : 'Listen & Watch Live Stage'}
+              : recoverableDrop
+                ? 'Reconnect to Stage'
+                : mode === 'host'
+                  ? 'Connect Host Stage Studio'
+                  : mode === 'speaker'
+                    ? 'Connect LiveKit Mic & Stage'
+                    : 'Listen & Watch Live Stage'}
           </span>
         </button>
       )}

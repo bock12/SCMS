@@ -329,6 +329,15 @@ export const StreamStageAndPrayerModerationPanel: React.FC<StreamStageAndPrayerM
                         ? ` · Expires ${new Date(req.expires_at).toLocaleTimeString([], { timeStyle: 'short' })}`
                         : ''}
                     </p>
+                    {(req.connection_state === 'grace_disconnected' || req.connection_state === 'reconnecting') && (
+                      <p className="text-[11px] font-semibold text-amber-700 tabular-nums">
+                        {req.connection_state === 'reconnecting'
+                          ? 'Speaker reconnecting to LiveKit stage…'
+                          : req.reconnect_grace_until
+                            ? `Temporary drop · Grace hold until ${new Date(req.reconnect_grace_until).toLocaleTimeString([], { timeStyle: 'short' })}`
+                            : 'Temporary drop · Holding stage slot briefly'}
+                      </p>
+                    )}
                   </div>
 
                   {canApproveStage ? (

@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { supabase } from './supabaseClient';
 import { supabaseDataClient, supabaseIntegrationEnabled, supabaseAuthEnabled } from './supabaseIntegration';
-import { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamDestination, ChatMessage, Ministry, MinistryJoinRequest, FinancialRecord, ChurchEvent, EventRegistration, EventCategory, EventTargetAudience, GivingConfig, EventRecurrence, EventOccurrence, OccurrenceOverride, EventRecurrenceRuleConfig, MonthRecurrenceOverride, ChurchProfile, MembershipStatus, PortalAccountStatus } from './types';
+import { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamAnalyticsSummary, StreamDestination, ChatMessage, Ministry, MinistryJoinRequest, FinancialRecord, ChurchEvent, EventRegistration, EventCategory, EventTargetAudience, GivingConfig, EventRecurrence, EventOccurrence, OccurrenceOverride, EventRecurrenceRuleConfig, MonthRecurrenceOverride, ChurchProfile, MembershipStatus, PortalAccountStatus } from './types';
 import { EventWorkspaceModal } from './EventWorkspaceModal';
 import { MemberTransfersAdminTab } from './MemberTransfersAdminTab';
 import { registerEventMember, registerEventGuest, cancelEventRegistration } from './eventRegistrationService';
@@ -21,10 +21,12 @@ import {
   buildStreamPrefillFromEvent,
   deleteChurchStream,
   DESTINATION_PROVIDER_META,
+  formatStreamDuration,
   getStreamById,
   listLinkableEvents,
   listStreamChatMessages,
   listStreamDestinationsSummaryMap,
+  listStreamOperationalSummaries,
   listStreams,
   parseBroadcastMediaUrl,
   saveChurchStream,
@@ -37,6 +39,7 @@ import {
 import { LiveStreamChatPanel } from './LiveStreamChatPanel';
 import { StreamDestinationsPanel } from './StreamDestinationsPanel';
 import { StreamStageAndPrayerModerationPanel } from './StreamStageAndPrayerModerationPanel';
+import { StreamReliabilityAndHistoryPanel } from './StreamReliabilityAndHistoryPanel';
 import { getCustomRoles, getRoleAssignments } from './roleService';
 import { hasEffectivePermission, hasAnyEffectivePermission, ADMIN_DASHBOARD_PERMISSION_KEYS, PERMISSION_LABELS, type PermissionResolution } from './permissionResolutionService';
 import { usePermissionResolution } from './usePermissionResolution';
@@ -5582,6 +5585,7 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [events, setEvents] = useState<ChurchEvent[]>([]);
   const [destinationsByStream, setDestinationsByStream] = useState<Record<string, StreamDestination[]>>({});
+  const [summariesByStream, setSummariesByStream] = useState<Record<string, StreamAnalyticsSummary>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -5630,16 +5634,22 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [streamRows, branchRes, eventRows] = await Promise.all([
+      const [streamRows, branchRes, eventRows, summaryRows] = await Promise.all([
         listStreams(),
         supabase.from('church_branches').select('*').order('name', { ascending: true }),
-        listLinkableEvents().catch(() => [] as ChurchEvent[])
+        listLinkableEvents().catch(() => [] as ChurchEvent[]),
+        listStreamOperationalSummaries().catch(() => [] as StreamAnalyticsSummary[])
       ]);
       const destMap = await listStreamDestinationsSummaryMap(streamRows.map(s => s.id));
+      const summaryMap: Record<string, StreamAnalyticsSummary> = {};
+      for (const item of summaryRows) {
+        summaryMap[item.stream_id] = item;
+      }
       setStreams(streamRows);
       setBranches((branchRes.data || []) as ChurchBranch[]);
       setEvents(eventRows);
       setDestinationsByStream(destMap);
+      setSummariesByStream(summaryMap);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to load church broadcasts.');
       setStreams([]);
@@ -5998,6 +6008,8 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
               ? events.find(ev => ev.id === stream.event_id) || null
               : null;
             const streamDests = destinationsByStream[stream.id] || [];
+            const summary = summariesByStream[stream.id];
+            const alertCount = (summary?.warning_events_count || 0) + (summary?.error_events_count || 0);
 
             return (
               <article
@@ -6081,6 +6093,28 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
                           </span>
                         </React.Fragment>
                       ))
+                    )}
+                    {summary?.duration_seconds ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">Duration {formatStreamDuration(summary.duration_seconds)}</span>
+                      </>
+                    ) : null}
+                    {summary && summary.recordings_count > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums text-indigo-700 font-semibold">
+                          {summary.published_recordings_count}/{summary.recordings_count} replay{summary.recordings_count === 1 ? '' : 's'}
+                        </span>
+                      </>
+                    )}
+                    {alertCount > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums text-amber-700 font-semibold">
+                          {alertCount} health alert{alertCount === 1 ? '' : 's'}
+                        </span>
+                      </>
                     )}
                   </div>
                 </div>
@@ -6819,6 +6853,14 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
             canViewPrivatePrayers={canViewPrivatePrayers}
             canManageStreams={canManageStreams}
             onStreamUpdated={setStream}
+          />
+
+          <StreamReliabilityAndHistoryPanel
+            stream={stream}
+            canManageStreams={canManageStreams}
+            canApproveStage={canApproveStage}
+            onStreamUpdated={setStream}
+            onPublishBroadcastReplay={() => updateStatus('archived')}
           />
         </div>
 

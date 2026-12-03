@@ -7,20 +7,24 @@ import {
   ShieldCheck, MapPin, Share2, ClipboardList, AlertCircle, Search, Filter, Plus, 
   CheckCircle2, Clock, Play, Radio, MessageSquare, Send, BookOpen, Heart, Sparkles, ChevronRight, ChevronLeft, ChevronDown, ArrowRight,
   Building2, Layers, Church, Gift, FileText, Download, Check, ShieldAlert, Award, Trophy, Star,
-  Printer, Upload, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft, ExternalLink
+  Printer, Upload, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft, ExternalLink, WifiOff
 } from 'lucide-react';
 import { supabase, resetLocalDatabase } from './supabaseClient';
 import { resolveMemberDataClient, supabaseAuthEnabled, supabaseDataClient, supabaseIntegrationEnabled } from './supabaseIntegration';
 import { getMemberTransfers } from './memberTransferService';
-import type { Profile, ChurchBranch, District, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, GivingConfig, DepartmentRequisition, RequisitionItem, MembershipStatus, PortalAccountStatus, AppRole } from './types';
+import type { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamRecording, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, GivingConfig, DepartmentRequisition, RequisitionItem, MembershipStatus, PortalAccountStatus, AppRole } from './types';
 import AdminDashboard, { StreamDetailsPage } from './AdminDashboard';
 import {
+  formatStreamDuration,
   incrementStreamViewCount,
   listStreamChatMessages,
+  listStreamRecordings,
   listStreams,
   parseBroadcastMediaUrl,
+  STREAM_RECORDINGS_UPDATED_EVENT,
   STREAMS_UPDATED_EVENT,
   subscribeToStreamChannel,
+  subscribeToStreamRecordings,
   subscribeToStreamsFeed
 } from './liveBroadcastService';
 import { LiveStreamChatPanel } from './LiveStreamChatPanel';
@@ -11334,13 +11338,18 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
   const initialTab = new URLSearchParams(location.search).get('tab') === 'past' ? 'past' : 'live';
   const [viewTab, setViewTab] = useState<'live' | 'past'>(initialTab);
   const [streams, setStreams] = useState<Stream[]>([]);
+  const [publishedRecordings, setPublishedRecordings] = useState<StreamRecording[]>([]);
   const [selectedLiveId, setSelectedLiveId] = useState<string | null>(null);
   const [selectedPastId, setSelectedPastId] = useState<string | null>(null);
+  const [selectedRecordingId, setSelectedRecordingId] = useState<string | null>(null);
   const [pastSearch, setPastSearch] = useState('');
   const [thumbErrors, setThumbErrors] = useState<Record<string, boolean>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewerCount, setViewerCount] = useState(1);
+  const [isNetworkOnline, setIsNetworkOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false
+  );
   const countedStreamsRef = useRef<Set<string>>(new Set());
   const selectedLiveIdRef = useRef<string | null>(null);
 
@@ -11355,6 +11364,18 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
     selectedLiveIdRef.current = selectedLiveId;
   }, [selectedLiveId]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsNetworkOnline(true);
+    const handleOffline = () => setIsNetworkOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   const filterVisibleStreams = (rows: Stream[]) =>
     rows.filter(
       s =>
@@ -11365,11 +11386,25 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
 
   const loadSanctuaryStreams = async (preferredLiveId?: string | null) => {
     try {
-      const visible = filterVisibleStreams(await listStreams());
+      const [rawStreams, rawRecordings] = await Promise.all([
+        listStreams(),
+        listStreamRecordings(null).catch(() => [] as StreamRecording[])
+      ]);
+      const visible = filterVisibleStreams(rawStreams);
       setStreams(visible);
+      setPublishedRecordings(rawRecordings);
+
+      const recordingsByStream: Record<string, StreamRecording[]> = {};
+      for (const rec of rawRecordings) {
+        if (!rec.is_published || (rec.status !== 'ready' && rec.status !== 'archived')) continue;
+        recordingsByStream[rec.stream_id] = recordingsByStream[rec.stream_id] || [];
+        recordingsByStream[rec.stream_id].push(rec);
+      }
 
       const liveOrScheduled = visible.filter(s => s.status === 'live' || s.status === 'scheduled');
-      const archivedOnly = visible.filter(s => s.status === 'archived');
+      const archivedOnly = visible.filter(
+        s => s.status === 'archived' || (s.status === 'ended' && (recordingsByStream[s.id]?.length || 0) > 0)
+      );
       const endedOnly = visible.filter(s => s.status === 'ended');
 
       setSelectedLiveId(prevId => {
@@ -11389,6 +11424,7 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
       });
     } catch {
       setStreams([]);
+      setPublishedRecordings([]);
     } finally {
       setLoading(false);
     }
@@ -11438,11 +11474,18 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
       }
     });
 
+    const unsubscribeRecordings = subscribeToStreamRecordings(null, () => {
+      void loadSanctuaryStreams(selectedLiveIdRef.current);
+    });
+
     window.addEventListener(STREAMS_UPDATED_EVENT, handleSync);
+    window.addEventListener(STREAM_RECORDINGS_UPDATED_EVENT, handleSync);
     window.addEventListener('storage', handleStorageSync);
     return () => {
       unsubscribeFeed();
+      unsubscribeRecordings();
       window.removeEventListener(STREAMS_UPDATED_EVENT, handleSync);
+      window.removeEventListener(STREAM_RECORDINGS_UPDATED_EVENT, handleSync);
       window.removeEventListener('storage', handleStorageSync);
     };
   }, [profile?.id]);
@@ -11461,20 +11504,39 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
     recentEndedStream ||
     null;
 
-  const pastVideos = streams.filter(s => s.status === 'archived');
+  const publishedRecordingsByStream: Record<string, StreamRecording[]> = {};
+  for (const rec of publishedRecordings) {
+    if (!rec.is_published || (rec.status !== 'ready' && rec.status !== 'archived')) continue;
+    publishedRecordingsByStream[rec.stream_id] = publishedRecordingsByStream[rec.stream_id] || [];
+    publishedRecordingsByStream[rec.stream_id].push(rec);
+  }
+
+  const pastVideos = streams.filter(
+    s => s.status === 'archived' || (s.status === 'ended' && (publishedRecordingsByStream[s.id]?.length || 0) > 0)
+  );
   const filteredPastVideos = pastVideos.filter(video => {
     const q = pastSearch.trim().toLowerCase();
     if (!q) return true;
+    const attachedTitles = (publishedRecordingsByStream[video.id] || [])
+      .map(rec => rec.recording_title || '')
+      .join(' ')
+      .toLowerCase();
     return (
       (video.title || '').toLowerCase().includes(q) ||
       (video.description || '').toLowerCase().includes(q) ||
-      (video.platform || '').toLowerCase().includes(q)
+      (video.platform || '').toLowerCase().includes(q) ||
+      attachedTitles.includes(q)
     );
   });
   const activePastVideo =
     pastVideos.find(v => v.id === selectedPastId) ||
     filteredPastVideos[0] ||
     pastVideos[0] ||
+    null;
+  const activePastRecordings = activePastVideo ? (publishedRecordingsByStream[activePastVideo.id] || []) : [];
+  const activePastRecording =
+    activePastRecordings.find(rec => rec.id === selectedRecordingId) ||
+    activePastRecordings[0] ||
     null;
 
   const displayedStream = viewTab === 'past' ? activePastVideo : activeLiveStream;
@@ -11559,9 +11621,12 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
   const liveMedia = activeLiveStream
     ? parseBroadcastMediaUrl(activeLiveStream.stream_url || activeLiveStream.embed_url, activeLiveStream.platform)
     : null;
+  const activePastPlaybackUrl = activePastRecording?.playback_url || activePastVideo?.stream_url || activePastVideo?.embed_url || '';
+  const isDirectVideoFile = /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(activePastPlaybackUrl);
   const pastMedia = activePastVideo
-    ? parseBroadcastMediaUrl(activePastVideo.stream_url || activePastVideo.embed_url, activePastVideo.platform)
+    ? parseBroadcastMediaUrl(activePastPlaybackUrl, activePastVideo.platform)
     : null;
+  const displayedDurationSeconds = activePastRecording?.duration_seconds ?? null;
 
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
@@ -11617,6 +11682,13 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
         </div>
       </div>
 
+      {!isNetworkOnline && (
+        <div className="p-3.5 rounded-2xl border border-amber-200 bg-amber-50 text-amber-900 text-xs font-semibold flex items-center gap-2">
+          <WifiOff size={15} className="text-amber-600 shrink-0" />
+          <span>Your internet connection dropped. Live Sanctuary will synchronize automatically once you are back online.</span>
+        </div>
+      )}
+
       {loading ? (
         <div className="p-12 text-center text-slate-400 text-sm">Loading sanctuary media…</div>
       ) : viewTab === 'past' ? (
@@ -11624,48 +11696,93 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
           {activePastVideo ? (
             <div className="space-y-4 min-w-0">
               <div className="aspect-video w-full bg-slate-950 rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl relative border border-slate-800">
-                {pastMedia?.valid && pastMedia.embedUrl ? (
+                {isDirectVideoFile && activePastPlaybackUrl ? (
+                  <video
+                    key={activePastRecording?.id || activePastVideo.id}
+                    src={activePastPlaybackUrl}
+                    poster={activePastVideo.thumbnail_url || undefined}
+                    controls
+                    playsInline
+                    className="w-full h-full bg-black"
+                  />
+                ) : pastMedia?.valid && pastMedia.embedUrl ? (
                   <iframe
-                    key={activePastVideo.id}
+                    key={activePastRecording?.id || activePastVideo.id}
                     src={pastMedia.embedUrl}
                     className="w-full h-full"
-                    title={activePastVideo.title}
+                    title={activePastRecording?.recording_title || activePastVideo.title}
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
                   />
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center text-center p-6 text-white bg-slate-900">
                     <Video size={36} className="text-indigo-400 mb-3" />
-                    <h3 className="text-lg font-black">{activePastVideo.title}</h3>
+                    <h3 className="text-lg font-black">{activePastRecording?.recording_title || activePastVideo.title}</h3>
                     <p className="text-xs text-slate-300 mt-1 max-w-md">
-                      This archived entry does not have a playable embed URL yet.
+                      This archived entry does not have a playable replay URL yet.
                     </p>
                   </div>
                 )}
               </div>
 
+              {activePastRecordings.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {activePastRecordings.map(rec => {
+                    const isSelectedRec = activePastRecording?.id === rec.id;
+                    return (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        onClick={() => setSelectedRecordingId(rec.id)}
+                        className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 ${
+                          isSelectedRec
+                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Play size={12} />
+                        <span>{rec.recording_title}</span>
+                        {rec.duration_seconds ? (
+                          <span className="tabular-nums opacity-80">({formatStreamDuration(rec.duration_seconds)})</span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-start justify-between gap-4 min-w-0">
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-medium">
-                    <span className="font-bold text-indigo-700">On-Demand Sermon Replay</span>
+                    <span className="font-bold text-indigo-700">
+                      {activePastRecording ? 'Published Recording Replay' : 'On-Demand Sermon Replay'}
+                    </span>
                     <span aria-hidden="true">·</span>
                     <span className="uppercase">{activePastVideo.platform}</span>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">
                       {new Date(activePastVideo.scheduled_start).toLocaleDateString([], { dateStyle: 'medium' })}
                     </span>
+                    {displayedDurationSeconds ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{formatStreamDuration(displayedDurationSeconds)}</span>
+                      </>
+                    ) : null}
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">{(activePastVideo.view_count ?? 0).toLocaleString()} views</span>
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-black text-slate-900 break-words">{activePastVideo.title}</h3>
+                  <h3 className="text-xl sm:text-2xl font-black text-slate-900 break-words">
+                    {activePastRecording?.recording_title || activePastVideo.title}
+                  </h3>
                   {activePastVideo.description && (
                     <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-3xl">{activePastVideo.description}</p>
                   )}
                 </div>
 
-                {pastMedia?.valid && pastMedia.watchUrl && (
+                {(pastMedia?.valid && pastMedia.watchUrl) || (isDirectVideoFile && activePastPlaybackUrl) ? (
                   <a
-                    href={pastMedia.watchUrl}
+                    href={(pastMedia?.watchUrl || activePastPlaybackUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
@@ -11673,7 +11790,7 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
                     <span>Open Source</span>
                     <ExternalLink size={13} />
                   </a>
-                )}
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -11711,16 +11828,22 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {filteredPastVideos.map(video => {
-                  const media = parseBroadcastMediaUrl(video.stream_url || video.embed_url, video.platform);
+                  const attached = publishedRecordingsByStream[video.id] || [];
+                  const primaryRec = attached[0] || null;
+                  const media = parseBroadcastMediaUrl(primaryRec?.playback_url || video.stream_url || video.embed_url, video.platform);
                   const thumbSrc = video.thumbnail_url || media.suggestedThumbnailUrl || '';
                   const showThumb = Boolean(thumbSrc) && !thumbErrors[video.id];
                   const isSelected = activePastVideo?.id === video.id;
+                  const cardDuration = primaryRec?.duration_seconds ?? null;
 
                   return (
                     <button
                       key={video.id}
                       type="button"
-                      onClick={() => setSelectedPastId(video.id)}
+                      onClick={() => {
+                        setSelectedPastId(video.id);
+                        setSelectedRecordingId(primaryRec?.id || null);
+                      }}
                       className={`text-left bg-white rounded-2xl border overflow-hidden transition-colors cursor-pointer flex flex-col ${
                         isSelected ? 'border-indigo-600 ring-2 ring-indigo-600/20' : 'border-slate-200 hover:border-slate-300'
                       }`}
@@ -11745,12 +11868,17 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
                             <Play size={13} fill="currentColor" />
                             <span>{isSelected ? 'Playing' : 'Watch Replay'}</span>
                           </span>
+                          {cardDuration ? (
+                            <span className="text-white/90 text-[11px] font-semibold tabular-nums">
+                              {formatStreamDuration(cardDuration)}
+                            </span>
+                          ) : null}
                         </div>
                       </div>
 
                       <div className="p-4 space-y-1.5 flex-1 flex flex-col justify-between min-w-0">
                         <div className="space-y-1 min-w-0">
-                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 font-medium">
                             <span className="uppercase">{video.platform}</span>
                             <span aria-hidden="true">·</span>
                             <span className="tabular-nums">
@@ -11758,6 +11886,14 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
                             </span>
                             <span aria-hidden="true">·</span>
                             <span className="tabular-nums">{(video.view_count ?? 0).toLocaleString()} views</span>
+                            {attached.length > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-indigo-700 font-semibold tabular-nums">
+                                  {attached.length} recording{attached.length === 1 ? '' : 's'}
+                                </span>
+                              </>
+                            )}
                           </div>
                           <h4 className="text-sm font-black text-slate-900 line-clamp-2 break-words">{video.title}</h4>
                         </div>

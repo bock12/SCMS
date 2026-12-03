@@ -188,6 +188,13 @@ export interface Stream {
   event_occurrence_date?: string | null;
   livekit_room_name?: string | null;
   stage_enabled?: boolean;
+  livekit_room_status?: 'idle' | 'active' | 'ended' | 'reconciled_error';
+  livekit_active_participants?: number;
+  livekit_last_webhook_at?: string | null;
+  livekit_last_synced_at?: string | null;
+  peak_concurrent_viewers?: number;
+  recording_status?: 'none' | 'recording' | 'processing' | 'ready' | 'failed';
+  last_error?: string | null;
 }
 
 export type StreamDestinationProvider =
@@ -297,6 +304,12 @@ export type StreamJoinRequestStatus =
   | 'removed'
   | 'expired';
 
+export type StreamParticipantConnectionState =
+  | 'offline'
+  | 'connected'
+  | 'reconnecting'
+  | 'grace_disconnected';
+
 export interface StreamJoinRequest {
   id: string;
   stream_id: string;
@@ -309,6 +322,10 @@ export interface StreamJoinRequest {
   expires_at?: string | null;
   stage_joined_at?: string | null;
   stage_left_at?: string | null;
+  connection_state?: StreamParticipantConnectionState;
+  disconnected_at?: string | null;
+  reconnect_grace_until?: string | null;
+  last_connected_at?: string | null;
   created_at: string;
   updated_at: string;
   member_first_name?: string;
@@ -339,6 +356,100 @@ export interface LiveKitStageTokenResponse {
   ttlSeconds: number;
   expiresAt: string;
   error?: string;
+}
+
+export type StreamRecordingProvider =
+  | 'livekit_egress'
+  | 'youtube_dvr'
+  | 'obs_local'
+  | 'manual_url';
+
+export type StreamRecordingStatus =
+  | 'recording'
+  | 'processing'
+  | 'ready'
+  | 'failed'
+  | 'archived';
+
+export interface StreamRecording {
+  id: string;
+  stream_id: string;
+  recording_title: string;
+  provider: StreamRecordingProvider;
+  external_egress_id?: string | null;
+  playback_url?: string | null;
+  storage_path?: string | null;
+  status: StreamRecordingStatus;
+  duration_seconds?: number | null;
+  file_size_bytes?: number | null;
+  started_at: string;
+  ended_at?: string | null;
+  is_published: boolean;
+  metadata?: Record<string, any>;
+  created_by_profile_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type StreamOperationalSource =
+  | 'livekit_webhook'
+  | 'livekit_sync'
+  | 'client_rtc'
+  | 'lifecycle'
+  | 'destination';
+
+export type StreamOperationalSeverity = 'info' | 'warning' | 'error';
+
+export interface StreamOperationalEvent {
+  id: string;
+  stream_id: string;
+  branch_id?: string | null;
+  source: StreamOperationalSource;
+  severity: StreamOperationalSeverity;
+  event_type: string;
+  message: string;
+  external_event_id?: string | null;
+  actor_profile_id?: string | null;
+  details?: Record<string, any>;
+  created_at: string;
+}
+
+export interface StreamAnalyticsSummary {
+  stream_id: string;
+  title: string;
+  status: Stream['status'];
+  view_count: number;
+  peak_concurrent_viewers: number;
+  chat_messages_count: number;
+  prayer_requests_count: number;
+  stage_participants_count: number;
+  active_stage_speakers_count: number;
+  recordings_count: number;
+  published_recordings_count: number;
+  warning_events_count: number;
+  error_events_count: number;
+  duration_seconds?: number | null;
+  livekit_room_status: 'idle' | 'active' | 'ended' | 'reconciled_error';
+  livekit_active_participants: number;
+  recording_status: 'none' | 'recording' | 'processing' | 'ready' | 'failed';
+  last_error?: string | null;
+  livekit_last_webhook_at?: string | null;
+  livekit_last_synced_at?: string | null;
+}
+
+export interface LiveKitRoomSyncResult {
+  ok: boolean;
+  enforcedOnLiveKit: boolean;
+  roomName: string;
+  reconciliation: {
+    stream_id: string;
+    room_status: 'idle' | 'active' | 'ended' | 'reconciled_error';
+    active_participants: number;
+    connected_requests: number;
+    grace_disconnected: number;
+    expired_requests: number;
+    synced_at: string;
+  };
 }
 
 
