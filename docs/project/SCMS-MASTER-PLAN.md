@@ -236,4 +236,4 @@ The repository documents are the source of truth; do not rely on a stale chat su
 
 | Date (UTC) | Update |
 |---|---|
-| 2026-12-03 | Replaced the initial phase-only outline with a source-backed whole-product inventory, dependency roadmap, release milestones and linked module plans. Assessment baseline: `b4658e56e13ef0621891b9e28d04d188c923f1fb`. |
+| 2026-12-03 | Replaced the initial phase-only outline with a source-backed whole-product inventory, dependency roadmap, release milestones and linked module plans. Assessment baseline: `b4658e56e13ef0621891b9e28d04d188c923f1fb`; roadmap commit: `4ded2bf3da81cc7aa8742dffeb5a7b982bb26761`. |
