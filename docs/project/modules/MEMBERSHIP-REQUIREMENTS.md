@@ -1,6 +1,6 @@
 # SCMS Membership Module — Requirements and Functionality Specification
 
-- **Status:** Draft for product-owner review
+- **Status:** Requirements agreed; household model decision approved
 - **Product scope:** One church; initially one branch, with support for additional branches of the same church later
 - **Related decisions:** ADR-0001 (Unified Member Directory and Optional Portal Access); ADR-0002 (Server-Side Member Directory Authorization)
 - **Discovery baseline:** Repository code and module records reviewed through `main` at `46dc443096046e9b7fedeb6c5f998c89e396cdf8`; latest `main` documentation checkpoint: `4ef083c15961d5ff0cc54bc5e79284f6147203e4`
@@ -154,16 +154,18 @@ Required capabilities:
 - Prevent accidental duplicate or contradictory household links according to the agreed household model.
 - Apply privacy and authorization controls to sensitive household/family information.
 
-Product decisions still required:
-- Can one person belong to more than one active household at a time?
-- Can household members have different home branches?
-- If a household head transfers branch, does the household record remain at its current branch, move, or become branch-neutral?
-- Are household records mandatory for some members or always optional?
-- Which relationship types and household fields are required?
-- Should children/dependants without formal membership be stored as member records, household-only people, or both?
-- What is the policy for split, merged or dissolved households and historical relationships?
+Approved household model decision:
+- A person may belong to **one active household at a time**.
+- Members of one household may have **different home branches**.
+- A household is not automatically moved when its head or another member transfers branch. Household identity and membership remain independent of each individual's home branch.
+- Household membership is optional; creating a member does not require a household.
+- Household records must preserve history when membership changes or a household is archived.
 
-Until these decisions are agreed, the implementation must not assume that household and member branch are always identical or that every person can have only one household.
+Still to be confirmed before the household work package is implemented:
+- Required household fields and relationship types beyond the core spouse/child/parent/guardian/dependant set.
+- Whether children/dependants without formal church membership are represented as member records or household-only people.
+- Split/merge/dissolution policy and whether a household can be reactivated.
+- Household-level address/contact precedence and privacy rules.
 
 ### 4.6 Membership Reporting and Administration
 
