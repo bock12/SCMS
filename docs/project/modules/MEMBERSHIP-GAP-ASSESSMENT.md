@@ -1,6 +1,6 @@
 # SCMS Membership Module — Current Implementation and Gap Assessment
 
-- **Status:** Draft for product-owner review
+- **Status:** Assessment reviewed; household model decision approved
 - **Repository:** `bock12/SCMS`
 - **Current branch:** `main`
 - **Latest branch head checked:** `4ef083c15961d5ff0cc54bc5e79284f6147203e4`
@@ -132,13 +132,20 @@ These are planning categories only; sequencing and scope should be finalized aft
 
 ## 8. Decisions and confirmations required
 
-Before a detailed implementation plan is written, confirm:
-- Whether the proposed membership statuses and lifecycle rules match church practice.
-- Household rules: one active household per person or multiple; cross-branch household membership; household branch behavior after transfers; treatment of children/dependants without membership; household split/merge history.
+The product owner has approved the following household model for planning:
+- One active household per person at a time.
+- Household members may have different home branches.
+- Household identity is independent of any member's home branch; transferring a member does not automatically transfer the household.
+- Household membership is optional.
+- Household changes and archival must preserve history.
+
+Remaining decisions to settle during the relevant work packages:
+- Exact household fields, relationship catalogue, child/dependant representation and split/merge/dissolution policy.
 - Whether import/export, member cards and printable profiles are first-release scope.
 - Required/optional/sensitive member fields and duplicate-contact override policy.
 - Transfer reviewer rules and the treatment of ministry, cell and leadership appointments after transfer.
 - Whether districts are relevant to Membership access now or only when the church expands its branch structure.
+- Final semantics and approval requirements for membership status transitions.
 
 ## 9. Recommendation
 
