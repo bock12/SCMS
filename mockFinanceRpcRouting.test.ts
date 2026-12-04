@@ -22,6 +22,40 @@ beforeEach(() => {
 });
 
 describe('supabaseClient mock finance RPC routing', () => {
+
+  test('fails closed for transaction creation through the public mock client when finance setup is missing', async () => {
+    const signIn = await supabase.auth.signInWithPassword({
+      email: 'admin@faithconnect.church',
+      password: 'password123'
+    });
+    expect(signIn.error).toBeNull();
+
+    const branches = await supabase.from('church_branches').select('id').limit(1);
+    const branchId = branches.data?.[0]?.id ?? 'branch-main';
+
+    const result = await supabase.rpc('create_financial_document_transaction_idempotent', {
+      p_document_type: 'receipt',
+      p_transaction_date: '2026-12-04',
+      p_branch_id: branchId,
+      p_profile_id: null,
+      p_party_name: 'Unconfigured receipt',
+      p_amount: 100,
+      p_currency_code: 'SLL',
+      p_payment_method: 'cash',
+      p_financial_account_id: 'missing-cash-account',
+      p_category_account_id: 'missing-income-account',
+      p_fund_id: null,
+      p_external_reference: null,
+      p_description: 'Must not be recorded without accounting setup',
+      p_exchange_rate_to_base: 1,
+      p_idempotency_key: '00000000-0000-4000-8000-000000000099'
+    });
+
+    expect(result.data).toBeNull();
+    expect(result.error).not.toBeNull();
+    expect(result.error?.message).not.toContain('Mock RPC function not implemented');
+  });
+
   test('routes requisition and event-budget RPCs to mockFinanceRpc instead of failing as unimplemented', async () => {
     const signIn = await supabase.auth.signInWithPassword({
       email: 'admin@faithconnect.church',
