@@ -154,18 +154,18 @@ Requirements:
 9. Mock tests and disposable PostgreSQL tests cover authorized and unauthorized actors, invalid scope, inactive/archived branches, duplicate bootstrap, and cross-branch operations.
 10. No test or documentation claim implies that live Supabase is connected or that a migration is deployed.
 
-## 7. Product-owner decisions required before the implementation plan
+## 7. Confirmed product decisions
 
-The current code and prior module summary do not settle these product choices. They must be confirmed rather than inferred:
+The product owner approved the following decisions on 2026-12-04. These govern the implementation plan:
 
-1. **Districts:** Should districts remain an optional grouping layer in the first release, or should the product operate only with church and branch?
-2. **Main branch vs district HQ:** Should there be exactly one church-wide main branch, while each district may separately have one district HQ? The current schema distinguishes a standalone main branch from per-district HQ branches, which can produce more than one branch marked `is_main_branch`.
-3. **Branch lifecycle:** Should a branch be deactivated/archived rather than deleted once created? What conditions permit reactivation?
-4. **Branch settings:** Should phone, email, service times, logo, geofence and local operating details be configurable per branch, or should these remain church-wide settings?
-5. **Church profile leadership:** Is the senior pastor field descriptive church branding only, or should it be derived from a formal leadership appointment?
-6. **Initial bootstrap:** Should the church's initial main branch be mandatory, and what minimum fields are required to complete setup?
-7. **Country and currency:** Should church country/base currency be set once at church level, with branch country inherited by default, or can branches independently configure country/currency?
-8. **Audit visibility:** Which church/branch/district administrators should be able to view the history of structural and settings changes?
+1. **Districts:** Retain districts as an optional grouping layer in the first release. Branches may remain standalone.
+2. **Main branch vs district HQ:** Enforce exactly one active church-wide main branch. Each district may independently have one district HQ branch. A district HQ is not a second church-wide main branch; model these as distinct concepts/fields or equivalent constraints.
+3. **Branch lifecycle:** Prefer deactivation and archival over deletion. Existing branches should not be hard-deleted once created. Reactivation is allowed only through an authorized, audited workflow after validation of dependencies and readiness to resume operations.
+4. **Branch settings:** Support branch-specific contacts, service times and locations. Church identity and branding remain church-wide. Other branch-specific operational settings (such as logo/geofence) must be justified by module requirements rather than copied automatically.
+5. **Church profile leadership:** Senior pastor information in church branding is descriptive display information. Formal leadership appointments remain separately governed records and do not silently update branding or portal roles.
+6. **Initial setup:** Require one active church-wide main branch before setup is considered complete. Setup must be idempotent. The implementation plan must define and validate the minimum required church and branch fields.
+7. **Country and currency:** Church country and base currency are configured at church level. Branch country inherits the church country by default but can be overridden. Branches do not independently set the church's accounting base currency.
+8. **Audit visibility:** Church administrators may view church-wide structural/settings audit history. District administrators may view only history within their assigned districts. Branch-scoped users receive no broader governance audit access unless separately authorized.
 
 ## 8. Dependencies
 
