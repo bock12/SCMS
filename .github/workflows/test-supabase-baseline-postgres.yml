@@ -72,6 +72,7 @@ on:
       - "supabase/migrations/20261202000700_stream_prayer_and_stage_workflows.sql"
       - "supabase/migrations/20261202000800_livekit_stage_token_authorization.sql"
       - "supabase/migrations/20261203000100_live_broadcast_reliability_and_history.sql"
+      - "supabase/migrations/20261204000100_mem_02_directory_self_service_and_pagination.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
       - "supabase/tests/ministry_roster_lifecycle.sql"
@@ -1361,6 +1362,9 @@ jobs:
 
       - name: Secure ministry join request lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261124200000_secure_ministry_join_request_lifecycle.sql
+
+      - name: Apply MEM-02 member directory self-service, parity, and pagination APIs
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261204000100_mem_02_directory_self_service_and_pagination.sql
 
       - name: Prepare authenticated member directory test fixture
         run: |

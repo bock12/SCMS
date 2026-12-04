@@ -1,29 +1,19 @@
 import type { Profile } from './types';
-import { supabase } from './supabaseClient';
-import { resolveMemberDataClient } from './supabaseIntegration';
-import { mapCanonicalProfileToProfile } from './memberProfileMapper';
+import { getMembers } from './memberService';
 
 export interface DirectoryMember extends Profile {
   has_login_credentials: boolean;
 }
 
 /**
- * The unified church directory reads from canonical `profiles`.
+ * Legacy compatibility wrapper over canonical `getMembers()`.
  * Portal access is indicated strictly by a linked `auth_user_id`.
  */
 export async function getDirectoryMembers(): Promise<DirectoryMember[]> {
-  const client = resolveMemberDataClient(supabase);
-  const { data, error } = await client
-    .from('profiles')
-    .select('*')
-    .order('first_name', { ascending: true });
-
-  if (error) throw error;
-
-  return ((data || []) as any[]).map(row => {
-    const profile = 'portal_access_status' in row && 'record_status' in row
-      ? mapCanonicalProfileToProfile(row)
-      : row as Profile;
-    return { ...profile, has_login_credentials: Boolean(profile.auth_user_id) };
-  });
+  const members = await getMembers();
+  return members.map(profile => ({
+    ...profile,
+    has_login_credentials: Boolean(profile.auth_user_id)
+  }));
 }
+

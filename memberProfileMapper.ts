@@ -146,3 +146,58 @@ export function mapProfileInputToCanonicalUpdate(input: Partial<{
   if (input.marriage_date !== undefined) update.marriage_date = input.marriage_date;
   return update;
 }
+
+export interface SelfProfileUpdateInput {
+  first_name?: string;
+  last_name?: string;
+  phone?: string | null;
+  gender?: Profile['gender'] | null;
+  avatar_url?: string | null;
+  date_of_birth?: string | null;
+  marital_status?: Profile['marital_status'] | null;
+  marriage_date?: string | null;
+}
+
+export const SELF_SERVICE_PROFILE_FIELDS = [
+  'first_name',
+  'last_name',
+  'phone',
+  'gender',
+  'avatar_url',
+  'date_of_birth',
+  'marital_status',
+  'marriage_date'
+] as const;
+
+/** Strict self-service profile whitelist: excludes membership, milestones, branch, role, email, and portal auth fields. */
+export function mapSelfProfileInputToCanonicalUpdate(
+  input: SelfProfileUpdateInput
+): Pick<
+  CanonicalProfileUpdate,
+  'first_name' | 'last_name' | 'phone' | 'gender' | 'avatar_url' | 'date_of_birth' | 'marital_status' | 'marriage_date'
+> {
+  const update: Pick<
+    CanonicalProfileUpdate,
+    'first_name' | 'last_name' | 'phone' | 'gender' | 'avatar_url' | 'date_of_birth' | 'marital_status' | 'marriage_date'
+  > = {};
+
+  if (input.first_name !== undefined) update.first_name = input.first_name.trim();
+  if (input.last_name !== undefined) update.last_name = input.last_name.trim();
+  if (input.phone !== undefined) update.phone = input.phone?.trim() || null;
+  if (input.gender !== undefined) update.gender = input.gender ?? null;
+  if (input.avatar_url !== undefined) update.avatar_url = input.avatar_url?.trim() || null;
+  if (input.date_of_birth !== undefined) update.date_of_birth = input.date_of_birth || null;
+  if (input.marital_status !== undefined) {
+    update.marital_status = input.marital_status ?? null;
+    if (input.marital_status !== 'Married') {
+      update.marriage_date = null;
+    } else if (input.marriage_date !== undefined) {
+      update.marriage_date = input.marriage_date || null;
+    }
+  } else if (input.marriage_date !== undefined) {
+    update.marriage_date = input.marriage_date || null;
+  }
+
+  return update;
+}
+

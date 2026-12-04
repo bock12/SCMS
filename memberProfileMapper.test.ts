@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  SELF_SERVICE_PROFILE_FIELDS,
   mapCanonicalProfileToProfile,
   mapProfileInputToCanonicalInsert,
-  mapProfileInputToCanonicalUpdate
+  mapProfileInputToCanonicalUpdate,
+  mapSelfProfileInputToCanonicalUpdate
 } from './memberProfileMapper';
 import type { CanonicalProfileRow } from './memberProfileMapper';
 
@@ -91,5 +93,57 @@ describe('canonical member profile mapping', () => {
     expect('portal_access_status' in update).toBe(false);
     expect('primary_role' in update).toBe(false);
     expect('branch_id' in update).toBe(false);
+  });
+
+  test('whitelists only the 8 self-service fields and clears marriage_date unless Married', () => {
+    expect([...SELF_SERVICE_PROFILE_FIELDS].sort()).toEqual([
+      'avatar_url',
+      'date_of_birth',
+      'first_name',
+      'gender',
+      'last_name',
+      'marital_status',
+      'marriage_date',
+      'phone'
+    ]);
+
+    const marriedUpdate = mapSelfProfileInputToCanonicalUpdate({
+      first_name: '  Grace ',
+      last_name: '  Campbell ',
+      phone: ' +15551112222 ',
+      gender: 'female',
+      avatar_url: ' https://example.org/avatar.png ',
+      date_of_birth: '1994-05-12',
+      marital_status: 'Married',
+      marriage_date: '2020-08-14',
+      // Attempted protected keys cast through any
+      ...({
+        membership_date: '2000-01-01',
+        membership_status: 'suspended',
+        baptism_date: '2010-01-01',
+        branch_id: 'branch-2',
+        email: 'hack@example.org',
+        auth_user_id: 'other-id',
+        primary_role: 'super_admin'
+      } as any)
+    });
+
+    expect(marriedUpdate).toEqual({
+      first_name: 'Grace',
+      last_name: 'Campbell',
+      phone: '+15551112222',
+      gender: 'female',
+      avatar_url: 'https://example.org/avatar.png',
+      date_of_birth: '1994-05-12',
+      marital_status: 'Married',
+      marriage_date: '2020-08-14'
+    });
+
+    const singleUpdate = mapSelfProfileInputToCanonicalUpdate({
+      marital_status: 'Single',
+      marriage_date: '2020-08-14'
+    });
+    expect(singleUpdate.marital_status).toBe('Single');
+    expect(singleUpdate.marriage_date).toBeNull();
   });
 });

@@ -76,7 +76,7 @@ const initialRolePermissions = [
   ['super_admin', ['view_members','manage_members','manage_member_transfers','manage_roles','manage_branches','manage_ministries','manage_events','manage_attendance','manage_welfare','view_audit_logs']],
   ['admin', ['view_members','manage_members','manage_member_transfers','manage_roles','manage_branches','manage_ministries','manage_events','manage_attendance','manage_welfare','view_audit_logs']],
   ['district_admin', ['view_members','manage_members','manage_member_transfers','manage_roles','manage_branches','manage_ministries','manage_events','manage_attendance','manage_welfare']],
-  ['pastor', ['view_members','manage_ministries','manage_events','manage_attendance','manage_welfare']],
+  ['pastor', ['view_members','manage_members','manage_ministries','manage_events','manage_attendance','manage_welfare']],
   ['leader', ['submit_requisitions']],
   ['pastor', ['submit_requisitions']],
   ['super_admin', ['approve_requisitions']],
@@ -1467,6 +1467,8 @@ class LocalQueryBuilder {
   private orderField?: string;
   private orderAscending = true;
   private limitCount?: number;
+  private rangeFrom?: number;
+  private rangeTo?: number;
   private isCountExact = false;
   private isHead = false;
   private isSingle = false;
@@ -1528,6 +1530,12 @@ class LocalQueryBuilder {
 
   limit(count: number) {
     this.limitCount = count;
+    return this;
+  }
+
+  range(from: number, to: number) {
+    this.rangeFrom = from;
+    this.rangeTo = to;
     return this;
   }
 
@@ -1713,7 +1721,9 @@ class LocalQueryBuilder {
       });
     }
 
-    if (this.limitCount !== undefined) {
+    if (this.rangeFrom !== undefined && this.rangeTo !== undefined) {
+      result = result.slice(this.rangeFrom, this.rangeTo + 1);
+    } else if (this.limitCount !== undefined) {
       result = result.slice(0, this.limitCount);
     }
 
@@ -6749,6 +6759,435 @@ export const supabase = {
           };
         });
       return { data: summaries, error: null };
+    }
+
+    const actorHasProfilePermission = (permissionKey: string, branchId: string | null) =>
+      getActorAssignmentsForPermission(permissionKey).some((assignment: any) => {
+        if (assignment.scope_type === 'church') return true;
+        if (!branchId) return false;
+        if (assignment.scope_type === 'branch') return assignment.branch_id === branchId;
+        if (assignment.scope_type === 'district') {
+          const branch = (localDb.church_branches || []).find((item: any) => item.id === branchId);
+          return Boolean(branch?.district_id) && assignment.district_id === branch.district_id;
+        }
+        return false;
+      });
+
+    const isMockIsoDate = (value: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const parsed = new Date(value + 'T00:00:00.000Z');
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    };
+
+    const assertMockUniqueContacts = (
+      emailValue: string | null,
+      phoneValue: string | null,
+      excludeProfileId?: string
+    ): { code: string; message: string } | null => {
+      const profilesList = (localDb.profiles || []).filter(
+        (p: any) =>
+          p.id !== excludeProfileId &&
+          (p.record_status || 'active') === 'active' &&
+          (p.membership_status || 'active') !== 'archived'
+      );
+      const cleanEmail = (emailValue || '').trim().toLowerCase();
+      if (cleanEmail) {
+        if (profilesList.some((p: any) => (p.email || '').trim().toLowerCase() === cleanEmail)) {
+          return { code: '23505', message: 'A member with this email address is already registered.' };
+        }
+      }
+      const normalizedPhone = String(phoneValue || '').replace(/[^0-9+]/g, '');
+      if (normalizedPhone.length > 5) {
+        if (
+          profilesList.some((p: any) => {
+            const other = String(p.phone || '').replace(/[^0-9+]/g, '');
+            return other.length > 5 && other === normalizedPhone;
+          })
+        ) {
+          return { code: '23505', message: 'A member with this phone number is already registered.' };
+        }
+      }
+      return null;
+    };
+
+    const resolveMockPrimaryRole = (profileId: string): string => {
+      const nowTs = Date.now();
+      const matchingAssignments = (localDb.profile_role_assignments || [])
+        .filter((assignment: any) => {
+          if (assignment.profile_id !== profileId || !assignment.is_active) return false;
+          if (assignment.assigned_at && new Date(assignment.assigned_at).getTime() > nowTs) return false;
+          if (assignment.expires_at && new Date(assignment.expires_at).getTime() <= nowTs) return false;
+          return (localDb.roles || []).some((role: any) => role.id === assignment.role_id && role.is_active);
+        })
+        .sort((a: any, b: any) => String(b.assigned_at || '').localeCompare(String(a.assigned_at || '')));
+      if (matchingAssignments.length === 0) return 'member';
+      const role = (localDb.roles || []).find((item: any) => item.id === matchingAssignments[0].role_id);
+      return role?.name || 'member';
+    };
+
+    if (functionName === 'create_member_profile') {
+      const payload = args.p_member;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { data: null, error: { code: '22023', message: 'A JSON object of member details is required.' } };
+      }
+      const allowedCreateKeys = new Set([
+        'first_name', 'last_name', 'branch_id', 'email', 'phone', 'gender', 'avatar_url',
+        'membership_date', 'membership_status', 'is_baptized', 'baptism_date',
+        'baptized_by_profile_id', 'baptized_by_name_snapshot', 'date_of_birth',
+        'marital_status', 'marriage_date'
+      ]);
+      if (Object.keys(payload).some(k => !allowedCreateKeys.has(k))) {
+        return { data: null, error: { code: '22023', message: 'Member payload contains unsupported or protected fields.' } };
+      }
+      const firstName = String(payload.first_name || '').trim();
+      const lastName = String(payload.last_name || '').trim();
+      const branchId = payload.branch_id ? String(payload.branch_id).trim() : null;
+      if (!firstName || !lastName || firstName.length > 120 || lastName.length > 120) {
+        return { data: null, error: { code: '22023', message: 'First name and last name are required and must not exceed 120 characters.' } };
+      }
+      if (!branchId) {
+        return { data: null, error: { code: '22023', message: 'An active home branch is required.' } };
+      }
+      const branch = (localDb.church_branches || []).find((b: any) => b.id === branchId && (b.status || 'active') === 'active');
+      if (!branch) {
+        return { data: null, error: { code: '23503', message: 'The selected branch does not exist or is inactive.' } };
+      }
+      if (!actorHasProfilePermission('manage_members', branchId)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to add members to this branch.' } };
+      }
+      const cleanEmail = payload.email ? String(payload.email).trim().toLowerCase() || null : null;
+      const cleanPhone = payload.phone ? String(payload.phone).trim() || null : null;
+      if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { data: null, error: { code: '22023', message: 'Enter a valid email address.' } };
+      }
+      if (payload.gender != null && !['male', 'female', 'other'].includes(payload.gender)) {
+        return { data: null, error: { code: '22023', message: 'Invalid gender value.' } };
+      }
+      const membershipStatus = payload.membership_status || 'active';
+      if (!['active', 'inactive', 'suspended', 'transferred', 'archived'].includes(membershipStatus)) {
+        return { data: null, error: { code: '22023', message: 'Invalid membership status.' } };
+      }
+      if (payload.marital_status != null && !['Single', 'Married', 'Widowed', 'Divorced'].includes(payload.marital_status)) {
+        return { data: null, error: { code: '22023', message: 'Invalid marital status.' } };
+      }
+      const membershipDate = payload.membership_date || new Date().toISOString().slice(0, 10);
+      if (!isMockIsoDate(membershipDate)) {
+        return { data: null, error: { code: '22023', message: 'A valid membership date is required (YYYY-MM-DD).' } };
+      }
+      if (payload.date_of_birth != null) {
+        if (!isMockIsoDate(payload.date_of_birth) || payload.date_of_birth > new Date().toISOString().slice(0, 10)) {
+          return { data: null, error: { code: '22023', message: 'Date of birth cannot be in the future.' } };
+        }
+      }
+      const isBaptized = Boolean(payload.is_baptized);
+      if (!isBaptized && payload.baptism_date != null) {
+        return { data: null, error: { code: '22023', message: 'A baptism date cannot be set when the member is not baptized.' } };
+      }
+      const contactErr = assertMockUniqueContacts(cleanEmail, cleanPhone);
+      if (contactErr) return { data: null, error: contactErr };
+
+      const nowIso = new Date().toISOString();
+      const created = sanitizeProfileRecord({
+        id: createMockUuid(),
+        auth_user_id: null,
+        branch_id: branchId,
+        first_name: firstName,
+        last_name: lastName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        gender: payload.gender ?? null,
+        avatar_url: payload.avatar_url ?? null,
+        portal_access_status: 'not_invited',
+        membership_status: membershipStatus,
+        membership_date: membershipDate,
+        is_baptized: isBaptized,
+        baptism_date: isBaptized ? (payload.baptism_date ?? null) : null,
+        baptized_by_profile_id: isBaptized ? (payload.baptized_by_profile_id ?? null) : null,
+        baptized_by_name_snapshot: isBaptized ? (payload.baptized_by_name_snapshot ?? null) : null,
+        date_of_birth: payload.date_of_birth ?? null,
+        marital_status: payload.marital_status ?? null,
+        marriage_date: payload.marital_status === 'Married' ? (payload.marriage_date ?? null) : null,
+        record_status: 'active',
+        created_at: nowIso,
+        updated_at: nowIso
+      });
+      localDb.profiles = [...(localDb.profiles || []), created];
+      saveLocalDatabase(localDb);
+      return { data: created, error: null };
+    }
+
+    if (functionName === 'update_member_profile') {
+      const profileId = args.p_profile_id;
+      const payload = args.p_member;
+      if (!profileId || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { data: null, error: { code: '22023', message: 'A member ID and JSON object of member changes are required.' } };
+      }
+      const allowedUpdateKeys = new Set([
+        'first_name', 'last_name', 'branch_id', 'email', 'phone', 'gender', 'avatar_url',
+        'membership_date', 'membership_status', 'is_baptized', 'baptism_date',
+        'baptized_by_profile_id', 'baptized_by_name_snapshot', 'date_of_birth',
+        'marital_status', 'marriage_date'
+      ]);
+      if (Object.keys(payload).some(k => !allowedUpdateKeys.has(k))) {
+        return { data: null, error: { code: '22023', message: 'Member changes contain unsupported or protected fields.' } };
+      }
+      const existing = (localDb.profiles || []).find((p: any) => p.id === profileId);
+      if (!existing) {
+        return { data: null, error: { code: '23503', message: 'Member directory record not found.' } };
+      }
+      if (!actorHasProfilePermission('manage_members', existing.branch_id ?? null)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to update this member in the assigned branch.' } };
+      }
+      const candidate = { ...existing, ...payload };
+      if ((candidate.branch_id ?? null) !== (existing.branch_id ?? null)) {
+        if (existing.branch_id != null) {
+          return { data: null, error: { code: '42501', message: 'A member branch can only be changed through the approved member transfer workflow.' } };
+        }
+        if (candidate.branch_id != null) {
+          const targetBranch = (localDb.church_branches || []).find(
+            (b: any) => b.id === candidate.branch_id && (b.status || 'active') === 'active'
+          );
+          if (!targetBranch) {
+            return { data: null, error: { code: '23503', message: 'The selected branch does not exist or is inactive.' } };
+          }
+          if (!actorHasProfilePermission('manage_members', candidate.branch_id)) {
+            return { data: null, error: { code: '42501', message: 'You do not have permission to assign members to this branch.' } };
+          }
+        }
+      }
+      candidate.first_name = String(candidate.first_name || '').trim();
+      candidate.last_name = String(candidate.last_name || '').trim();
+      candidate.email = candidate.email ? String(candidate.email).trim().toLowerCase() || null : null;
+      candidate.phone = candidate.phone ? String(candidate.phone).trim() || null : null;
+      if (!candidate.first_name || !candidate.last_name || candidate.first_name.length > 120 || candidate.last_name.length > 120) {
+        return { data: null, error: { code: '22023', message: 'First name and last name are required and must not exceed 120 characters.' } };
+      }
+      if (candidate.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate.email)) {
+        return { data: null, error: { code: '22023', message: 'Enter a valid email address.' } };
+      }
+      if (existing.auth_user_id && (candidate.email || null) !== (existing.email ? String(existing.email).trim().toLowerCase() : null)) {
+        return { data: null, error: { code: '42501', message: 'A linked portal email must be changed through the portal account workflow.' } };
+      }
+      if (candidate.gender != null && !['male', 'female', 'other'].includes(candidate.gender)) {
+        return { data: null, error: { code: '22023', message: 'Invalid gender value.' } };
+      }
+      if (!['active', 'inactive', 'suspended', 'transferred', 'archived'].includes(candidate.membership_status || 'active')) {
+        return { data: null, error: { code: '22023', message: 'Invalid membership status.' } };
+      }
+      if (candidate.membership_status === 'transferred' && existing.membership_status !== 'transferred') {
+        return { data: null, error: { code: '42501', message: 'Member transfers must use the approved member transfer workflow.' } };
+      }
+      if (candidate.marital_status != null && !['Single', 'Married', 'Widowed', 'Divorced'].includes(candidate.marital_status)) {
+        return { data: null, error: { code: '22023', message: 'Invalid marital status.' } };
+      }
+      if (candidate.date_of_birth != null && candidate.date_of_birth > new Date().toISOString().slice(0, 10)) {
+        return { data: null, error: { code: '22023', message: 'Date of birth cannot be in the future.' } };
+      }
+      if (!candidate.is_baptized && candidate.baptism_date != null) {
+        return { data: null, error: { code: '22023', message: 'A baptism date cannot be set when the member is not baptized.' } };
+      }
+      if (!candidate.is_baptized) {
+        candidate.baptized_by_profile_id = null;
+        candidate.baptized_by_name_snapshot = null;
+      }
+      if (candidate.marital_status !== 'Married') {
+        candidate.marriage_date = null;
+      }
+      const contactErr = assertMockUniqueContacts(candidate.email, candidate.phone, profileId);
+      if (contactErr) return { data: null, error: contactErr };
+
+      const updated = sanitizeProfileRecord({
+        ...candidate,
+        updated_at: new Date().toISOString()
+      });
+      localDb.profiles = (localDb.profiles || []).map((p: any) => (p.id === profileId ? updated : p));
+      saveLocalDatabase(localDb);
+      return { data: updated, error: null };
+    }
+
+    if (functionName === 'update_self_profile') {
+      const payload = args.p_member;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { data: null, error: { code: '22023', message: 'Profile updates must be provided as a JSON object.' } };
+      }
+      const allowedSelfKeys = new Set([
+        'first_name', 'last_name', 'phone', 'gender', 'avatar_url',
+        'date_of_birth', 'marital_status', 'marriage_date'
+      ]);
+      if (Object.keys(payload).some(k => !allowedSelfKeys.has(k))) {
+        return {
+          data: null,
+          error: {
+            code: '42501',
+            message: 'Self-service profile updates cannot modify membership, milestone, branch, role, or portal authentication fields.'
+          }
+        };
+      }
+      const candidate = { ...actor, ...payload };
+      candidate.first_name = String(candidate.first_name || '').trim();
+      candidate.last_name = String(candidate.last_name || '').trim();
+      candidate.phone = candidate.phone ? String(candidate.phone).trim() || null : null;
+      candidate.avatar_url = candidate.avatar_url ? String(candidate.avatar_url).trim() || null : null;
+      if (!candidate.first_name || !candidate.last_name || candidate.first_name.length > 120 || candidate.last_name.length > 120) {
+        return { data: null, error: { code: '22023', message: 'First name and last name are required and must not exceed 120 characters.' } };
+      }
+      if (candidate.gender != null && !['male', 'female', 'other'].includes(candidate.gender)) {
+        return { data: null, error: { code: '22023', message: 'Invalid gender value.' } };
+      }
+      if (candidate.marital_status != null && !['Single', 'Married', 'Widowed', 'Divorced'].includes(candidate.marital_status)) {
+        return { data: null, error: { code: '22023', message: 'Invalid marital status.' } };
+      }
+      if (candidate.date_of_birth != null && candidate.date_of_birth > new Date().toISOString().slice(0, 10)) {
+        return { data: null, error: { code: '22023', message: 'Date of birth cannot be in the future.' } };
+      }
+      if (candidate.marital_status !== 'Married') {
+        candidate.marriage_date = null;
+      }
+      const contactErr = assertMockUniqueContacts(null, candidate.phone, actor.id);
+      if (contactErr) return { data: null, error: contactErr };
+
+      const updated = sanitizeProfileRecord({
+        ...actor,
+        first_name: candidate.first_name,
+        last_name: candidate.last_name,
+        phone: candidate.phone,
+        gender: candidate.gender ?? null,
+        avatar_url: candidate.avatar_url ?? null,
+        date_of_birth: candidate.date_of_birth ?? null,
+        marital_status: candidate.marital_status ?? null,
+        marriage_date: candidate.marriage_date ?? null,
+        updated_at: new Date().toISOString()
+      });
+      localDb.profiles = (localDb.profiles || []).map((p: any) => (p.id === actor.id ? updated : p));
+      saveLocalDatabase(localDb);
+      return { data: updated, error: null };
+    }
+
+    if (functionName === 'search_member_directory') {
+      const {
+        p_search = null,
+        p_membership_status = null,
+        p_portal_access = null,
+        p_branch_id = null,
+        p_district_id = null,
+        p_standalone_only = false,
+        p_baptism_filter = null,
+        p_role_id = null,
+        p_role_name = null,
+        p_show_archived = false,
+        p_limit = 25,
+        p_offset = 0
+      } = args;
+      const limit = Math.min(Math.max(Number(p_limit ?? 25), 1), 100);
+      const offset = Math.max(Number(p_offset ?? 0), 0);
+      const membershipFilter = p_membership_status && p_membership_status !== 'all' ? String(p_membership_status).trim() : null;
+      const portalFilter = p_portal_access && p_portal_access !== 'all' ? String(p_portal_access).trim() : null;
+      const baptismFilter = p_baptism_filter && p_baptism_filter !== 'all' ? String(p_baptism_filter).trim() : null;
+      const roleNameFilter = p_role_name && p_role_name !== 'all' ? String(p_role_name).trim() : null;
+      const searchLower = p_search ? String(p_search).trim().toLowerCase() : '';
+      const branchesById = new Map<string, any>((localDb.church_branches || []).map((b: any) => [b.id, b]));
+
+      const visible = (localDb.profiles || [])
+        .filter((p: any) =>
+          p.id === actor.id ||
+          actorHasProfilePermission('view_members', p.branch_id ?? null) ||
+          actorHasProfilePermission('manage_members', p.branch_id ?? null)
+        )
+        .map((p: any) => {
+          const branch = p.branch_id ? branchesById.get(p.branch_id) : null;
+          return {
+            ...p,
+            district_id: branch?.district_id ?? null,
+            resolved_primary_role: resolveMockPrimaryRole(p.id)
+          };
+        });
+
+      const activeVisible = visible.filter((p: any) => (p.record_status || 'active') === 'active' && (p.membership_status || 'active') !== 'archived');
+      const visibleTotal = activeVisible.length;
+      const portalEnabledTotal = activeVisible.filter((p: any) => Boolean(p.auth_user_id)).length;
+      const baptizedTotal = activeVisible.filter((p: any) => Boolean(p.is_baptized)).length;
+
+      const filtered = visible
+        .filter((v: any) => {
+          const isArchived = (v.membership_status || 'active') === 'archived' || v.record_status === 'archived';
+          if (p_show_archived || membershipFilter === 'archived') {
+            if (!isArchived) return false;
+          } else if (isArchived) {
+            return false;
+          }
+          if (membershipFilter && membershipFilter !== 'archived' && (v.membership_status || 'active') !== membershipFilter) {
+            return false;
+          }
+          const portalStatus = v.portal_access_status || (v.auth_user_id ? (v.status === 'suspended' ? 'suspended' : 'active') : 'not_invited');
+          if (portalFilter) {
+            if (portalFilter === 'enabled' && !v.auth_user_id) return false;
+            if (portalFilter === 'disabled' && v.auth_user_id) return false;
+            if (['not_invited', 'invited', 'active', 'suspended'].includes(portalFilter) && portalStatus !== portalFilter) return false;
+          }
+          if (p_branch_id && v.branch_id !== p_branch_id) return false;
+          if (p_district_id && v.district_id !== p_district_id) return false;
+          if (p_standalone_only && !(v.branch_id && !v.district_id)) return false;
+          if (baptismFilter === 'baptized' && !v.is_baptized) return false;
+          if (baptismFilter === 'unbaptized' && v.is_baptized) return false;
+          if (p_role_id) {
+            const nowTs = Date.now();
+            const hasRoleId = (localDb.profile_role_assignments || []).some((a: any) =>
+              a.profile_id === v.id &&
+              a.role_id === p_role_id &&
+              a.is_active &&
+              (!a.assigned_at || new Date(a.assigned_at).getTime() <= nowTs) &&
+              (!a.expires_at || new Date(a.expires_at).getTime() > nowTs) &&
+              (localDb.roles || []).some((r: any) => r.id === a.role_id && r.is_active)
+            );
+            if (!hasRoleId) return false;
+          }
+          if (roleNameFilter) {
+            const nowTs = Date.now();
+            const hasRoleName = v.resolved_primary_role === roleNameFilter ||
+              (localDb.profile_role_assignments || []).some((a: any) => {
+                if (a.profile_id !== v.id || !a.is_active) return false;
+                if (a.assigned_at && new Date(a.assigned_at).getTime() > nowTs) return false;
+                if (a.expires_at && new Date(a.expires_at).getTime() <= nowTs) return false;
+                const r = (localDb.roles || []).find((role: any) => role.id === a.role_id && role.is_active);
+                return r?.name === roleNameFilter;
+              });
+            if (!hasRoleName) return false;
+          }
+          if (searchLower) {
+            const fullName = `${v.first_name || ''} ${v.last_name || ''}`.toLowerCase();
+            const emailStr = String(v.email || '').toLowerCase();
+            const phoneStr = String(v.phone || '').toLowerCase();
+            if (!fullName.includes(searchLower) && !emailStr.includes(searchLower) && !phoneStr.includes(searchLower)) {
+              return false;
+            }
+          }
+          return true;
+        })
+        .sort((a: any, b: any) => {
+          const fnCmp = String(a.first_name || '').toLowerCase().localeCompare(String(b.first_name || '').toLowerCase());
+          if (fnCmp !== 0) return fnCmp;
+          const lnCmp = String(a.last_name || '').toLowerCase().localeCompare(String(b.last_name || '').toLowerCase());
+          if (lnCmp !== 0) return lnCmp;
+          return String(a.id || '').localeCompare(String(b.id || ''));
+        });
+
+      const paged = filtered.slice(offset, offset + limit).map(({ district_id: _d, resolved_primary_role, ...row }: any) => ({
+        ...row,
+        primary_role: resolved_primary_role
+      }));
+
+      return {
+        data: {
+          items: paged,
+          total_count: filtered.length,
+          visible_total: visibleTotal,
+          portal_enabled_total: portalEnabledTotal,
+          baptized_total: baptizedTotal,
+          limit,
+          offset
+        },
+        error: null
+      };
     }
 
     return { data: null, error: { message: `Mock RPC function not implemented: ${functionName}` } };

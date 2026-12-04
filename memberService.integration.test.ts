@@ -17,9 +17,11 @@ Object.defineProperty(globalThis, 'localStorage', {
 
 const {
   getMembers,
+  getMembersPage,
   hasPortalAccess,
   registerUnifiedMember,
   updateUnifiedMember,
+  updateSelfProfile,
   updateMembershipStatus,
   updatePortalAccountStatus,
   enablePortalAccess,
@@ -520,5 +522,247 @@ describe('Unified canonical Member Directory (profiles)', () => {
 
     const migratedDb = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
     expect(migratedDb.members).toBeUndefined();
+  });
+
+  test('updateSelfProfile separates self-service edits from protected staff fields and enforces ownership', async () => {
+    await expect(updateSelfProfile('usr-member-1', { first_name: 'Anon' }))
+      .rejects.toThrow('Authentication is required to update your profile.');
+
+    const signIn = await supabase.auth.signInWithPassword({
+      email: 'member@faithconnect.church',
+      password: 'password123'
+    });
+    expect(signIn.error).toBeNull();
+
+    const updated = await updateSelfProfile('usr-member-1', {
+      first_name: 'Grace-Updated',
+      last_name: 'Campbell-Osei',
+      phone: '+1 (555) 999-8888',
+      gender: 'female',
+      date_of_birth: '1995-07-19',
+      marital_status: 'Married',
+      marriage_date: '2021-06-12'
+    });
+
+    expect(updated.first_name).toBe('Grace-Updated');
+    expect(updated.last_name).toBe('Campbell-Osei');
+    expect(updated.phone).toBe('+1 (555) 999-8888');
+    expect(updated.date_of_birth).toBe('1995-07-19');
+    expect(updated.marital_status).toBe('Married');
+    expect(updated.marriage_date).toBe('2021-06-12');
+
+    // Cross-user self-edit is rejected
+    await expect(updateSelfProfile('usr-admin-1', { first_name: 'Hijack' }))
+      .rejects.toThrow('only modify your own church profile');
+
+    // Protected staff/auth keys are rejected
+    for (const protectedPayload of [
+      { membership_date: '2020-01-01' },
+      { baptism_date: '2018-01-01' },
+      { branch_id: 'branch-2' },
+      { membership_status: 'suspended' },
+      { email: 'changed@example.org' }
+    ]) {
+      await expect(updateSelfProfile('usr-member-1', protectedPayload as any))
+        .rejects.toThrow('cannot modify membership, milestone, branch, role, or portal authentication fields');
+    }
+
+    // Plain member cannot invoke staff update_member_profile via updateUnifiedMember
+    await expect(updateUnifiedMember('usr-member-1', {
+      first_name: 'Escalated',
+      last_name: 'Member',
+      membership_status: 'inactive'
+    })).rejects.toThrow('permission to update this member');
+  });
+
+  test('archived records do not block reusing email or phone and duplicate errors avoid PII leakage', async () => {
+    const archivedMember = await registerUnifiedMember({
+      first_name: 'Old',
+      last_name: 'Record',
+      branch_id: 'branch-1',
+      membership_date: '2024-01-10',
+      email: 'reuse.contact@example.org',
+      phone: '+23277000777'
+    });
+
+    await updateMembershipStatus(archivedMember.profile.id, 'archived');
+
+    // Reusing email and phone succeeds once the prior record is archived
+    const newActive = await registerUnifiedMember({
+      first_name: 'New',
+      last_name: 'Member',
+      branch_id: 'branch-2',
+      membership_date: '2026-12-01',
+      email: 'REUSE.CONTACT@example.org',
+      phone: '+232 77 000 777'
+    });
+    expect(newActive.profile.email).toBe('reuse.contact@example.org');
+    expect(newActive.profile.membership_status).toBe('active');
+
+    // Active duplicate must fail with generic non-PII message
+    await expect(registerUnifiedMember({
+      first_name: 'Dup',
+      last_name: 'Email',
+      branch_id: 'branch-1',
+      membership_date: '2026-12-02',
+      email: 'reuse.contact@example.org'
+    })).rejects.toThrow('A member with this email address is already registered.');
+
+    try {
+      await registerUnifiedMember({
+        first_name: 'Dup',
+        last_name: 'Phone',
+        branch_id: 'branch-1',
+        membership_date: '2026-12-02',
+        phone: '+23277000777'
+      });
+      throw new Error('Expected duplicate phone error');
+    } catch (err: any) {
+      expect(err.message).toBe('A member with this phone number is already registered.');
+      expect(err.message).not.toContain('+23277000777');
+      expect(err.message).not.toContain('New Member');
+    }
+  });
+
+  test('enforces signed-in mock RBAC, legacy branch_id NULL handling, initial active branch assignment, and pastor permission', async () => {
+    // Seed an inactive branch and a legacy branchless profile
+    const db = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
+    await getMembers();
+    const seededDb = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
+    seededDb.church_branches.push({
+      id: 'branch-inactive',
+      district_id: 'dist-1',
+      name: 'Closed Outstation',
+      status: 'inactive',
+      is_main_branch: false
+    });
+    seededDb.profiles.push({
+      id: 'mem-branchless-legacy',
+      auth_user_id: null,
+      branch_id: null,
+      first_name: 'Branchless',
+      last_name: 'Legacy',
+      email: 'branchless@example.org',
+      phone: '',
+      portal_access_status: 'not_invited',
+      membership_status: 'active',
+      membership_date: '2023-05-01',
+      record_status: 'active',
+      created_at: '2023-05-01T00:00:00.000Z'
+    });
+    // Create a branch-1-only manager account (usr-branch-mgr)
+    seededDb.profiles.push({
+      id: 'usr-branch-mgr',
+      auth_user_id: 'usr-branch-mgr',
+      branch_id: 'branch-1',
+      first_name: 'Branch',
+      last_name: 'Manager',
+      email: 'branchmgr@faithconnect.church',
+      phone: '',
+      portal_access_status: 'active',
+      membership_status: 'active',
+      membership_date: '2024-01-01',
+      record_status: 'active',
+      created_at: '2024-01-01T00:00:00.000Z'
+    });
+    const adminRole = seededDb.roles.find((r: any) => r.name === 'admin');
+    seededDb.profile_role_assignments.push({
+      id: 'pra-branch-mgr',
+      profile_id: 'usr-branch-mgr',
+      role_id: adminRole.id,
+      scope_type: 'branch',
+      branch_id: 'branch-1',
+      is_active: true,
+      assigned_at: '2024-01-01T00:00:00.000Z'
+    });
+    memoryStorage.setItem('faithconnect_db_v2', JSON.stringify(seededDb));
+
+    const authUsers = JSON.parse(memoryStorage.getItem('faithconnect_auth_users_v2') || '{}');
+    authUsers['branchmgr@faithconnect.church'] = {
+      id: 'usr-branch-mgr',
+      email: 'branchmgr@faithconnect.church',
+      password: 'password123',
+      user_metadata: { first_name: 'Branch', last_name: 'Manager' }
+    };
+    memoryStorage.setItem('faithconnect_auth_users_v2', JSON.stringify(authUsers));
+    expect(db).toBeDefined();
+
+    // Branch manager cannot edit branchless legacy record or branch-3 member
+    await supabase.auth.signInWithPassword({ email: 'branchmgr@faithconnect.church', password: 'password123' });
+    await expect(updateUnifiedMember('mem-branchless-legacy', {
+      first_name: 'Blocked',
+      last_name: 'Edit'
+    })).rejects.toThrow('permission to update this member');
+    await expect(updateUnifiedMember('mem-7', {
+      first_name: 'Rebecca',
+      last_name: 'Blocked'
+    })).rejects.toThrow('permission to update this member');
+
+    // Church-wide admin can edit branchless legacy record, rejects inactive branch, and can assign initial active branch
+    await supabase.auth.signOut();
+    await supabase.auth.signInWithPassword({ email: 'admin@faithconnect.church', password: 'password123' });
+    await expect(updateUnifiedMember('mem-branchless-legacy', {
+      first_name: 'Branchless',
+      last_name: 'Legacy',
+      branch_id: 'branch-inactive'
+    })).rejects.toThrow('inactive and cannot accept new members');
+
+    const assigned = await updateUnifiedMember('mem-branchless-legacy', {
+      first_name: 'Branchless',
+      last_name: 'Assigned',
+      branch_id: 'branch-2'
+    });
+    expect(assigned.profile.branch_id).toBe('branch-2');
+    expect(assigned.profile.last_name).toBe('Assigned');
+
+    // Once assigned, subsequent direct branch changes remain blocked
+    await expect(updateUnifiedMember('mem-branchless-legacy', {
+      first_name: 'Branchless',
+      last_name: 'Assigned',
+      branch_id: 'branch-1'
+    })).rejects.toThrow('approved member transfer workflow');
+
+    // Pastor holds manage_members in updated role matrix
+    await supabase.auth.signOut();
+    await supabase.auth.signInWithPassword({ email: 'pastor@faithconnect.church', password: 'password123' });
+    const pastorEdit = await updateUnifiedMember('usr-member-1', {
+      first_name: 'Grace',
+      last_name: 'PastoralCheck'
+    });
+    expect(pastorEdit.profile.last_name).toBe('PastoralCheck');
+  });
+
+  test('getMembersPage supports server-style search, filtering, archived view, and pagination', async () => {
+    await supabase.auth.signInWithPassword({ email: 'admin@faithconnect.church', password: 'password123' });
+
+    const page1 = await getMembersPage({ limit: 3, offset: 0 });
+    const page2 = await getMembersPage({ limit: 3, offset: 3 });
+
+    expect(page1.items.length).toBe(3);
+    expect(page1.totalCount).toBe(page1.visibleTotal);
+    expect(page1.visibleTotal).toBeGreaterThan(3);
+    const page1Ids = new Set(page1.items.map(p => p.id));
+    for (const item of page2.items) {
+      expect(page1Ids.has(item.id)).toBe(false);
+    }
+
+    const searchResult = await getMembersPage({ search: 'campbell' });
+    expect(searchResult.items.some(p => p.id === 'usr-member-1')).toBe(true);
+    expect(searchResult.totalCount).toBeGreaterThanOrEqual(1);
+
+    const baptizedOnly = await getMembersPage({ baptism_filter: 'baptized' });
+    expect(baptizedOnly.items.every(p => p.is_baptized)).toBe(true);
+
+    const dist2Only = await getMembersPage({ district_id: 'dist-2' });
+    expect(dist2Only.items.every(p => p.branch_id === 'branch-3')).toBe(true);
+
+    // Archive one member and confirm default page hides it while show_archived returns it
+    await updateMembershipStatus('mem-9', 'archived');
+    const activeAfterArchive = await getMembersPage({ search: 'rmartinez@gmail.com' });
+    expect(activeAfterArchive.totalCount).toBe(0);
+
+    const archivedResult = await getMembersPage({ show_archived: true, search: 'rmartinez@gmail.com' });
+    expect(archivedResult.totalCount).toBe(1);
+    expect(archivedResult.items[0].id).toBe('mem-9');
   });
 });

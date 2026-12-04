@@ -359,4 +359,220 @@ BEGIN
 END;
 $district_scope$;
 
+-- MEM-02 checks: RPC hardening, branch_id IS NULL church-wide editing,
+-- archived contact reuse, self-service isolation, and server-side directory pagination.
+RESET ROLE;
+
+DO $mem02_hardening$
+DECLARE
+  v_sig text;
+  v_null_branch_member_id uuid := gen_random_uuid();
+  v_self_auth_id uuid := gen_random_uuid();
+  v_self_profile_id uuid := gen_random_uuid();
+BEGIN
+  FOREACH v_sig IN ARRAY ARRAY[
+    'public.update_self_profile(jsonb)',
+    'public.search_member_directory(text,text,text,uuid,uuid,boolean,text,uuid,text,boolean,integer,integer)'
+  ] LOOP
+    IF NOT has_function_privilege('authenticated', v_sig, 'EXECUTE') THEN
+      RAISE EXCEPTION 'Authenticated role missing MEM-02 RPC grant: %', v_sig;
+    END IF;
+    IF has_function_privilege('anon', v_sig, 'EXECUTE') THEN
+      RAISE EXCEPTION 'Anonymous role must not execute MEM-02 RPC: %', v_sig;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc p
+      WHERE p.oid = to_regprocedure(v_sig)
+        AND p.prosecdef
+        AND EXISTS (
+          SELECT 1 FROM unnest(p.proconfig) setting
+          WHERE split_part(setting, '=', 1) = 'search_path'
+            AND trim(both '"' from split_part(setting, '=', 2)) = ''
+        )
+    ) THEN
+      RAISE EXCEPTION 'MEM-02 RPC must be SECURITY DEFINER with empty search_path: %', v_sig;
+    END IF;
+  END LOOP;
+
+  -- Legacy branchless member fixture + plain authenticated member fixture.
+  INSERT INTO public.profiles (
+    id, branch_id, first_name, last_name, email, membership_date, membership_status, record_status
+  ) VALUES (
+    v_null_branch_member_id, NULL, 'Legacy', 'Branchless', 'mem02-branchless@example.invalid', CURRENT_DATE, 'active', 'active'
+  );
+  PERFORM set_config('scms.mem02_branchless_id', v_null_branch_member_id::text, true);
+
+  INSERT INTO auth.users (id, email, raw_app_meta_data)
+  VALUES (v_self_auth_id, 'mem02-self@example.invalid', '{}'::jsonb);
+
+  INSERT INTO public.profiles (
+    id, auth_user_id, branch_id, first_name, last_name, email, phone, portal_access_status, membership_status, record_status, membership_date
+  ) VALUES (
+    v_self_profile_id, v_self_auth_id, current_setting('scms.test_scope_branch_a')::uuid,
+    'Self', 'Member', 'mem02-self@example.invalid', '+23276111000', 'active', 'active', 'active', CURRENT_DATE
+  );
+  PERFORM set_config('scms.mem02_self_auth_id', v_self_auth_id::text, true);
+  PERFORM set_config('scms.mem02_self_profile_id', v_self_profile_id::text, true);
+END;
+$mem02_hardening$;
+
+-- District-scoped manager must still be denied on legacy branch_id IS NULL records.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', current_setting('scms.test_actor_auth_id'), true);
+DO $mem02_branchless_district$
+DECLARE
+  v_page jsonb;
+BEGIN
+  BEGIN
+    PERFORM public.update_member_profile(
+      current_setting('scms.mem02_branchless_id')::uuid,
+      pg_catalog.jsonb_build_object('first_name', 'DeniedDistrict')
+    );
+    RAISE EXCEPTION 'Expected district-scoped actor to be denied editing branchless profile.';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    NULL;
+  END;
+
+  -- search_member_directory under district_a actor must NOT expose outside branch_b member.
+  v_page := public.search_member_directory(NULL, NULL, NULL, NULL, NULL, false, NULL, NULL, NULL, false, 100, 0);
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_page->'items') AS elem
+    WHERE (elem->>'id')::uuid = current_setting('scms.test_scope_outside_member_id')::uuid
+  ) THEN
+    RAISE EXCEPTION 'search_member_directory leaked out-of-scope branch_b member to district_a actor.';
+  END IF;
+END;
+$mem02_branchless_district$;
+
+-- Switch actor back to church-wide super_admin to verify branchless edit + archived contact reuse.
+RESET ROLE;
+UPDATE public.profile_role_assignments
+SET is_active = false
+WHERE profile_id = current_setting('scms.test_actor_profile_id')::uuid
+  AND is_active;
+
+INSERT INTO public.profile_role_assignments (
+  profile_id, role_id, scope_type, branch_id, district_id, is_active
+)
+SELECT
+  current_setting('scms.test_actor_profile_id')::uuid,
+  r.id,
+  'church',
+  NULL,
+  NULL,
+  true
+FROM public.roles AS r
+WHERE r.name = 'super_admin';
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', current_setting('scms.test_actor_auth_id'), true);
+DO $mem02_church_admin$
+DECLARE
+  v_branchless public.profiles;
+  v_archived public.profiles;
+  v_reused public.profiles;
+  v_page1 jsonb;
+  v_page2 jsonb;
+BEGIN
+  v_branchless := public.update_member_profile(
+    current_setting('scms.mem02_branchless_id')::uuid,
+    pg_catalog.jsonb_build_object('first_name', 'Legacy Edited')
+  );
+  IF v_branchless.first_name <> 'Legacy Edited' OR v_branchless.branch_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Church-wide admin should be able to edit branchless legacy profile details.';
+  END IF;
+
+  v_archived := public.create_member_profile(
+    pg_catalog.jsonb_build_object(
+      'first_name', 'Archived',
+      'last_name', 'Contact',
+      'branch_id', current_setting('scms.test_scope_branch_a'),
+      'membership_date', CURRENT_DATE::text,
+      'email', 'mem02-recycled@example.invalid',
+      'phone', '+23277555666',
+      'membership_status', 'archived'
+    )
+  );
+  IF v_archived.membership_status <> 'archived' THEN
+    RAISE EXCEPTION 'Expected archived status on test member.';
+  END IF;
+
+  -- Active registration may reuse email & phone of an archived record.
+  v_reused := public.create_member_profile(
+    pg_catalog.jsonb_build_object(
+      'first_name', 'Recycled',
+      'last_name', 'Active',
+      'branch_id', current_setting('scms.test_scope_branch_a'),
+      'membership_date', CURRENT_DATE::text,
+      'email', 'mem02-recycled@example.invalid',
+      'phone', '+23277555666'
+    )
+  );
+  IF v_reused.email <> 'mem02-recycled@example.invalid' THEN
+    RAISE EXCEPTION 'Expected archived contact reuse to succeed for new active member.';
+  END IF;
+
+  -- Server-side directory pagination check.
+  v_page1 := public.search_member_directory('Recycled', NULL, NULL, NULL, NULL, false, NULL, NULL, NULL, false, 1, 0);
+  v_page2 := public.search_member_directory('Recycled', NULL, NULL, NULL, NULL, false, NULL, NULL, NULL, false, 1, 1);
+  IF (v_page1->>'total_count')::int <> 1 OR jsonb_array_length(v_page1->'items') <> 1 OR jsonb_array_length(v_page2->'items') <> 0 THEN
+    RAISE EXCEPTION 'Expected search_member_directory pagination counts to match filtered results.';
+  END IF;
+END;
+$mem02_church_admin$;
+
+-- Plain member self-service flow: allowed fields succeed via update_self_profile,
+-- protected milestone/status/branch/email fields and update_member_profile are rejected.
+SELECT set_config('request.jwt.claim.sub', current_setting('scms.mem02_self_auth_id'), true);
+DO $mem02_self_service$
+DECLARE
+  v_updated public.profiles;
+BEGIN
+  v_updated := public.update_self_profile(
+    pg_catalog.jsonb_build_object(
+      'first_name', 'SelfUpdated',
+      'last_name', 'MemberUpdated',
+      'phone', '+23276111999',
+      'marital_status', 'Married',
+      'marriage_date', '2020-06-15'
+    )
+  );
+  IF v_updated.first_name <> 'SelfUpdated'
+    OR v_updated.last_name <> 'MemberUpdated'
+    OR v_updated.phone <> '+23276111999'
+    OR v_updated.marriage_date <> DATE '2020-06-15' THEN
+    RAISE EXCEPTION 'update_self_profile failed to persist allowed self-service changes.';
+  END IF;
+
+  BEGIN
+    PERFORM public.update_self_profile(
+      pg_catalog.jsonb_build_object('baptism_date', '2020-01-01')
+    );
+    RAISE EXCEPTION 'Expected update_self_profile to reject baptism milestone changes.';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    NULL;
+  END;
+
+  BEGIN
+    PERFORM public.update_self_profile(
+      pg_catalog.jsonb_build_object('membership_status', 'suspended')
+    );
+    RAISE EXCEPTION 'Expected update_self_profile to reject membership status changes.';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    NULL;
+  END;
+
+  BEGIN
+    PERFORM public.update_member_profile(
+      current_setting('scms.mem02_self_profile_id')::uuid,
+      pg_catalog.jsonb_build_object('first_name', 'BypassAttempt')
+    );
+    RAISE EXCEPTION 'Expected plain member calling staff update_member_profile RPC to be denied.';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    NULL;
+  END;
+END;
+$mem02_self_service$;
+
 ROLLBACK;

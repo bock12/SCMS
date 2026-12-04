@@ -1,5 +1,12 @@
-import type { AppRole, MembershipStatus, PortalAccountStatus, Profile } from './types';
-import { mapCanonicalProfileToProfile, mapProfileInputToCanonicalInsert, mapProfileInputToCanonicalUpdate } from './memberProfileMapper';
+import type { AppRole, MembershipStatus, PortalAccessLifecycle, PortalAccountStatus, Profile } from './types';
+import {
+  SELF_SERVICE_PROFILE_FIELDS,
+  SelfProfileUpdateInput,
+  mapCanonicalProfileToProfile,
+  mapProfileInputToCanonicalInsert,
+  mapProfileInputToCanonicalUpdate,
+  mapSelfProfileInputToCanonicalUpdate
+} from './memberProfileMapper';
 import { supabase } from './supabaseClient';
 import { supabaseDataClient, supabaseMemberIntegrationEnabled, supabaseAuthEnabled } from './supabaseIntegration';
 
@@ -237,6 +244,193 @@ export async function getMembers(): Promise<Profile[]> {
   return (data || []).map(toDirectoryProfile);
 }
 
+export interface MemberDirectoryPageQuery {
+  search?: string;
+  membership_status?: MembershipStatus | 'all';
+  portal_access?: 'all' | 'enabled' | 'disabled' | PortalAccessLifecycle;
+  branch_id?: string | null;
+  district_id?: string | null;
+  standalone_only?: boolean;
+  baptism_filter?: 'all' | 'baptized' | 'unbaptized';
+  role_id?: string | null;
+  role_name?: AppRole | 'all';
+  show_archived?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface MemberDirectoryPageResult {
+  items: Profile[];
+  totalCount: number;
+  visibleTotal: number;
+  portalEnabledTotal: number;
+  baptizedTotal: number;
+  limit: number;
+  offset: number;
+}
+
+function normalizeDirectoryPageResult(payload: any, fallbackLimit: number, fallbackOffset: number): MemberDirectoryPageResult {
+  const rawItems = Array.isArray(payload?.items) ? payload.items : [];
+  const items = rawItems.map((row: any) => ({
+    ...toDirectoryProfile(row),
+    primary_role: (row?.primary_role || 'member') as AppRole
+  }));
+  return {
+    items,
+    totalCount: Number(payload?.total_count ?? items.length),
+    visibleTotal: Number(payload?.visible_total ?? items.length),
+    portalEnabledTotal: Number(payload?.portal_enabled_total ?? 0),
+    baptizedTotal: Number(payload?.baptized_total ?? 0),
+    limit: Number(payload?.limit ?? fallbackLimit),
+    offset: Number(payload?.offset ?? fallbackOffset)
+  };
+}
+
+/**
+ * Paginated, filtered congregation directory lookup.
+ * Uses `search_member_directory` RPC in live mode and when signed in to mock mode.
+ */
+export async function getMembersPage(
+  query: MemberDirectoryPageQuery = {}
+): Promise<MemberDirectoryPageResult> {
+  const limit = Math.min(Math.max(Number(query.limit ?? 25), 1), 100);
+  const offset = Math.max(Number(query.offset ?? 0), 0);
+  const rpcArgs = {
+    p_search: query.search?.trim() || null,
+    p_membership_status: query.membership_status && query.membership_status !== 'all' ? query.membership_status : null,
+    p_portal_access: query.portal_access && query.portal_access !== 'all' ? query.portal_access : null,
+    p_branch_id: query.branch_id || null,
+    p_district_id: query.district_id || null,
+    p_standalone_only: Boolean(query.standalone_only),
+    p_baptism_filter: query.baptism_filter && query.baptism_filter !== 'all' ? query.baptism_filter : null,
+    p_role_id: query.role_id || null,
+    p_role_name: query.role_name && query.role_name !== 'all' ? query.role_name : null,
+    p_show_archived: Boolean(query.show_archived),
+    p_limit: limit,
+    p_offset: offset
+  };
+
+  if (supabaseMemberIntegrationEnabled && supabaseAuthEnabled) {
+    if (!supabaseDataClient) throw new Error('Supabase is enabled but its URL or publishable key is missing.');
+    const { data, error } = await (supabaseDataClient as any).rpc('search_member_directory', rpcArgs);
+    if (error) throw error;
+    return normalizeDirectoryPageResult(data, limit, offset);
+  }
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (sessionData?.session?.user?.id) {
+    const { data, error } = await supabase.rpc('search_member_directory', rpcArgs);
+    if (error) throw error;
+    return normalizeDirectoryPageResult(data, limit, offset);
+  }
+
+  // Unauthenticated unit-test fallback over local mock tables
+  const [{ data: profilesData, error: profilesErr }, { data: branchesData }, { data: assignmentsData }, { data: rolesData }] = await Promise.all([
+    supabase.from('profiles').select('*'),
+    supabase.from('church_branches').select('id,district_id'),
+    supabase.from('profile_role_assignments').select('*'),
+    supabase.from('roles').select('id,name,is_active')
+  ]);
+  if (profilesErr) throw profilesErr;
+
+  const branchesById = new Map<string, any>((branchesData || []).map((b: any) => [b.id, b]));
+  const rolesById = new Map<string, any>((rolesData || []).map((r: any) => [r.id, r]));
+  const nowTs = Date.now();
+  const activeAssignments = (assignmentsData || []).filter((a: any) =>
+    a.is_active &&
+    (!a.assigned_at || new Date(a.assigned_at).getTime() <= nowTs) &&
+    (!a.expires_at || new Date(a.expires_at).getTime() > nowTs) &&
+    rolesById.get(a.role_id)?.is_active
+  );
+
+  const enriched = ((profilesData || []) as any[]).map(raw => {
+    const mapped = toDirectoryProfile(raw);
+    const matching = activeAssignments
+      .filter((a: any) => a.profile_id === mapped.id)
+      .sort((a: any, b: any) => String(b.assigned_at || '').localeCompare(String(a.assigned_at || '')));
+    const resolvedRole = matching.length > 0
+      ? (rolesById.get(matching[0].role_id)?.name as AppRole | undefined) || 'member'
+      : 'member';
+    return {
+      profile: { ...mapped, primary_role: resolvedRole },
+      recordStatus: raw.record_status || 'active',
+      districtId: mapped.branch_id ? (branchesById.get(mapped.branch_id)?.district_id ?? null) : null
+    };
+  });
+
+  const activeAll = enriched.filter(
+    item => item.recordStatus === 'active' && (item.profile.membership_status || 'active') !== 'archived'
+  );
+  const visibleTotal = activeAll.length;
+  const portalEnabledTotal = activeAll.filter(item => Boolean(item.profile.auth_user_id)).length;
+  const baptizedTotal = activeAll.filter(item => Boolean(item.profile.is_baptized)).length;
+
+  const searchLower = rpcArgs.p_search ? rpcArgs.p_search.toLowerCase() : '';
+  const filtered = enriched
+    .filter(item => {
+      const p = item.profile;
+      const isArchived = item.recordStatus === 'archived' || p.membership_status === 'archived';
+      if (rpcArgs.p_show_archived || rpcArgs.p_membership_status === 'archived') {
+        if (!isArchived) return false;
+      } else if (isArchived) {
+        return false;
+      }
+      if (rpcArgs.p_membership_status && rpcArgs.p_membership_status !== 'archived' && p.membership_status !== rpcArgs.p_membership_status) {
+        return false;
+      }
+      if (rpcArgs.p_portal_access) {
+        if (rpcArgs.p_portal_access === 'enabled' && !p.auth_user_id) return false;
+        if (rpcArgs.p_portal_access === 'disabled' && p.auth_user_id) return false;
+        if (
+          ['not_invited', 'invited', 'active', 'suspended'].includes(rpcArgs.p_portal_access) &&
+          p.portal_access_status !== rpcArgs.p_portal_access
+        ) {
+          return false;
+        }
+      }
+      if (rpcArgs.p_branch_id && p.branch_id !== rpcArgs.p_branch_id) return false;
+      if (rpcArgs.p_district_id && item.districtId !== rpcArgs.p_district_id) return false;
+      if (rpcArgs.p_standalone_only && !(p.branch_id && !item.districtId)) return false;
+      if (rpcArgs.p_baptism_filter === 'baptized' && !p.is_baptized) return false;
+      if (rpcArgs.p_baptism_filter === 'unbaptized' && p.is_baptized) return false;
+      if (rpcArgs.p_role_id && !activeAssignments.some((a: any) => a.profile_id === p.id && a.role_id === rpcArgs.p_role_id)) {
+        return false;
+      }
+      if (rpcArgs.p_role_name && p.primary_role !== rpcArgs.p_role_name &&
+          !activeAssignments.some((a: any) => a.profile_id === p.id && rolesById.get(a.role_id)?.name === rpcArgs.p_role_name)) {
+        return false;
+      }
+      if (searchLower) {
+        const fullName = `${p.first_name} ${p.last_name}`.toLowerCase();
+        if (
+          !fullName.includes(searchLower) &&
+          !(p.email || '').toLowerCase().includes(searchLower) &&
+          !(p.phone || '').toLowerCase().includes(searchLower)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const fn = a.profile.first_name.toLowerCase().localeCompare(b.profile.first_name.toLowerCase());
+      if (fn !== 0) return fn;
+      const ln = a.profile.last_name.toLowerCase().localeCompare(b.profile.last_name.toLowerCase());
+      if (ln !== 0) return ln;
+      return a.profile.id.localeCompare(b.profile.id);
+    });
+
+  return {
+    items: filtered.slice(offset, offset + limit).map(entry => entry.profile),
+    totalCount: filtered.length,
+    visibleTotal,
+    portalEnabledTotal,
+    baptizedTotal,
+    limit,
+    offset
+  };
+}
+
 export interface PortalInvitationInfo {
   authUserId: string;
   email: string;
@@ -263,6 +457,7 @@ export interface UnifiedMemberRegistrationInput {
   marital_status?: Profile['marital_status'];
   marriage_date?: string;
   enable_portal_access?: boolean;
+  /** @deprecated Ignored at runtime; roles live exclusively in profile_role_assignments. */
   primary_role?: AppRole;
   portal_status?: PortalAccountStatus;
 }
@@ -280,29 +475,27 @@ async function assertUniqueContactDetails(
   const { data: existingProfiles, error } = await supabase.from('profiles').select('*');
   if (error) throw error;
 
-  const list = (existingProfiles || []) as Profile[];
+  const activeList = ((existingProfiles || []) as Profile[]).filter(
+    p => (p as any).record_status !== 'archived' && (p.membership_status || 'active') !== 'archived'
+  );
   if (email) {
-    const duplicateEmail = list.find(
+    const duplicateEmail = activeList.find(
       p => p.id !== excludePersonId && (p.email || '').trim().toLowerCase() === email
     );
     if (duplicateEmail) {
-      throw new Error(
-        `A member with email "${email}" is already registered (${duplicateEmail.first_name} ${duplicateEmail.last_name}).`
-      );
+      throw new Error('A member with this email address is already registered.');
     }
   }
 
   const normalizedPhone = phone.replace(/[^0-9+]/g, '');
   if (normalizedPhone.length > 5) {
-    const duplicatePhone = list.find(p => {
+    const duplicatePhone = activeList.find(p => {
       if (p.id === excludePersonId || !p.phone) return false;
       const other = p.phone.replace(/[^0-9+]/g, '');
       return other.length > 5 && other === normalizedPhone;
     });
     if (duplicatePhone) {
-      throw new Error(
-        `A member with phone number "${phone}" is already registered (${duplicatePhone.first_name} ${duplicatePhone.last_name}).`
-      );
+      throw new Error('A member with this phone number is already registered.');
     }
   }
 }
@@ -411,49 +604,80 @@ export async function registerUnifiedMember(
     }
   }
 
-  const { data: branch, error: branchError } = await supabase
-    .from('church_branches')
-    .select('id,status')
-    .eq('id', branchId)
-    .maybeSingle();
-  if (branchError) throw branchError;
-  if (!branch) throw new Error('The selected branch does not exist.');
-  if ((branch as any).status && (branch as any).status !== 'active') {
-    throw new Error('The selected branch is inactive and cannot accept new members.');
+  const { data: sessionData } = await supabase.auth.getSession();
+  const mockCanonical = mapProfileInputToCanonicalInsert({
+    first_name: firstName,
+    last_name: lastName,
+    branch_id: branchId,
+    membership_date: membershipDate,
+    membership_status: input.membership_status || 'active',
+    email,
+    phone,
+    gender: input.gender || 'other',
+    avatar_url: input.avatar_url || null,
+    is_baptized: Boolean(input.is_baptized),
+    baptism_date: input.is_baptized ? (input.baptism_date || null) : null,
+    baptized_by_name_snapshot: input.is_baptized ? (input.baptized_by?.trim() || null) : null,
+    date_of_birth: input.date_of_birth || null,
+    marital_status: input.marital_status || null,
+    marriage_date: input.marital_status === 'Married' ? (input.marriage_date || null) : null
+  });
+
+  let savedRow: any;
+  if (sessionData?.session?.user?.id) {
+    const { data, error } = await supabase.rpc('create_member_profile', {
+      p_member: {
+        first_name: mockCanonical.first_name,
+        last_name: mockCanonical.last_name,
+        branch_id: mockCanonical.branch_id,
+        email: mockCanonical.email,
+        phone: mockCanonical.phone,
+        gender: mockCanonical.gender,
+        avatar_url: mockCanonical.avatar_url || `https://picsum.photos/seed/${createUuid()}/200`,
+        membership_date: mockCanonical.membership_date,
+        membership_status: mockCanonical.membership_status,
+        is_baptized: mockCanonical.is_baptized,
+        baptism_date: mockCanonical.baptism_date,
+        baptized_by_profile_id: mockCanonical.baptized_by_profile_id,
+        baptized_by_name_snapshot: mockCanonical.baptized_by_name_snapshot,
+        date_of_birth: mockCanonical.date_of_birth,
+        marital_status: mockCanonical.marital_status,
+        marriage_date: mockCanonical.marriage_date
+      }
+    });
+    if (error) throw error;
+    savedRow = data;
+  } else {
+    const { data: branch, error: branchError } = await supabase
+      .from('church_branches')
+      .select('id,status')
+      .eq('id', branchId)
+      .maybeSingle();
+    if (branchError) throw branchError;
+    if (!branch) throw new Error('The selected branch does not exist.');
+    if ((branch as any).status && (branch as any).status !== 'active') {
+      throw new Error('The selected branch is inactive and cannot accept new members.');
+    }
+
+    await assertUniqueContactDetails(email, phone);
+
+    const personId = createUuid();
+    const newProfilePayload = {
+      id: personId,
+      ...mockCanonical,
+      avatar_url: mockCanonical.avatar_url || `https://picsum.photos/seed/${personId}/200`
+    };
+
+    const { data: inserted, error: insertError } = await supabase
+      .from('profiles')
+      .insert(newProfilePayload)
+      .select('*')
+      .single();
+
+    if (insertError) throw insertError;
+    savedRow = Array.isArray(inserted) ? inserted[0] : inserted;
   }
 
-  await assertUniqueContactDetails(email, phone);
-
-  const personId = createUuid();
-  const newProfilePayload = {
-    id: personId,
-    ...mapProfileInputToCanonicalInsert({
-      first_name: firstName,
-      last_name: lastName,
-      branch_id: branchId,
-      membership_date: membershipDate,
-      membership_status: input.membership_status || 'active',
-      email,
-      phone,
-      gender: input.gender || 'other',
-      avatar_url: input.avatar_url || `https://picsum.photos/seed/${personId}/200`,
-      is_baptized: Boolean(input.is_baptized),
-      baptism_date: input.is_baptized ? (input.baptism_date || null) : null,
-      baptized_by_name_snapshot: input.is_baptized ? (input.baptized_by?.trim() || null) : null,
-      date_of_birth: input.date_of_birth || null,
-      marital_status: input.marital_status || null,
-      marriage_date: input.marital_status === 'Married' ? (input.marriage_date || null) : null
-    })
-  };
-
-  const { data: inserted, error: insertError } = await supabase
-    .from('profiles')
-    .insert(newProfilePayload)
-    .select('*')
-    .single();
-
-  if (insertError) throw insertError;
-  const savedRow = Array.isArray(inserted) ? inserted[0] : inserted;
   const savedProfile = toDirectoryProfile(savedRow);
   if (!savedProfile) throw new Error('The member directory record was not created.');
 
@@ -465,8 +689,7 @@ export async function registerUnifiedMember(
     profileId: savedProfile.id,
     email,
     firstName,
-    lastName,
-    primaryRole: input.primary_role || 'member'
+    lastName
   });
 
   if (inviteError || !inviteData) {
@@ -505,6 +728,7 @@ export interface UnifiedMemberUpdateInput {
   date_of_birth?: string;
   marital_status?: Profile['marital_status'];
   marriage_date?: string;
+  /** @deprecated Ignored at runtime; roles live exclusively in profile_role_assignments. */
   primary_role?: AppRole;
   portal_status?: PortalAccountStatus;
   enable_portal_access?: boolean;
@@ -558,7 +782,7 @@ export async function updateUnifiedMember(
   const email = input.email !== undefined ? normalizeMemberEmail(input.email) : (current.email || '');
   const phone = input.phone !== undefined ? input.phone.trim() : (current.phone || '');
 
-  if (input.branch_id !== undefined && input.branch_id !== current.branch_id) {
+  if (input.branch_id !== undefined && input.branch_id !== current.branch_id && current.branch_id !== null) {
     throw new Error('A member’s branch can only be changed through the approved member transfer workflow.');
   }
   if (current.auth_user_id && input.email !== undefined && email !== (current.email || '')) {
@@ -571,14 +795,21 @@ export async function updateUnifiedMember(
   if (!(supabaseMemberIntegrationEnabled && supabaseAuthEnabled) && input.branch_id) {
     const { data: branch, error: branchError } = await supabase
       .from('church_branches')
-      .select('id')
+      .select('id,status')
       .eq('id', input.branch_id)
       .maybeSingle();
     if (branchError) throw branchError;
     if (!branch) throw new Error('The selected branch does not exist.');
+    if (input.branch_id !== current.branch_id && (branch as any).status && (branch as any).status !== 'active') {
+      throw new Error('The selected branch is inactive and cannot accept new members.');
+    }
   }
 
-  if (!(supabaseMemberIntegrationEnabled && supabaseAuthEnabled)) {
+  const { data: mockSessionData } = !liveMemberDirectoryEnabled
+    ? await supabase.auth.getSession()
+    : { data: { session: null } };
+
+  if (!liveMemberDirectoryEnabled && !mockSessionData?.session?.user?.id) {
     await assertUniqueContactDetails(email, phone, personId);
   }
 
@@ -606,8 +837,9 @@ export async function updateUnifiedMember(
 
   if (supabaseMemberIntegrationEnabled && supabaseAuthEnabled) {
     const client = requireLiveMemberWriteClient();
+    const allowInitialBranchAssign = current.branch_id === null && input.branch_id !== undefined;
     const memberPatch = Object.fromEntries(
-      Object.entries(updates).filter(([key]) => key !== 'branch_id')
+      Object.entries(updates).filter(([key]) => key !== 'branch_id' || allowInitialBranchAssign)
     );
     const { data, error } = await (client as any).rpc('update_member_profile', {
       p_profile_id: personId,
@@ -666,11 +898,23 @@ export async function updateUnifiedMember(
     }
   }
 
-  const { error: updateError } = await supabase
-    .from('profiles')
-    .update(updates)
-    .eq('id', personId);
-  if (updateError) throw updateError;
+  if (mockSessionData?.session?.user?.id) {
+    const allowInitialBranchAssign = current.branch_id === null && input.branch_id !== undefined;
+    const memberPatch = Object.fromEntries(
+      Object.entries(updates).filter(([key]) => key !== 'branch_id' || allowInitialBranchAssign)
+    );
+    const { error: rpcUpdateError } = await supabase.rpc('update_member_profile', {
+      p_profile_id: personId,
+      p_member: memberPatch
+    });
+    if (rpcUpdateError) throw rpcUpdateError;
+  } else {
+    const { error: updateError } = await supabase
+      .from('profiles')
+      .update(updates)
+      .eq('id', personId);
+    if (updateError) throw updateError;
+  }
 
   let portalInvite: PortalInvitationInfo | undefined;
   if (input.portal_status === 'archived') {
@@ -692,8 +936,7 @@ export async function updateUnifiedMember(
       profileId: personId,
       email,
       firstName,
-      lastName,
-      primaryRole: input.primary_role || current.primary_role
+      lastName
     });
     if (inviteError || !inviteData) {
       throw new Error(
@@ -727,6 +970,15 @@ export async function updateMembershipStatus(
   if (supabaseMemberIntegrationEnabled && supabaseAuthEnabled) {
     const client = requireLiveMemberWriteClient();
     const { data, error } = await (client as any).rpc('update_member_profile', {
+      p_profile_id: personId,
+      p_member: { membership_status: membershipStatus }
+    });
+    if (error) throw error;
+    return unwrapRpcProfile(data);
+  }
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (sessionData?.session?.user?.id) {
+    const { data, error } = await supabase.rpc('update_member_profile', {
       p_profile_id: personId,
       p_member: { membership_status: membershipStatus }
     });
@@ -831,8 +1083,7 @@ export async function enablePortalAccess(
     profileId: personId,
     email,
     firstName: current.first_name,
-    lastName: current.last_name,
-    primaryRole: options?.primary_role || current.primary_role
+    lastName: current.last_name
   });
   if (inviteError || !inviteData) {
     throw new Error(inviteError?.message || 'Unable to enable portal access.');
@@ -846,6 +1097,80 @@ export async function enablePortalAccess(
   if (reloadError) throw reloadError;
 
   return { profile: toDirectoryProfile(updated), portalInvite: inviteData };
+}
+
+/**
+ * Self-service member profile update (`update_self_profile` RPC).
+ * Strictly restricted to personal and contact fields; protected membership,
+ * milestone, branch, role, and portal fields are rejected.
+ */
+export async function updateSelfProfile(
+  personId: string,
+  input: SelfProfileUpdateInput
+): Promise<Profile> {
+  if (!personId.trim()) throw new Error('A member ID is required.');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('Profile updates must be provided as an object.');
+  }
+
+  const allowedKeys = new Set<string>(SELF_SERVICE_PROFILE_FIELDS);
+  const suppliedKeys = Object.keys(input as Record<string, unknown>);
+  if (suppliedKeys.some(k => !allowedKeys.has(k))) {
+    throw new Error('Self-service profile updates cannot modify membership, milestone, branch, role, or portal authentication fields.');
+  }
+
+  if (input.first_name !== undefined && !input.first_name.trim()) {
+    throw new Error('First name and last name are required.');
+  }
+  if (input.last_name !== undefined && !input.last_name.trim()) {
+    throw new Error('First name and last name are required.');
+  }
+  if (
+    (input.first_name !== undefined && input.first_name.trim().length > 120) ||
+    (input.last_name !== undefined && input.last_name.trim().length > 120)
+  ) {
+    throw new Error('First name and last name must not exceed 120 characters.');
+  }
+
+  validateMemberAttributes({
+    gender: input.gender ?? undefined,
+    date_of_birth: input.date_of_birth ?? undefined,
+    marital_status: input.marital_status ?? undefined,
+    marriage_date: input.marriage_date ?? undefined
+  });
+
+  const payload = mapSelfProfileInputToCanonicalUpdate(input);
+
+  if (supabaseMemberIntegrationEnabled && supabaseAuthEnabled) {
+    const client = requireLiveMemberWriteClient();
+    const { data, error } = await (client as any).rpc('update_self_profile', { p_member: payload });
+    if (error) throw error;
+    const saved = unwrapRpcProfile(data);
+    if (saved.id !== personId) {
+      throw new Error('Self-service updates can only modify your own church profile.');
+    }
+    return getLiveMemberProfile(saved.id);
+  }
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  const authUserId = sessionData?.session?.user?.id;
+  if (!authUserId) {
+    throw new Error('Authentication is required to update your profile.');
+  }
+
+  const { data: ownRow, error: ownError } = await supabase
+    .from('profiles')
+    .select('id,auth_user_id')
+    .eq('auth_user_id', authUserId)
+    .maybeSingle();
+  if (ownError) throw ownError;
+  if (!ownRow || ownRow.id !== personId) {
+    throw new Error('Self-service updates can only modify your own church profile.');
+  }
+
+  const { data, error } = await supabase.rpc('update_self_profile', { p_member: payload });
+  if (error) throw error;
+  return unwrapRpcProfile(data);
 }
 
 /** Revokes portal login access (`auth_user_id = null`) while keeping the person's church membership record intact. */
@@ -864,3 +1189,4 @@ export async function disablePortalAccess(personId: string): Promise<Profile> {
   if (error) throw error;
   return toDirectoryProfile(data);
 }
+

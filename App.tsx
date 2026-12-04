@@ -49,7 +49,7 @@ import { getDepartmentLedgerRecords, saveDepartmentLedgerRecord, deleteDepartmen
 import { ReceiptDocumentScanner } from './ReceiptDocumentScanner';
 import type { DepartmentLedgerRecord } from './types';
 import { getChurchProfile } from './churchProfileService';
-import { getMembers, hasPortalAccess, registerUnifiedMember, updateUnifiedMember, updateMembershipStatus, updatePortalAccountStatus, enablePortalAccess, disablePortalAccess, type PortalInvitationInfo } from './memberService';
+import { getMembers, getMembersPage, hasPortalAccess, registerUnifiedMember, updateSelfProfile, updateUnifiedMember, updateMembershipStatus, updatePortalAccountStatus, enablePortalAccess, disablePortalAccess, type PortalInvitationInfo } from './memberService';
 import { MemberWelfarePassbookModal } from './MemberWelfarePassbookModal';
 import { MemberWelfarePassbookPortalPage } from './MemberWelfarePassbookPortalPage';
 import { 
@@ -1929,7 +1929,13 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
   const [portalAccessFilter, setPortalAccessFilter] = useState<string>('all');
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const pageSize = 24;
+  const [totalCount, setTotalCount] = useState(0);
+  const [visibleTotal, setVisibleTotal] = useState(0);
+  const [portalEnabledTotal, setPortalEnabledTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [affiliationsByMemberId, setAffiliationsByMemberId] = useState<Record<string, MemberMinistryAffiliation[]>>({});
   const [viewingPersonTransfers, setViewingPersonTransfers] = useState<MemberTransfer[]>([]);
   const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -1953,7 +1959,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
   const [formMarriageDate, setFormMarriageDate] = useState('');
 
   // Section 2: Church Membership Information
-  const [formBranchId, setFormBranchId] = useState('branch-1');
+  const [formBranchId, setFormBranchId] = useState('');
   const [formMembershipStatus, setFormMembershipStatus] = useState<MembershipStatus>('active');
   const [formMembershipDate, setFormMembershipDate] = useState(new Date().toISOString().slice(0, 10));
   const [formIsBaptized, setFormIsBaptized] = useState(false);
@@ -1962,7 +1968,6 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
   // Section 3: Portal Account (Optional)
   const [formEnablePortal, setFormEnablePortal] = useState(false);
-  const [formRole, setFormRole] = useState<AppRole>('member');
   const [formPortalStatus, setFormPortalStatus] = useState<PortalAccountStatus>('active');
 
   // Portal Invitation / Activation Modal (No plaintext password stored on profile)
@@ -1974,8 +1979,54 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
   const isAdminOrPastor = hasAnyEffectivePermission(directoryPermissions, MEMBER_ADMIN_PERMISSION_KEYS);
 
+  const loadDirectoryMetadata = async () => {
+    try {
+      const branchClient: any = resolveMemberDataClient(supabase);
+      const [branchRes, districtRes, affiliations] = await Promise.all([
+        branchClient.from('church_branches').select('*').order('name', { ascending: true }),
+        branchClient.from('districts').select('*').order('name', { ascending: true }),
+        getMemberMinistryAffiliations().catch(() => ({} as Record<string, MemberMinistryAffiliation[]>))
+      ]);
+      setAffiliationsByMemberId(affiliations);
+      if (branchRes.data) setBranches(branchRes.data as ChurchBranch[]);
+      if (districtRes.data) setDistricts(districtRes.data as District[]);
+    } catch (error) {
+      console.warn('Unable to load branch metadata for directory:', error);
+    }
+  };
+
+  const loadDirectoryPage = async (targetPage = page) => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const isStandaloneOnly = branchScopeFilter === 'standalone';
+      const districtId = branchScopeFilter.startsWith('district:') ? branchScopeFilter.slice('district:'.length) : null;
+      const branchId = branchScopeFilter.startsWith('branch:') ? branchScopeFilter.slice('branch:'.length) : null;
+      const result = await getMembersPage({
+        search: search.trim() || undefined,
+        membership_status: membershipStatusFilter as MembershipStatus | 'all',
+        portal_access: portalAccessFilter as 'all' | 'enabled' | 'disabled',
+        role_name: selectedRole as AppRole | 'all',
+        branch_id: branchId,
+        district_id: districtId,
+        standalone_only: isStandaloneOnly,
+        show_archived: showArchived,
+        limit: pageSize,
+        offset: targetPage * pageSize
+      });
+      setMembers(result.items);
+      setTotalCount(result.totalCount);
+      setVisibleTotal(result.visibleTotal);
+      setPortalEnabledTotal(result.portalEnabledTotal);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load the church member directory.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    loadDirectory();
+    loadDirectoryMetadata();
     const handleRosterSync = () => {
       getMemberMinistryAffiliations()
         .then(setAffiliationsByMemberId)
@@ -1989,29 +2040,16 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
     };
   }, []);
 
-  const loadDirectory = async () => {
-    setLoading(true);
-    try {
-      const branchClient: any = resolveMemberDataClient(supabase);
-      const [directoryRows, branchRes, districtRes, affiliations] = await Promise.all([
-        getMembers(),
-        branchClient.from('church_branches').select('*').order('name', { ascending: true }),
-        branchClient.from('districts').select('*').order('name', { ascending: true }),
-        getMemberMinistryAffiliations().catch(err => {
-          console.warn('Unable to load ministry affiliations for directory:', err);
-          return {} as Record<string, MemberMinistryAffiliation[]>;
-        })
-      ]);
-      setMembers(directoryRows);
-      setAffiliationsByMemberId(affiliations);
-      if (branchRes.data) setBranches(branchRes.data as ChurchBranch[]);
-      if (districtRes.data) setDistricts(districtRes.data as District[]);
-    } catch (error) {
-      console.error('Unable to load unified member directory:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    setPage(0);
+  }, [search, selectedRole, branchScopeFilter, membershipStatusFilter, portalAccessFilter, showArchived]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadDirectoryPage(page);
+    }, search.trim() ? 180 : 0);
+    return () => clearTimeout(timer);
+  }, [page, search, selectedRole, branchScopeFilter, membershipStatusFilter, portalAccessFilter, showArchived]);
 
   useEffect(() => {
     if (!viewingPerson) {
@@ -2064,15 +2102,17 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
     setFormMaritalStatus('Single');
     setFormMarriageDate('');
 
-    setFormBranchId(profile?.branch_id || activeBranches[0]?.id || branches[0]?.id || 'branch-1');
+    const activeActorBranch = profile?.branch_id && activeBranches.some(b => b.id === profile.branch_id)
+      ? profile.branch_id
+      : '';
+    setFormBranchId(activeActorBranch || activeBranches[0]?.id || '');
     setFormMembershipStatus('active');
     setFormMembershipDate(new Date().toISOString().slice(0, 10));
     setFormIsBaptized(false);
     setFormBaptismDate('');
-    setFormBaptizedBy('Rev. Sarah Johnson');
+    setFormBaptizedBy('');
 
     setFormEnablePortal(false);
-    setFormRole('member');
     setFormPortalStatus('active');
     setMemberModalMode('add');
   };
@@ -2090,15 +2130,14 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
     setFormMaritalStatus(p.marital_status || 'Single');
     setFormMarriageDate(p.marriage_date || '');
 
-    setFormBranchId(p.branch_id || 'branch-1');
+    setFormBranchId(p.branch_id || '');
     setFormMembershipStatus(p.membership_status || 'active');
     setFormMembershipDate(p.membership_date || (p.created_at ? p.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10)));
     setFormIsBaptized(Boolean(p.is_baptized));
     setFormBaptismDate(p.baptism_date || '');
-    setFormBaptizedBy(p.baptized_by || 'Rev. Sarah Johnson');
+    setFormBaptizedBy(p.baptized_by || '');
 
     setFormEnablePortal(hasPortalAccess(p));
-    setFormRole(p.primary_role || 'member');
     setFormPortalStatus(p.status || 'active');
     setMemberModalMode('edit');
   };
@@ -2127,12 +2166,12 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
           marital_status: formMaritalStatus,
           marriage_date: formMaritalStatus === 'Married' ? formMarriageDate : undefined,
           enable_portal_access: formEnablePortal,
-          primary_role: formRole,
-          portal_status: formPortalStatus
+          ...(formEnablePortal ? { portal_status: formPortalStatus } : {})
         });
 
-        setMembers(prev => [result.profile, ...prev]);
         setMemberModalMode(null);
+        await loadDirectoryPage(0);
+        setPage(0);
         showToast('success', `${result.profile.first_name} ${result.profile.last_name} added to the Member Directory.`);
 
         if (result.portalInvite) {
@@ -2145,7 +2184,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
         const result = await updateUnifiedMember(editingPerson.id, {
           first_name: formFirstName,
           last_name: formLastName,
-          branch_id: formBranchId,
+          ...(editingPerson.branch_id === null && formBranchId ? { branch_id: formBranchId } : {}),
           gender: formGender,
           email: formEmail,
           phone: formPhone,
@@ -2158,15 +2197,14 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
           date_of_birth: formDob || undefined,
           marital_status: formMaritalStatus,
           marriage_date: formMaritalStatus === 'Married' ? formMarriageDate : undefined,
-          primary_role: formRole,
-          portal_status: formPortalStatus,
+          ...(hasPortalAccess(editingPerson) || formEnablePortal ? { portal_status: formPortalStatus } : {}),
           enable_portal_access: formEnablePortal
         });
 
-        setMembers(prev => prev.map(p => (p.id === result.profile.id ? result.profile : p)));
         window.dispatchEvent(new CustomEvent('profile-updated', { detail: result.profile }));
         setMemberModalMode(null);
         setEditingPerson(null);
+        await loadDirectoryPage(page);
         showToast('success', `Updated ${result.profile.first_name} ${result.profile.last_name}'s directory record.`);
 
         if (result.portalInvite) {
@@ -2187,8 +2225,8 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
     const currentStatus = person.status || 'active';
     const nextStatus: PortalAccountStatus = currentStatus === 'suspended' ? 'active' : 'suspended';
     try {
-      const updated = await updatePortalAccountStatus(person.id, nextStatus);
-      setMembers(prev => prev.map(p => (p.id === person.id ? updated : p)));
+      await updatePortalAccountStatus(person.id, nextStatus);
+      await loadDirectoryPage(page);
       showToast(
         'success',
         nextStatus === 'suspended'
@@ -2204,8 +2242,8 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
     const currentMembership = person.membership_status || 'active';
     const nextMembership: MembershipStatus = currentMembership === 'archived' ? 'active' : 'archived';
     try {
-      const updated = await updateMembershipStatus(person.id, nextMembership);
-      setMembers(prev => prev.map(p => (p.id === person.id ? updated : p)));
+      await updateMembershipStatus(person.id, nextMembership);
+      await loadDirectoryPage(page);
       showToast(
         'success',
         nextMembership === 'archived'
@@ -2226,7 +2264,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
     }
     try {
       const result = await enablePortalAccess(person.id);
-      setMembers(prev => prev.map(p => (p.id === person.id ? result.profile : p)));
+      await loadDirectoryPage(page);
       if (result.portalInvite) {
         setPortalInviteModal({
           name: `${person.first_name} ${person.last_name}`,
@@ -2241,8 +2279,8 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
   const handleDisablePortalFromCard = async (person: Profile) => {
     try {
-      const updated = await disablePortalAccess(person.id);
-      setMembers(prev => prev.map(p => (p.id === person.id ? updated : p)));
+      await disablePortalAccess(person.id);
+      await loadDirectoryPage(page);
       showToast(
         'success',
         `Revoked portal login for ${person.first_name} ${person.last_name}. Church membership record was preserved.`
@@ -2264,37 +2302,10 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
       : 'Standalone (No District)';
   };
   const hasStandaloneBranches = branches.some(b => !b.district_id);
-
-  const filtered = members.filter(p => {
-    const mStatus = p.membership_status || 'active';
-    if (!showArchived && membershipStatusFilter !== 'archived' && mStatus === 'archived') return false;
-    if (showArchived && mStatus !== 'archived') return false;
-    if (membershipStatusFilter !== 'all' && mStatus !== membershipStatusFilter) return false;
-
-    const portalEnabled = hasPortalAccess(p);
-    if (portalAccessFilter === 'enabled' && !portalEnabled) return false;
-    if (portalAccessFilter === 'disabled' && portalEnabled) return false;
-
-    if (branchScopeFilter !== 'all') {
-      const memberBranch = p.branch_id ? branchById.get(p.branch_id) : undefined;
-      if (branchScopeFilter === 'standalone') {
-        if (!memberBranch || memberBranch.district_id) return false;
-      } else if (branchScopeFilter.startsWith('district:')) {
-        const targetDistrictId = branchScopeFilter.slice('district:'.length);
-        if (!memberBranch || memberBranch.district_id !== targetDistrictId) return false;
-      } else if (branchScopeFilter.startsWith('branch:')) {
-        const targetBranchId = branchScopeFilter.slice('branch:'.length);
-        if (p.branch_id !== targetBranchId) return false;
-      }
-    }
-
-    const matchesRole = selectedRole === 'all' || p.primary_role === selectedRole;
-    const q = search.trim().toLowerCase();
-    const nameMatch = !q || `${p.first_name} ${p.last_name} ${p.email || ''} ${p.phone || ''}`.toLowerCase().includes(q);
-    return matchesRole && nameMatch;
-  });
-
-  const portalCount = members.filter(m => hasPortalAccess(m)).length;
+  const filtered = members;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const rangeStart = totalCount === 0 ? 0 : page * pageSize + 1;
+  const rangeEnd = Math.min(totalCount, page * pageSize + filtered.length);
 
   return (
     <div className="space-y-4 sm:space-y-6 pb-8 sm:pb-12">
@@ -2308,7 +2319,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <div className="text-xs font-bold px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-xl border border-indigo-100 tabular-nums">
-            {filtered.length} Listed · {portalCount} Portal Enabled
+            {totalCount} Matching{visibleTotal ? ` · ${visibleTotal} Total` : ''} · {portalEnabledTotal} Portal Enabled
           </div>
           {isAdminOrPastor && (
             <button
@@ -2434,7 +2445,18 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
       </div>
 
       {/* Unified Member Cards Grid */}
-      {loading ? (
+      {loadError ? (
+        <div className="bg-rose-50 rounded-2xl border border-rose-200 p-6 text-center space-y-3">
+          <p className="text-sm font-bold text-rose-800">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => void loadDirectoryPage(page)}
+            className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+          >
+            Retry Loading Directory
+          </button>
+        </div>
+      ) : loading ? (
         <div className="p-12 text-center text-slate-400 font-semibold">Loading church directory...</div>
       ) : filtered.length === 0 ? (
         <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-8 sm:p-10 text-center space-y-2">
@@ -2442,6 +2464,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
           <p className="text-xs text-slate-400">Adjust filters or add a new member to the directory.</p>
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
           {filtered.map(person => {
             const portalStatus = person.status || 'active';
@@ -2543,7 +2566,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                     <p className="flex items-center gap-2 min-w-0">
                       <span className="text-slate-400 font-semibold w-14 shrink-0">Branch:</span>
                       <span className="text-slate-700 truncate min-w-0">
-                        {branchNameById.get(person.branch_id) || 'Main Campus'} · {getBranchDistrictLabel(person.branch_id)}
+                        {branchNameById.get(person.branch_id || '') || (person.branch_id ? 'Assigned Branch' : 'Unassigned Branch')} · {getBranchDistrictLabel(person.branch_id)}
                       </span>
                     </p>
                     {(affiliationsByMemberId[person.id] || []).length > 0 && (
@@ -2636,6 +2659,33 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
             );
           })}
         </div>
+
+        {totalCount > 0 && (
+          <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span className="text-slate-600 font-semibold tabular-nums">
+              Showing {rangeStart}–{rangeEnd} of {totalCount} matching {totalCount === 1 ? 'member' : 'members'} (Page {page + 1} of {totalPages})
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page === 0 || loading}
+                onClick={() => setPage(prev => Math.max(0, prev - 1))}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <ChevronLeft size={14} /> Previous
+              </button>
+              <button
+                type="button"
+                disabled={page + 1 >= totalPages || loading}
+                onClick={() => setPage(prev => prev + 1)}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+              >
+                Next <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+        </>
       )}
 
       {/* --- View Member Details Modal --- */}
@@ -2980,19 +3030,39 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Branch *</label>
-                    <select disabled={memberModalMode === 'edit'} value={formBranchId} onChange={e => setFormBranchId(e.target.value)} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none font-semibold disabled:opacity-50">
-                      {((memberModalMode === 'add' ? activeBranches : branches).length > 0
-                        ? (memberModalMode === 'add' ? activeBranches : branches)
-                        : [{ id: 'branch-1', name: 'Grace Cathedral (Main Campus)', district_id: null } as unknown as ChurchBranch]
-                      ).map(branch => (
-                        <option key={branch.id} value={branch.id}>
-                          {branch.name} ({branch.district_id ? districtNameById.get(branch.district_id) || branch.district_name || 'District' : 'Standalone'})
-                        </option>
-                      ))}
-                    </select>
+                    {(() => {
+                      const allowBranchSelection = memberModalMode === 'add' || (memberModalMode === 'edit' && editingPerson?.branch_id === null);
+                      const branchOptions = allowBranchSelection ? activeBranches : branches;
+                      return (
+                        <select
+                          disabled={memberModalMode === 'edit' && editingPerson?.branch_id !== null}
+                          required={allowBranchSelection}
+                          value={formBranchId}
+                          onChange={e => setFormBranchId(e.target.value)}
+                          className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none font-semibold disabled:opacity-50"
+                        >
+                          {branchOptions.length === 0 ? (
+                            <option value="">No active branches available</option>
+                          ) : (
+                            <>
+                              {!formBranchId && <option value="">Select a branch...</option>}
+                              {branchOptions.map(branch => (
+                                <option key={branch.id} value={branch.id}>
+                                  {branch.name} ({branch.district_id ? districtNameById.get(branch.district_id) || branch.district_name || 'District' : 'Standalone'})
+                                </option>
+                              ))}
+                            </>
+                          )}
+                        </select>
+                      );
+                    })()}
                     <p className="text-[10px] text-slate-500 mt-1">
                       Derived district: {getBranchDistrictLabel(formBranchId)}
-                      {memberModalMode === 'edit' ? ' · Branch changes use the Member Transfer workflow.' : ''}
+                      {memberModalMode === 'edit' && editingPerson?.branch_id !== null
+                        ? ' · Branch changes use the Member Transfer workflow.'
+                        : memberModalMode === 'edit' && editingPerson?.branch_id === null
+                          ? ' · Assigning initial home branch.'
+                          : ''}
                     </p>
                   </div>
                   <div>
@@ -3033,7 +3103,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                     </div>
                     <div>
                       <label className="font-bold text-slate-600 block mb-0.5">Officiating Minister</label>
-                      <input type="text" value={formBaptizedBy} onChange={e => setFormBaptizedBy(e.target.value)} placeholder="e.g. Rev. Sarah Johnson" className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none" />
+                      <input type="text" value={formBaptizedBy} onChange={e => setFormBaptizedBy(e.target.value)} placeholder="Officiating minister's name" className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none" />
                     </div>
                   </div>
                 )}
@@ -3066,29 +3136,6 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                 {formEnablePortal && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <div>
-                      <label className="font-bold text-slate-600 uppercase block mb-1">Portal Role</label>
-                      <select
-                        disabled={supabaseIntegrationEnabled && supabaseAuthEnabled}
-                        value={formRole}
-                        onChange={e => setFormRole(e.target.value as AppRole)}
-                        className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-indigo-200 rounded-xl outline-none font-semibold disabled:opacity-60"
-                      >
-                        <option value="member">Member</option>
-                        <option value="worker">Worker</option>
-                        <option value="leader">Leader (Dept Lead)</option>
-                        <option value="finance_officer">Finance Officer</option>
-                        <option value="pastor">Pastor</option>
-                        <option value="admin">Admin</option>
-                        <option value="district_admin">District Admin</option>
-                        <option value="super_admin">Super Admin</option>
-                      </select>
-                      {supabaseIntegrationEnabled && supabaseAuthEnabled && (
-                        <p className="text-[10px] text-indigo-700 mt-1">
-                          System role permissions are managed separately in Governance Roles &amp; Permissions.
-                        </p>
-                      )}
-                    </div>
-                    <div>
                       <label className="font-bold text-slate-600 uppercase block mb-1">Portal Account Status</label>
                       <select
                         value={formPortalStatus}
@@ -3097,8 +3144,11 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                       >
                         <option value="active">Active</option>
                         <option value="suspended">Suspended</option>
-                        <option value="archived">Archived</option>
+                        <option value="archived">Revoke Portal Login</option>
                       </select>
+                    </div>
+                    <div className="flex items-center text-[11px] text-indigo-800 bg-white/70 border border-indigo-200/70 rounded-xl p-2.5">
+                      System roles and permissions are assigned separately in Governance Roles &amp; Permissions.
                     </div>
                   </div>
                 )}
@@ -12135,60 +12185,67 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
   const [firstName, setFirstName] = useState(profile?.first_name || '');
   const [lastName, setLastName] = useState(profile?.last_name || '');
   const [phone, setPhone] = useState(profile?.phone || '');
-  const [dobInput, setDobInput] = useState(profile?.date_of_birth || '1996-10-30');
+  const [genderInput, setGenderInput] = useState<'male' | 'female' | 'other'>(profile?.gender || 'other');
+  const [dobInput, setDobInput] = useState(profile?.date_of_birth || '');
   const [maritalStatusInput, setMaritalStatusInput] = useState<'Single' | 'Married' | 'Widowed' | 'Divorced'>(profile?.marital_status || 'Single');
-  const [marriageDateInput, setMarriageDateInput] = useState(profile?.marriage_date || '2021-10-25');
+  const [marriageDateInput, setMarriageDateInput] = useState(profile?.marriage_date || '');
+  const [memberDepartments, setMemberDepartments] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [avatarError, setAvatarError] = useState(false);
   const [confirmResetData, setConfirmResetData] = useState(false);
 
-  // Milestones State
-  const [milestones, setMilestones] = useState({
-    baptismDate: profile?.baptism_date || '2022-10-17',
-    baptizedBy: profile?.baptized_by || 'Rev. Sarah Johnson',
-    membershipDate: profile?.membership_date || '2022-05-01',
-    communionConfirmed: true,
-    achievements: [
-      { id: 'm1', title: 'Water & Holy Spirit Baptism', date: 'October 2022', icon: Sparkles, badgeColor: 'bg-indigo-100 text-indigo-700 border-indigo-200' },
-      { id: 'm2', title: 'Grace Cathedral Covenant Member', date: 'May 2022', icon: ShieldCheck, badgeColor: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
-      { id: 'm3', title: 'Kingdom Leadership Certification', date: 'November 2024', icon: Award, badgeColor: 'bg-amber-100 text-amber-700 border-amber-200' },
-      { id: 'm4', title: 'Faithful Tithe Steward 2025', date: 'January 2025', icon: Trophy, badgeColor: 'bg-purple-100 text-purple-700 border-purple-200' }
-    ]
-  });
-
-  const [editMilestonesModal, setEditMilestonesModal] = useState(false);
   const [certificateModal, setCertificateModal] = useState(false);
   const [idCardModal, setIdCardModal] = useState(false);
-  const [milestonesSaving, setMilestonesSaving] = useState(false);
-  const [bDateInput, setBDateInput] = useState(milestones.baptismDate);
-  const [mDateInput, setMDateInput] = useState(milestones.membershipDate);
-  const [bByInput, setBByInput] = useState(milestones.baptizedBy);
 
   useEffect(() => {
     if (!profile) return;
     setFirstName(profile.first_name || '');
     setLastName(profile.last_name || '');
     setPhone(profile.phone || '');
-    setDobInput(profile.date_of_birth || '1996-10-30');
+    setGenderInput(profile.gender || 'other');
+    setDobInput(profile.date_of_birth || '');
     setMaritalStatusInput(profile.marital_status || 'Single');
-    setMarriageDateInput(profile.marriage_date || '2021-10-25');
+    setMarriageDateInput(profile.marriage_date || '');
     setAvatarError(false);
 
-    const nextBaptism = profile.baptism_date || '2022-10-17';
-    const nextBaptizedBy = profile.baptized_by || 'Rev. Sarah Johnson';
-    const nextMembership = profile.membership_date || '2022-05-01';
-    setBDateInput(nextBaptism);
-    setBByInput(nextBaptizedBy);
-    setMDateInput(nextMembership);
-    setMilestones(prev => ({
-      ...prev,
-      baptismDate: nextBaptism,
-      baptizedBy: nextBaptizedBy,
-      membershipDate: nextMembership
-    }));
+    const loadAffiliations = () => {
+      getMemberMinistryAffiliations()
+        .then(byMember => {
+          const list = byMember[profile.id] || [];
+          setMemberDepartments(
+            list.map(item => (item.is_leader ? `${item.ministry_name} (Leader)` : item.ministry_name))
+          );
+        })
+        .catch(() => setMemberDepartments([]));
+    };
+    loadAffiliations();
+    window.addEventListener(MINISTRY_JOIN_REQUESTS_UPDATED_EVENT, loadAffiliations);
+    return () => window.removeEventListener(MINISTRY_JOIN_REQUESTS_UPDATED_EVENT, loadAffiliations);
   }, [profile]);
+
+  const isBaptized = Boolean(profile?.is_baptized);
+  const rawBaptismDate = profile?.baptism_date || '';
+  const baptizedByName = profile?.baptized_by || '';
+  const rawMembershipDate = profile?.membership_date || (profile?.created_at ? profile.created_at.slice(0, 10) : '');
+
+  const achievements = [
+    ...(isBaptized ? [{
+      id: 'm1',
+      title: 'Water Baptism Milestone',
+      date: rawBaptismDate || 'Recorded',
+      icon: Sparkles,
+      badgeColor: 'bg-indigo-100 text-indigo-700 border-indigo-200'
+    }] : []),
+    ...(rawMembershipDate ? [{
+      id: 'm2',
+      title: 'Covenant Church Membership',
+      date: rawMembershipDate,
+      icon: ShieldCheck,
+      badgeColor: 'bg-emerald-100 text-emerald-700 border-emerald-200'
+    }] : [])
+  ];
 
   const displayFirstName = firstName || profile?.first_name || 'Faithful';
   const displayLastName = lastName || profile?.last_name || 'Member';
@@ -12198,7 +12255,12 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
 
   // Dedicated Print Function for Baptism Certificate
   const handlePrintCertificate = () => {
+    if (!isBaptized) return;
     const cp = churchProfile;
+    const formattedBaptismDate =
+      rawBaptismDate && !Number.isNaN(Date.parse(rawBaptismDate))
+        ? new Date(rawBaptismDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+        : 'Recorded Date';
     const htmlContent = `
       <!DOCTYPE html>
       <html>
@@ -12283,12 +12345,12 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
               <p style="font-size: 12px; text-transform: uppercase; letter-spacing: 2px; color: #64748b; margin-top: 20px;">This certifies that</p>
               <div class="cert-name">${displayFirstName} ${displayLastName}</div>
               <p class="details">Having publicly professed faith in our Lord and Savior Jesus Christ, was baptized by immersion on</p>
-              <div class="date">${new Date(milestones.baptismDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</div>
+              <div class="date">${formattedBaptismDate}</div>
             </div>
 
             <div class="signatures">
               <div class="sig-box">
-                <div class="sig-line">${milestones.baptizedBy || 'Officiating Minister'}</div>
+                <div class="sig-line">${baptizedByName || 'Officiating Minister'}</div>
                 <div class="sig-label">Officiating Minister</div>
               </div>
               <div class="sig-box">
@@ -12359,8 +12421,8 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
               <div class="member-info">
                 <div class="role-badge">${formattedRole || 'COVENANT MEMBER'}</div>
                 <h4>${displayFirstName} ${displayLastName}</h4>
-                <p>${profile?.email || 'member@faithconnect.church'}</p>
-                <p>Phone: ${phone || profile?.phone || 'Verified'}</p>
+                <p>${profile?.email || 'No email recorded'}</p>
+                <p>Phone: ${phone || profile?.phone || 'Not recorded'}</p>
               </div>
             </div>
             <div class="card-footer">
@@ -12392,106 +12454,56 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
     setSaveSuccess(false);
     setSaveError(null);
 
-    const updatedProfileData = {
-      first_name: firstName.trim(),
-      last_name: lastName.trim(),
-      phone: phone.trim(),
-      date_of_birth: dobInput || undefined,
-      marital_status: maritalStatusInput,
-      marriage_date: maritalStatusInput === 'Married' ? marriageDateInput : undefined,
-      baptism_date: bDateInput,
-      baptized_by: bByInput,
-      membership_date: mDateInput
-    };
-
     try {
-      await updateUnifiedMember(profile.id, {
-        ...updatedProfileData,
-        first_name: profile.first_name,
-        last_name: profile.last_name,
-        is_baptized: Boolean(profile.is_baptized || bDateInput)
+      const saved = await updateSelfProfile(profile.id, {
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        phone: phone.trim(),
+        gender: genderInput,
+        date_of_birth: dobInput || null,
+        marital_status: maritalStatusInput,
+        marriage_date: maritalStatusInput === 'Married' ? (marriageDateInput || null) : null
       });
 
       window.dispatchEvent(new CustomEvent('profile-updated', {
-        detail: { id: profile.id, ...updatedProfileData }
+        detail: { ...saved, primary_role: profile.primary_role }
       }));
       setSaving(false);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3500);
     } catch (error) {
-      console.error('Unable to update member profile:', error);
-      setSaveError('An unexpected error occurred while updating your profile.');
+      setSaveError(error instanceof Error ? error.message : 'Unable to update your profile.');
       setSaving(false);
     }
   };
 
-  const handleSaveMilestones = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMilestonesSaving(true);
-    setSaveError(null);
-
-    const nextMilestones = {
-      baptismDate: bDateInput,
-      membershipDate: mDateInput,
-      baptizedBy: bByInput.trim() || 'Rev. Sarah Johnson'
-    };
-
-    if (profile) {
-      try {
-        await updateUnifiedMember(profile.id, {
-          first_name: profile.first_name,
-          last_name: profile.last_name,
-          is_baptized: Boolean(profile.is_baptized || nextMilestones.baptismDate),
-          baptism_date: nextMilestones.baptismDate || undefined,
-          baptized_by: nextMilestones.baptizedBy,
-          membership_date: nextMilestones.membershipDate
-        });
-
-        window.dispatchEvent(new CustomEvent('profile-updated', {
-          detail: {
-            id: profile.id,
-            baptism_date: nextMilestones.baptismDate,
-            baptized_by: nextMilestones.baptizedBy,
-            membership_date: nextMilestones.membershipDate
-          }
-        }));
-      } catch (err) {
-        console.error('Unable to update milestones:', err);
-        setSaveError('An unexpected error occurred while saving milestones.');
-        setMilestonesSaving(false);
-        return;
-      }
-    }
-
-    setMilestones(prev => ({
-      ...prev,
-      ...nextMilestones
-    }));
-    setMilestonesSaving(false);
-    setEditMilestonesModal(false);
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 3500);
-  };
-
   // Calculate membership years safely
-  const parsedJoinYear = new Date(milestones.membershipDate).getFullYear();
+  const parsedJoinYear = rawMembershipDate ? new Date(rawMembershipDate).getFullYear() : Number.NaN;
   const joinYear = Number.isNaN(parsedJoinYear) ? new Date().getFullYear() : parsedJoinYear;
   const currentYear = new Date().getFullYear();
-  const yearsInFellowship = Math.max(1, currentYear - joinYear);
-  const overallSpiritualGrowth = 85;
-  const formattedBaptismDate = Number.isNaN(Date.parse(milestones.baptismDate))
-    ? milestones.baptismDate
-    : new Date(milestones.baptismDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-  const formattedMembershipDate = Number.isNaN(Date.parse(milestones.membershipDate))
-    ? milestones.membershipDate
-    : new Date(milestones.membershipDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const yearsInFellowship = rawMembershipDate ? Math.max(1, currentYear - joinYear) : 0;
+  const formattedBaptismDate = !isBaptized
+    ? 'Not baptized'
+    : !rawBaptismDate
+      ? 'Date not recorded'
+      : Number.isNaN(Date.parse(rawBaptismDate))
+        ? rawBaptismDate
+        : new Date(rawBaptismDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const formattedMembershipDate = !rawMembershipDate
+    ? 'Not recorded'
+    : Number.isNaN(Date.parse(rawMembershipDate))
+      ? rawMembershipDate
+      : new Date(rawMembershipDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
   const discipleshipPillars = [
-    { label: 'Water Baptism', status: 'Completed', pct: 100, barClass: 'bg-emerald-400', textClass: 'text-emerald-300', icon: CheckCircle2 },
-    { label: 'Covenant Membership', status: 'Confirmed', pct: 100, barClass: 'bg-emerald-400', textClass: 'text-emerald-300', icon: ShieldCheck },
+    { label: 'Water Baptism', status: isBaptized ? 'Completed' : 'Pending', pct: isBaptized ? 100 : 0, barClass: isBaptized ? 'bg-emerald-400' : 'bg-slate-600', textClass: isBaptized ? 'text-emerald-300' : 'text-slate-300', icon: CheckCircle2 },
+    { label: 'Covenant Membership', status: (profile?.membership_status || 'active') === 'active' ? 'Confirmed' : (profile?.membership_status || 'Pending'), pct: (profile?.membership_status || 'active') === 'active' ? 100 : 50, barClass: 'bg-emerald-400', textClass: 'text-emerald-300', icon: ShieldCheck },
     { label: 'Discipleship & Communion', status: 'Active Learner', pct: 75, barClass: 'bg-amber-400', textClass: 'text-amber-300', icon: BookOpen },
-    { label: 'Ministry Servant Leadership', status: 'In Training', pct: 60, barClass: 'bg-indigo-400', textClass: 'text-indigo-200', icon: Sparkles }
+    { label: 'Ministry Involvement', status: memberDepartments.length > 0 ? 'Serving' : 'Open to Serve', pct: memberDepartments.length > 0 ? 100 : 25, barClass: 'bg-indigo-400', textClass: 'text-indigo-200', icon: Sparkles }
   ];
+  const overallSpiritualGrowth = Math.round(
+    discipleshipPillars.reduce((sum, item) => sum + item.pct, 0) / discipleshipPillars.length
+  );
 
   return (
     <div className="space-y-5 sm:space-y-6 pb-20 md:pb-12">
@@ -12518,14 +12530,18 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
                 <span className="text-indigo-700 font-bold">Member Account</span>
                 <span aria-hidden="true">·</span>
                 <span className="capitalize">{formattedRole}</span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{yearsInFellowship} {yearsInFellowship === 1 ? 'Year' : 'Years'} Covenant Member</span>
+                {yearsInFellowship > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">{yearsInFellowship} {yearsInFellowship === 1 ? 'Year' : 'Years'} Covenant Member</span>
+                  </>
+                )}
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight truncate">
                 My Profile & Spiritual Journey
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 max-w-2xl leading-relaxed">
-                Manage personal contact records, household dates, baptism credentials, and discipleship milestones at {campusLabel}.
+                Manage your personal contact information and view your pastorally verified church milestones at {campusLabel}.
               </p>
             </div>
           </div>
@@ -12542,20 +12558,13 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
 
             <button
               type="button"
+              disabled={!isBaptized}
+              title={isBaptized ? 'View Baptism Certificate' : 'Available once baptism is recorded by church leadership'}
               onClick={() => setCertificateModal(true)}
-              className="min-h-[40px] px-4 py-2 bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200/70 text-xs font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+              className="min-h-[40px] px-4 py-2 bg-amber-50 text-amber-800 hover:bg-amber-100 disabled:opacity-40 disabled:cursor-not-allowed border border-amber-200/70 text-xs font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Printer size={15} className="shrink-0" />
               <span>Baptism Certificate</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setEditMilestonesModal(true)}
-              className="min-h-[40px] px-4 py-2 bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-            >
-              <Edit size={14} className="shrink-0" />
-              <span>Edit Milestones</span>
             </button>
           </div>
         </div>
@@ -12565,7 +12574,7 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold rounded-xl flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-            <span>Profile and milestone details updated successfully.</span>
+            <span>Profile details updated successfully.</span>
           </div>
           <button
             type="button"
@@ -12612,7 +12621,7 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
                 </div>
               </div>
               <span className="text-[11px] font-mono text-slate-500 truncate max-w-full">
-                {profile?.email || 'member@faithconnect.church'}
+                {profile?.email || 'No email recorded'}
               </span>
             </div>
 
@@ -12681,6 +12690,19 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
                 </div>
 
                 <div>
+                  <label className="font-bold text-slate-700 block mb-1.5">Gender</label>
+                  <select
+                    value={genderInput}
+                    onChange={(e) => setGenderInput(e.target.value as 'male' | 'female' | 'other')}
+                    className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+
+                <div>
                   <label className="font-bold text-slate-700 block mb-1.5">Marital Status</label>
                   <select
                     value={maritalStatusInput}
@@ -12722,17 +12744,17 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
                 </div>
 
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1.5">Ministry Department</label>
+                  <label className="font-bold text-slate-700 block mb-1.5">Ministry Affiliations</label>
                   <input
                     type="text"
                     disabled
-                    value={profile?.assigned_department || profile?.department_name || 'General Congregation'}
+                    value={memberDepartments.length > 0 ? memberDepartments.join(', ') : 'General Congregation'}
                     className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-500 cursor-not-allowed"
                   />
                 </div>
               </div>
               <p className="text-[11px] text-slate-400">
-                System permissions and department assignments are managed by your Lead Pastor or Church Admin.
+                System permissions, department memberships, and membership milestones are managed by your Lead Pastor or Church Admin.
               </p>
             </div>
 
@@ -12755,27 +12777,31 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-black text-slate-900">Special Recognitions & Service Badges</h3>
-                <p className="text-xs text-slate-500">Ministry certifications and covenant milestones awarded during your fellowship.</p>
+                <h3 className="text-base font-black text-slate-900">Recorded Covenant Milestones</h3>
+                <p className="text-xs text-slate-500">Verified church milestones recorded on your membership file.</p>
               </div>
               <span className="text-xs font-bold text-slate-500 tabular-nums shrink-0">
-                {milestones.achievements.length} earned
+                {achievements.length} recorded
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {milestones.achievements.map(ach => (
-                <div key={ach.id} className="p-3.5 bg-slate-50/70 rounded-xl border border-slate-200 flex items-center gap-3 min-w-0">
-                  <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${ach.badgeColor}`}>
-                    <ach.icon size={18} />
+            {achievements.length === 0 ? (
+              <p className="text-xs text-slate-500">No milestone dates are currently recorded on your membership file.</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {achievements.map(ach => (
+                  <div key={ach.id} className="p-3.5 bg-slate-50/70 rounded-xl border border-slate-200 flex items-center gap-3 min-w-0">
+                    <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${ach.badgeColor}`}>
+                      <ach.icon size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="font-bold text-slate-900 text-xs truncate">{ach.title}</h4>
+                      <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">Recorded {ach.date}</p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h4 className="font-bold text-slate-900 text-xs truncate">{ach.title}</h4>
-                    <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">Awarded {ach.date}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -12849,44 +12875,48 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
                 <Trophy size={19} className="text-amber-500 shrink-0" />
                 <div className="min-w-0">
                   <h3 className="text-base font-black text-slate-900">Milestones & Credentials</h3>
-                  <p className="text-xs text-slate-500">Baptism records, membership date, and printable ID.</p>
+                  <p className="text-xs text-slate-500">Pastorally managed baptism and membership records.</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setEditMilestonesModal(true)}
-                className="min-h-[36px] px-3 py-1.5 bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-bold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Update
-              </button>
+              <span className="px-2.5 py-1 bg-slate-100 text-slate-600 text-[10px] font-bold rounded-lg whitespace-nowrap shrink-0">
+                Staff Verified
+              </span>
             </div>
 
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
               <div className="p-4 bg-white space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-500">Water Baptism</span>
-                  <span className="text-xs font-bold text-emerald-700">Completed</span>
+                  <span className={`text-xs font-bold ${isBaptized ? 'text-emerald-700' : 'text-slate-500'}`}>
+                    {isBaptized ? 'Completed' : 'Not Recorded'}
+                  </span>
                 </div>
                 <div>
                   <p className="text-base font-black text-slate-900 tabular-nums">{formattedBaptismDate}</p>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Officiated by <strong className="text-slate-700">{milestones.baptizedBy}</strong>
-                  </p>
+                  {isBaptized && (
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Officiated by <strong className="text-slate-700">{baptizedByName || 'Pastor / Admin'}</strong>
+                    </p>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setCertificateModal(true)}
-                  className="w-full min-h-[40px] px-3.5 py-2 bg-amber-50 border border-amber-200/80 text-amber-800 hover:bg-amber-100 text-xs font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap"
-                >
-                  <FileText size={14} className="shrink-0" />
-                  <span>View & Download Certificate</span>
-                </button>
+                {isBaptized && (
+                  <button
+                    type="button"
+                    onClick={() => setCertificateModal(true)}
+                    className="w-full min-h-[40px] px-3.5 py-2 bg-amber-50 border border-amber-200/80 text-amber-800 hover:bg-amber-100 text-xs font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                  >
+                    <FileText size={14} className="shrink-0" />
+                    <span>View & Download Certificate</span>
+                  </button>
+                )}
               </div>
 
               <div className="p-4 bg-white space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-500">Church Membership</span>
-                  <span className="text-xs font-bold text-indigo-700 tabular-nums">{yearsInFellowship} {yearsInFellowship === 1 ? 'Year' : 'Years'} Active</span>
+                  <span className="text-xs font-bold text-indigo-700 tabular-nums">
+                    {yearsInFellowship > 0 ? `${yearsInFellowship} ${yearsInFellowship === 1 ? 'Year' : 'Years'} Active` : (profile?.membership_status || 'Active')}
+                  </span>
                 </div>
                 <div>
                   <p className="text-base font-black text-slate-900 tabular-nums">{formattedMembershipDate}</p>
@@ -12902,12 +12932,15 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
                 </button>
               </div>
             </div>
+            <p className="text-[11px] text-slate-400">
+              Need a correction to your baptism or membership date? Please contact your branch pastor or church administrator.
+            </p>
           </div>
         </div>
       </div>
 
       {/* Formal Baptism Certificate Modal */}
-      {certificateModal && (
+      {certificateModal && isBaptized && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-[100] flex items-start justify-center p-3 sm:p-6 pt-16 sm:pt-20 pb-12 overflow-y-auto">
           <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 max-w-2xl w-full shadow-2xl border border-amber-200 my-auto space-y-5 sm:space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
@@ -12986,7 +13019,7 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
               <div className="pt-6 border-t border-amber-200/80 grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8 text-center font-sans">
                 <div>
                   <div className="border-b border-slate-400 pb-1 font-serif italic text-slate-800 text-sm">
-                    {milestones.baptizedBy || 'Officiating Minister'}
+                    {baptizedByName || 'Officiating Minister'}
                   </div>
                   <p className="text-[10px] uppercase font-bold text-slate-500 tracking-wider mt-1">Officiating Minister</p>
                 </div>
@@ -13073,8 +13106,8 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
                       {formattedRole || 'COVENANT MEMBER'}
                     </p>
                     <h3 className="font-extrabold text-base sm:text-lg text-white truncate">{displayFirstName} {displayLastName}</h3>
-                    <p className="text-xs text-indigo-200 truncate">{profile?.email || 'member@faithconnect.church'}</p>
-                    <p className="text-[11px] text-indigo-300 font-mono tabular-nums truncate">Phone: {phone || profile?.phone || 'Verified'}</p>
+                    <p className="text-xs text-indigo-200 truncate">{profile?.email || 'No email recorded'}</p>
+                    <p className="text-[11px] text-indigo-300 font-mono tabular-nums truncate">Phone: {phone || profile?.phone || 'Not recorded'}</p>
                   </div>
                 </div>
 
@@ -13136,70 +13169,7 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
         </div>
       )}
 
-      {/* Edit Milestones Modal */}
-      {editMilestonesModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4 my-auto">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="font-black text-slate-900 text-base">Update Spiritual Milestones</h3>
-              <button
-                type="button"
-                onClick={() => setEditMilestonesModal(false)}
-                className="min-h-[36px] min-w-[36px] p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer inline-flex items-center justify-center"
-                aria-label="Close modal"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <form onSubmit={handleSaveMilestones} className="space-y-4 text-xs">
-              <div>
-                <label className="font-bold text-slate-700 block mb-1.5">Water Baptism Date</label>
-                <input
-                  type="date"
-                  value={bDateInput}
-                  onChange={(e) => setBDateInput(e.target.value)}
-                  className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 tabular-nums focus:bg-white focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-slate-700 block mb-1.5">Baptism Officiating Pastor</label>
-                <input
-                  type="text"
-                  value={bByInput}
-                  onChange={(e) => setBByInput(e.target.value)}
-                  placeholder="e.g. Rev. Sarah Johnson"
-                  className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-slate-700 block mb-1.5">{campusLabel} Membership Date</label>
-                <input
-                  type="date"
-                  value={mDateInput}
-                  onChange={(e) => setMDateInput(e.target.value)}
-                  className="w-full min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-bold text-slate-900 tabular-nums focus:bg-white focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditMilestonesModal(false)}
-                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={milestonesSaving}
-                  className="w-full sm:w-auto min-h-[40px] px-5 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl hover:bg-indigo-700 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                >
-                  {milestonesSaving ? 'Saving...' : 'Save Milestones'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Official Member ID Card modal closes above */}
 
       {/* Inline Sample Data Reset Control */}
       <div className="pt-2 flex flex-wrap items-center justify-center gap-2 text-xs">
@@ -13407,7 +13377,7 @@ const AppShell = () => {
         if (!supabaseDataClient) throw new Error('Supabase is enabled but its URL or publishable key is missing.');
         const { data, error } = await supabaseDataClient
           .from('profiles')
-          .select('id,auth_user_id,branch_id,first_name,last_name,email,phone,avatar_url,portal_access_status,record_status,membership_status,membership_date,created_at,is_baptized,baptism_date,date_of_birth,marital_status,marriage_date')
+          .select('id,auth_user_id,branch_id,first_name,last_name,email,phone,gender,avatar_url,portal_access_status,record_status,membership_status,membership_date,created_at,is_baptized,baptism_date,baptized_by_profile_id,baptized_by_name_snapshot,date_of_birth,marital_status,marriage_date')
           .eq('auth_user_id', userId)
           .maybeSingle();
         if (error) throw error;
@@ -13437,6 +13407,9 @@ const AppShell = () => {
           ...data,
           email: data.email || '',
           phone: data.phone || '',
+          gender: data.gender === 'male' || data.gender === 'female' || data.gender === 'other' ? data.gender : undefined,
+          baptized_by: data.baptized_by_name_snapshot ?? undefined,
+          baptized_by_profile_id: data.baptized_by_profile_id,
           primary_role: assignedRole || 'member',
           status: data.portal_access_status === 'active' ? 'active' : data.portal_access_status,
         } as Profile);

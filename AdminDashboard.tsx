@@ -62,7 +62,7 @@ import {
   normalizeGeofenceRadius,
   type PlaceSearchResult
 } from './churchProfileService';
-import { getMembers, hasPortalAccess, registerUnifiedMember, updateUnifiedMember, updatePortalAccountStatus, enablePortalAccess, type PortalInvitationInfo } from './memberService';
+import { getMembers, getMembersPage, hasPortalAccess, registerUnifiedMember, updateUnifiedMember, updateMembershipStatus, updatePortalAccountStatus, enablePortalAccess, type PortalInvitationInfo } from './memberService';
 import { getProfileRoleData, assignProfileRole, deactivateProfileRoleAssignment, type SystemRole, type ProfileRoleAssignment } from './profileRoleAssignmentService';
 import {
   getMinistriesList,
@@ -798,13 +798,21 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
   const [roleSelections, setRoleSelections] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedRole, setSelectedRole] = useState('all');
-  const [statusFilter, setStatusFilter] = useState<'active' | 'suspended' | 'archived' | 'all'>('active');
+  const [selectedBranchId, setSelectedBranchId] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<MembershipStatus | 'all'>('active');
   const [baptismFilter, setBaptismFilter] = useState<'all' | 'baptized' | 'unbaptized'>('all');
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
   const [userTabSubView, setUserTabSubView] = useState<'roster' | 'assign_roles'>('roster');
   const [roleSuccessToast, setRoleSuccessToast] = useState<string | null>(null);
+  const pageSize = 25;
+  const [page, setPage] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const [visibleTotal, setVisibleTotal] = useState(0);
+  const [portalEnabledTotal, setPortalEnabledTotal] = useState(0);
+  const [baptizedTotal, setBaptizedTotal] = useState(0);
 
   // Modal States
   const [showAddModal, setShowAddModal] = useState(false);
@@ -819,7 +827,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
   const [formEmail, setFormEmail] = useState('');
   const [formPhone, setFormPhone] = useState('');
   const [formGender, setFormGender] = useState<'male' | 'female' | 'other'>('female');
-  const [formBranchId, setFormBranchId] = useState('branch-1');
+  const [formBranchId, setFormBranchId] = useState('');
   const [formMembershipDate, setFormMembershipDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [formMembershipStatus, setFormMembershipStatus] = useState<MembershipStatus>('active');
   const [formStatus, setFormStatus] = useState<PortalAccountStatus>('active');
@@ -842,18 +850,21 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=200&q=80'
   ];
 
-  const fetchUsers = async () => {
-    setLoading(true);
-    const [profilesRes, branchesRes] = await Promise.all([
-      supabase.from('profiles').select('*').order('created_at', { ascending: false }),
-      supabase.from('church_branches').select('*').order('name', { ascending: true })
-    ]);
-    if (profilesRes.data) {
-      setUsers(profilesRes.data as Profile[]);
+  const activeBranches = branches.filter(branch => (branch.status || 'active') === 'active');
+
+  const loadMetadata = async () => {
+    try {
+      const branchClient: any = supabaseIntegrationEnabled && supabaseAuthEnabled && supabaseDataClient
+        ? supabaseDataClient
+        : supabase;
+      const branchesRes = await branchClient.from('church_branches').select('*').order('name', { ascending: true });
+      if (branchesRes.data) {
+        setBranches(branchesRes.data as ChurchBranch[]);
+      }
+    } catch (error) {
+      console.error('Unable to load church branches:', error);
     }
-    if (branchesRes.data) {
-      setBranches(branchesRes.data as ChurchBranch[]);
-    }
+
     if (canManageRoles) {
       try {
         const roleData = await getProfileRoleData();
@@ -868,12 +879,48 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
       setSystemRoles([]);
       setRoleAssignments([]);
     }
-    setLoading(false);
+  };
+
+  const fetchUsers = async (targetPage = page) => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const result = await getMembersPage({
+        search: search.trim() || undefined,
+        membership_status: statusFilter,
+        baptism_filter: baptismFilter,
+        role_id: selectedRole !== 'all' ? selectedRole : null,
+        branch_id: selectedBranchId !== 'all' ? selectedBranchId : null,
+        show_archived: statusFilter === 'archived',
+        limit: pageSize,
+        offset: targetPage * pageSize
+      });
+      setUsers(result.items);
+      setTotalCount(result.totalCount);
+      setVisibleTotal(result.visibleTotal);
+      setPortalEnabledTotal(result.portalEnabledTotal);
+      setBaptizedTotal(result.baptizedTotal);
+    } catch (error: any) {
+      setLoadError(error?.message || 'Unable to load the congregation directory.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
-    fetchUsers();
+    void loadMetadata();
   }, [canManageRoles]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [search, selectedRole, selectedBranchId, statusFilter, baptismFilter]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void fetchUsers(page);
+    }, search.trim() ? 180 : 0);
+    return () => clearTimeout(timer);
+  }, [page, search, selectedRole, selectedBranchId, statusFilter, baptismFilter]);
 
   const getActiveRoleAssignments = (profileId: string) => roleAssignments.filter(item => item.profile_id === profileId && item.is_active && (!item.expires_at || new Date(item.expires_at).getTime() > Date.now()) && systemRoles.some(role => role.id === item.role_id && role.is_active));
   const getAssignedRoleNames = (profileId: string) => getActiveRoleAssignments(profileId).map(item => systemRoles.find(role => role.id === item.role_id)?.name || 'Unknown role');
@@ -892,14 +939,14 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     setFormEmail('');
     setFormPhone('');
     setFormGender('female');
-    setFormBranchId(branches[0]?.id || 'branch-1');
+    setFormBranchId(activeBranches[0]?.id || '');
     setFormMembershipDate(new Date().toISOString().slice(0, 10));
     setFormMembershipStatus('active');
     setFormStatus('active');
     setFormAvatar('');
     setFormIsBaptized(false);
     setFormBaptismDate('');
-    setFormBaptizedBy('Rev. Sarah Johnson');
+    setFormBaptizedBy('');
     setFormDob('');
     setFormMaritalStatus('Single');
     setFormMarriageDate('');
@@ -939,14 +986,14 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     setFormEmail(user.email || '');
     setFormPhone(user.phone || '');
     setFormGender(user.gender || 'other');
-    setFormBranchId(user.branch_id || branches[0]?.id || 'branch-1');
+    setFormBranchId(user.branch_id || '');
     setFormMembershipDate(user.membership_date || (user.created_at ? user.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10)));
     setFormMembershipStatus(user.membership_status || 'active');
-    setFormStatus(user.status || 'active');
+    setFormStatus(user.portal_access_status === 'suspended' || user.status === 'suspended' ? 'suspended' : 'active');
     setFormAvatar(user.avatar_url || '');
     setFormIsBaptized(Boolean(user.is_baptized));
     setFormBaptismDate(user.baptism_date || '');
-    setFormBaptizedBy(user.baptized_by || 'Rev. Sarah Johnson');
+    setFormBaptizedBy(user.baptized_by || '');
     setFormDob(user.date_of_birth || '');
     setFormMaritalStatus(user.marital_status || 'Single');
     setFormMarriageDate(user.marriage_date || '');
@@ -958,10 +1005,17 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     setFormError(null);
     setSaving(true);
     try {
+      const targetBranchId = formBranchId || activeBranches[0]?.id || '';
+      if (!targetBranchId) {
+        setFormError('Select an active church branch before adding a member.');
+        setSaving(false);
+        return;
+      }
+
       const result = await registerUnifiedMember({
         first_name: formFirstName,
         last_name: formLastName,
-        branch_id: formBranchId || branches[0]?.id || 'branch-1',
+        branch_id: targetBranchId,
         membership_date: formMembershipDate,
         membership_status: formMembershipStatus,
         gender: formGender,
@@ -975,11 +1029,12 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
         marital_status: formMaritalStatus,
         marriage_date: formMaritalStatus === 'Married' ? (formMarriageDate || undefined) : undefined,
         enable_portal_access: formCreateCredentials,
-        portal_status: formStatus
+        portal_status: formCreateCredentials ? formStatus : undefined
       });
 
-      setUsers(prev => [result.profile, ...prev]);
       setShowAddModal(false);
+      await fetchUsers(0);
+      setPage(0);
 
       if (result.portalInvite) {
         setPortalInviteModal({
@@ -1003,16 +1058,13 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
       const result = await updateUnifiedMember(editingUser.id, {
         first_name: formFirstName,
         last_name: formLastName,
-        branch_id: formBranchId,
+        branch_id: editingUser.branch_id === null ? (formBranchId || undefined) : editingUser.branch_id,
         gender: formGender,
         email: formEmail,
         phone: formPhone,
         avatar_url: formAvatar || editingUser.avatar_url,
         membership_status: formMembershipStatus,
         membership_date: formMembershipDate,
-        // Portal status is meaningful only for a linked portal account. Sending
-        // the default "active" value for directory-only members makes the service
-        // reject an otherwise valid profile edit.
         portal_status: hasPortalAccess(editingUser) ? formStatus : undefined,
         is_baptized: formIsBaptized,
         baptism_date: formBaptismDate || undefined,
@@ -1023,9 +1075,9 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
         enable_portal_access: formCreateCredentials
       });
 
-      setUsers(prev => prev.map(p => p.id === editingUser.id ? result.profile : p));
       window.dispatchEvent(new CustomEvent('profile-updated', { detail: result.profile }));
       setEditingUser(null);
+      await fetchUsers(page);
 
       if (result.portalInvite) {
         setPortalInviteModal({
@@ -1041,17 +1093,27 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
   };
 
   const handleToggleSuspend = async (user: Profile) => {
-    const isSuspended = (user.status || 'active') === 'suspended';
-    const newStatus: PortalAccountStatus = isSuspended ? 'active' : 'suspended';
-    const updated = await updatePortalAccountStatus(user.id, newStatus);
-    setUsers(prev => prev.map(p => p.id === user.id ? updated : p));
+    setLoadError(null);
+    try {
+      const isSuspended = user.portal_access_status === 'suspended' || user.status === 'suspended';
+      const newStatus: PortalAccountStatus = isSuspended ? 'active' : 'suspended';
+      await updatePortalAccountStatus(user.id, newStatus);
+      await fetchUsers(page);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to update portal access status.');
+    }
   };
 
   const handleSoftDelete = async (user: Profile) => {
-    const isArchived = (user.status || 'active') === 'archived';
-    const newStatus: PortalAccountStatus = isArchived ? 'active' : 'archived';
-    const updated = await updatePortalAccountStatus(user.id, newStatus);
-    setUsers(prev => prev.map(p => p.id === user.id ? updated : p));
+    setLoadError(null);
+    try {
+      const isArchived = (user.status || 'active') === 'archived';
+      const newStatus: PortalAccountStatus = isArchived ? 'active' : 'archived';
+      await updatePortalAccountStatus(user.id, newStatus);
+      await fetchUsers(page);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to update member portal archive status.');
+    }
   };
 
   const handleRoleChange = async (userId: string, roleId: string) => {
@@ -1087,7 +1149,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     }
     try {
       const result = await enablePortalAccess(user.id);
-      setUsers(prev => prev.map(p => p.id === user.id ? result.profile : p));
+      await fetchUsers(page);
       if (result.portalInvite) {
         setPortalInviteModal({
           name: `${result.profile.first_name} ${result.profile.last_name}`,
@@ -1104,9 +1166,8 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
   const renderMemberCards = (userList: Profile[]) => (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
       {userList.map((user) => {
-        const userStatus = user.status || 'active';
-        const isSuspended = userStatus === 'suspended';
-        const isArchived = userStatus === 'archived';
+        const isSuspended = user.portal_access_status === 'suspended' || user.status === 'suspended';
+        const isArchived = user.membership_status === 'archived' || user.status === 'archived';
         const isBaptized = Boolean(user.is_baptized);
         const bDate = user.baptism_date;
         const hasLogin = hasPortalAccess(user);
@@ -1220,15 +1281,17 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                 >
                   Edit
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleToggleSuspend(user)}
-                  className={`flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 font-bold rounded-lg text-xs transition-colors cursor-pointer text-center ${
-                    isSuspended ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
-                  }`}
-                >
-                  {isSuspended ? 'Unsuspend' : 'Suspend'}
-                </button>
+                {hasLogin && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSuspend(user)}
+                    className={`flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 font-bold rounded-lg text-xs transition-colors cursor-pointer text-center ${
+                      isSuspended ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                    }`}
+                  >
+                    {isSuspended ? 'Unsuspend' : 'Suspend'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1237,32 +1300,23 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     </div>
   );
 
-  // Filtered Users List
-  const filteredUsers = users.filter(u => {
-    const userStatus = (u as any).status || 'active';
-    if (statusFilter !== 'all' && userStatus !== statusFilter) return false;
+  // Server-paginated Users List
+  const filteredUsers = users;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const showingFrom = totalCount === 0 ? 0 : page * pageSize + 1;
+  const showingTo = totalCount === 0 ? 0 : Math.min(totalCount, page * pageSize + filteredUsers.length);
 
-    if (baptismFilter === 'baptized' && !(u as any).is_baptized) return false;
-    if (baptismFilter === 'unbaptized' && (u as any).is_baptized) return false;
-
-    if (selectedRole !== 'all' && !getActiveRoleAssignments(u.id).some(item => item.role_id === selectedRole)) return false;
-
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const fullName = `${u.first_name} ${u.last_name}`.toLowerCase();
-      const email = (u.email || '').toLowerCase();
-      const phone = (u.phone || '').toLowerCase();
-      return fullName.includes(q) || email.includes(q) || phone.includes(q);
-    }
-    return true;
-  });
-
-  // Calculate Metrics
-  const totalCount = users.length;
-  const baptizedCount = users.filter(u => u.is_baptized).length;
+  // Metrics across visible roster
   const leadershipRoleIds = new Set(systemRoles.filter(role => ['pastor', 'leader', 'worker', 'admin', 'super_admin', 'district_admin', 'finance_officer'].includes(role.name)).map(role => role.id));
-  const leadershipCount = users.filter(user => getActiveRoleAssignments(user.id).some(item => leadershipRoleIds.has(item.role_id))).length;
-  const credentialUsersCount = users.filter(u => hasPortalAccess(u)).length;
+  const leadershipCount = new Set(
+    roleAssignments
+      .filter(item =>
+        item.is_active &&
+        (!item.expires_at || new Date(item.expires_at).getTime() > Date.now()) &&
+        leadershipRoleIds.has(item.role_id)
+      )
+      .map(item => item.profile_id)
+  ).size;
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -1274,7 +1328,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           </div>
           <div className="min-w-0">
             <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block truncate">Total Roster</span>
-            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{totalCount}</span>
+            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{visibleTotal}</span>
           </div>
         </div>
 
@@ -1284,7 +1338,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           </div>
           <div className="min-w-0">
             <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block truncate">Water Baptized</span>
-            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{baptizedCount}</span>
+            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{baptizedTotal}</span>
           </div>
         </div>
 
@@ -1304,7 +1358,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           </div>
           <div className="min-w-0">
             <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block truncate">Portal Logins</span>
-            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{credentialUsersCount}</span>
+            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{portalEnabledTotal}</span>
           </div>
         </div>
       </div>
@@ -1322,7 +1376,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
             }`}
           >
             <Users size={14} className="shrink-0" />
-            <span className="truncate">Directory ({totalCount})</span>
+            <span className="truncate">Directory ({visibleTotal})</span>
           </button>
 
           {canManageRoles && <button
@@ -1339,6 +1393,23 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           </button>}
         </div>
       </div>
+
+      {/* Directory Load Error Alert */}
+      {loadError && (
+        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl text-xs font-bold flex items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={18} className="text-rose-600 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void fetchUsers(page)}
+            className="px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-100 text-rose-800 rounded-xl text-xs font-extrabold cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Role Success Toast Alert */}
       {roleSuccessToast && (
@@ -1418,7 +1489,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               <h4 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
                 <span>Member Governance List</span>
                 <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-100 tabular-nums">
-                  {filteredUsers.length} Congregants
+                  {totalCount} Matches
                 </span>
               </h4>
               <span className="text-[11px] sm:text-xs text-slate-500 font-medium">Assignments are saved separately from member profile data</span>
@@ -1509,7 +1580,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           <h3 className="font-extrabold text-slate-900 text-base sm:text-lg flex flex-wrap items-center gap-2">
             <span>Congregation Directory &amp; Roster</span>
             <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 tabular-nums">
-              {filteredUsers.length} Listed
+              {totalCount} Listed
             </span>
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -1518,16 +1589,18 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
         </div>
 
         <div className="w-full md:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
-          {/* Status Dropdown Filter */}
+          {/* Membership Status Dropdown Filter */}
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
+            onChange={(e) => setStatusFilter(e.target.value as MembershipStatus | 'all')}
             className="w-full sm:w-auto min-w-0 min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shrink-0 truncate"
           >
-            <option value="active">Status: Active</option>
-            <option value="suspended">Status: Suspended</option>
-            <option value="archived">Status: Archived</option>
-            <option value="all">Status: All</option>
+            <option value="active">Membership: Active</option>
+            <option value="inactive">Membership: Inactive</option>
+            <option value="suspended">Membership: Suspended</option>
+            <option value="transferred">Membership: Transferred</option>
+            <option value="archived">Membership: Archived</option>
+            <option value="all">Membership: All Active/Open</option>
           </select>
 
           {/* Baptism Dropdown Filter */}
@@ -1599,6 +1672,24 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
             )}
           </div>
 
+          {/* Branch Filter Dropdown */}
+          {branches.length > 0 && (
+            <div className="w-full md:w-48 shrink-0">
+              <select
+                value={selectedBranchId}
+                onChange={(e) => setSelectedBranchId(e.target.value)}
+                className="w-full min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+              >
+                <option value="all">All Visible Branches</option>
+                {branches.map(branch => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}{(branch.status || 'active') !== 'active' ? ` (${branch.status})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Role Filter Dropdown */}
           <div className="w-full md:w-52 shrink-0">
             <select value={selectedRole} onChange={(e) => setSelectedRole(e.target.value)} className="w-full min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
@@ -1625,7 +1716,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           </p>
           <button
             type="button"
-            onClick={() => { setSearch(''); setSelectedRole('all'); setStatusFilter('active'); setBaptismFilter('all'); }}
+            onClick={() => { setSearch(''); setSelectedRole('all'); setSelectedBranchId('all'); setStatusFilter('active'); setBaptismFilter('all'); }}
             className="px-4 py-2 bg-indigo-50 text-indigo-700 font-bold rounded-xl text-xs hover:bg-indigo-100 transition-colors cursor-pointer"
           >
             Clear All Filters
@@ -1648,9 +1739,8 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredUsers.map((user) => {
-                    const userStatus = user.status || 'active';
-                    const isSuspended = userStatus === 'suspended';
-                    const isArchived = userStatus === 'archived';
+                    const isSuspended = user.portal_access_status === 'suspended' || user.status === 'suspended';
+                    const isArchived = user.membership_status === 'archived' || user.status === 'archived';
                     const isBaptized = Boolean(user.is_baptized);
                     const bDate = user.baptism_date;
                     const hasLogin = hasPortalAccess(user);
@@ -1801,6 +1891,38 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
       </>
       )}
 
+      {/* Server-side Pagination Controls */}
+      {totalCount > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-xs text-xs">
+          <span className="font-semibold text-slate-600 tabular-nums">
+            Showing {showingFrom}&ndash;{showingTo} of {totalCount} member{totalCount === 1 ? '' : 's'}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page === 0 || loading}
+              onClick={() => setPage(prev => Math.max(0, prev - 1))}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 font-bold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center gap-1"
+            >
+              <ChevronLeft size={14} />
+              <span>Previous</span>
+            </button>
+            <span className="font-bold text-slate-700 tabular-nums px-2">
+              Page {page + 1} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={page + 1 >= totalPages || loading}
+              onClick={() => setPage(prev => prev + 1)}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 font-bold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center gap-1"
+            >
+              <span>Next</span>
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* --- ADD / EDIT MEMBER MODAL --- */}
       {(showAddModal || editingUser) && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-3 sm:p-6 pt-4 sm:pt-20 pb-8 sm:pb-10 z-[100] overflow-y-auto">
@@ -1905,15 +2027,30 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                     </label>
                     <select
                       value={formBranchId}
+                      disabled={Boolean(editingUser && editingUser.branch_id !== null)}
                       onChange={(e) => setFormBranchId(e.target.value)}
-                      className="w-full min-w-0 min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer truncate"
+                      className="w-full min-w-0 min-h-[42px] sm:min-h-0 p-2.5 bg-white disabled:bg-slate-100 disabled:text-slate-600 border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer disabled:cursor-not-allowed truncate"
                     >
-                      {branches.length > 0 ? branches.map(b => (
-                        <option key={b.id} value={b.id}>{b.name}</option>
-                      )) : (
-                        <option value="branch-1">Grace Cathedral Main</option>
+                      {editingUser && editingUser.branch_id !== null ? (
+                        <option value={editingUser.branch_id}>
+                          {branches.find(b => b.id === editingUser.branch_id)?.name || 'Assigned Branch'}
+                        </option>
+                      ) : activeBranches.length > 0 ? (
+                        <>
+                          <option value="">Select active branch...</option>
+                          {activeBranches.map(b => (
+                            <option key={b.id} value={b.id}>{b.name}</option>
+                          ))}
+                        </>
+                      ) : (
+                        <option value="" disabled>No active branches available</option>
                       )}
                     </select>
+                    {editingUser && editingUser.branch_id !== null && (
+                      <p className="text-[10px] text-emerald-800/80 mt-1">
+                        Branch changes require the Member Transfers tab.
+                      </p>
+                    )}
                   </div>
                   <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider block mb-1">
@@ -2110,7 +2247,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                       </label>
                       <input 
                         type="text" 
-                        placeholder="e.g. Rev. Sarah Johnson"
+                        placeholder="e.g. Officiating Pastor"
                         value={formBaptizedBy}
                         onChange={(e) => setFormBaptizedBy(e.target.value)}
                         className="w-full p-2.5 bg-white border border-amber-200 rounded-xl font-medium text-amber-900 outline-none focus:ring-2 focus:ring-amber-500"
@@ -2250,6 +2387,12 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                 </div>
               )}
               <div className="flex justify-between items-start gap-3">
+                <span className="text-slate-400 font-medium shrink-0">Branch:</span>
+                <span className="font-bold text-slate-800 text-right break-words min-w-0">
+                  {branches.find(b => b.id === viewingUser.branch_id)?.name || 'Unassigned / Church-wide'}
+                </span>
+              </div>
+              <div className="flex justify-between items-start gap-3">
                 <span className="text-slate-400 font-medium shrink-0">Church Membership:</span>
                 <span className="font-bold capitalize text-slate-800 text-right min-w-0">
                   {viewingUser.membership_status || 'active'}
@@ -2258,7 +2401,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               <div className="flex justify-between items-start gap-3">
                 <span className="text-slate-400 font-medium shrink-0">Portal Access:</span>
                 <span className={`font-bold text-right break-words min-w-0 ${hasPortalAccess(viewingUser) ? 'text-emerald-700' : 'text-slate-500'}`}>
-                  {hasPortalAccess(viewingUser) ? `Enabled (${viewingUser.status || 'active'})` : 'Directory Only'}
+                  {hasPortalAccess(viewingUser) ? `Enabled (${viewingUser.portal_access_status || viewingUser.status || 'active'})` : 'Directory Only'}
                 </span>
               </div>
             </div>
