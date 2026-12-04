@@ -1,12 +1,12 @@
 # SCMS Membership Module — Detailed Implementation Plan
 
-- **Status:** Planning baseline; ready for product-owner review
+- **Status:** Planning baseline (review-refined); ready for execution starting at MEM-01
 - **Repository:** `bock12/SCMS`
 - **Target branch:** `main`
 - **Product scope:** One church; one initial branch; later support for multiple branches of that same church
 - **Requirements:** [MEMBERSHIP-REQUIREMENTS.md](./MEMBERSHIP-REQUIREMENTS.md)
 - **Current-state assessment:** [MEMBERSHIP-GAP-ASSESSMENT.md](./MEMBERSHIP-GAP-ASSESSMENT.md)
-- **Related decisions:** ADR-0001 Unified Member Directory; ADR-0002 Server-Side Member Directory Authorization; IDENTITY-ROLES-PERMISSIONS.md
+- **Related decisions & modules:** ADR-0001 Unified Member Directory; ADR-0002 Server-Side Member Directory Authorization; IDENTITY-ROLES-PERMISSIONS.md; [CHURCH-BRANCH-IMPLEMENTATION-PLAN.md](./CHURCH-BRANCH-IMPLEMENTATION-PLAN.md) (`CBM-06`, `CBM-08`)
 - **Planning rule:** This plan does not authorize live Supabase connection, migration, deployment or production authentication.
 
 ## 1. Product outcome
@@ -32,93 +32,90 @@ The module must build on the existing canonical profile/member and secure API fo
 
 ## 3. Current implementation to preserve and improve
 
-The implementation work should first verify and then reuse:
-- Canonical person/member directory and profile mapper.
-- Unified member registration and update service.
-- Separate membership and portal lifecycle operations.
-- Scoped member create/update/read API foundations.
-- Portal invitation/revocation server-side foundations.
-- Transfer request/review/cancel service and atomic database lifecycle.
-- Ministry roster integration using canonical profile IDs.
-- Event registration and attendance integration.
-- Welfare case/campaign/contribution/assistance API foundations.
-- Existing RLS, permission helpers and regression tests.
+The implementation work should first verify delta state against existing inventories (`docs/architecture/member-directory-phase-1-inventory.md`, `docs/membership/MEM-INT-004-implementation-map.md`, `docs/security/member-directory-rls-access-matrix.md`) and `supabase/baseline/fresh_install.sql`, and then preserve and improve:
+- Canonical `public.profiles` directory and profile mapper (`public.members` is already absent from the fresh-install baseline and `memberProfileSyncService.ts` is already a deprecated no-op).
+- Unified member registration and update service (`memberService.ts`) plus scoped `create_member_profile` / `update_member_profile` RPCs and normalized advisory-locked duplicate contact guards (`20261124014219`).
+- Separate membership and portal lifecycle operations (`20261124021521` and `supabase/functions/member-portal-access/index.ts`, with `auth_user_id ON DELETE SET NULL`).
+- Transfer request/review/cancel service (`memberTransferService.ts`), `MemberTransfersAdminTab.tsx`, and atomic transfer/reconciliation migrations (`20261124032502`, `20261124130000`, `20261124150000`, `20261124170000`) covering cell history, source-branch ministry deactivation, church-wide ministry preservation, and leadership appointment termination.
+- Ministry roster, event registration/attendance, and welfare integrations using canonical `profiles.id`.
+- Existing RLS, district/branch permission helpers, and PostgreSQL/Bun regression tests.
 
-Do not retire legacy `members` references, compatibility mappers, synchronization helpers or old foreign keys until the full dependency inventory proves they are unused and the canonical data model is consistent in fresh-install replay.
+Do not remove remaining mock/UI compatibility code or legacy service fields until the targeted dependency audit confirms no mock store, fixture, or UI consumer depends on them and fresh-install replay remains consistent.
 
 ## 4. Work packages and sequence
 
-### MEM-01 — Baseline inventory, requirements traceability and reproducible tests
+### MEM-01 — Time-boxed delta inventory, traceability and baseline verification
 
-**Objective:** Establish the exact current state before modifying application behavior.
+**Objective:** Verify the delta between existing inventory/architecture docs and the current `main` code/migrations without rebuilding settled baseline maps from scratch.
 
 Tasks:
-- Re-fetch current `main` and inventory all member-related UI routes/components, services, types, hooks, mock tables, localStorage keys, SQL tables/functions/triggers/policies/grants and migrations.
-- Search all references to `members`, `profiles`, `profile_id`, `auth_user_id`, member IDs, household/family fields and member-related localStorage.
-- Build a consumer-to-canonical-ID map for ministry, department, cell, leadership, attendance, events, welfare, finance/giving and reports.
-- Compare historical migrations, current fresh-install baseline and forward migrations. Do not silently rewrite already-applied migration history.
-- Identify every UI action and determine whether it calls a service, mock CRUD, direct DML or protected RPC.
-- Run existing unit tests and app build; capture exact commit, commands and results.
-- Add missing tests only where needed to create a stable baseline; do not change product behavior in this inventory package.
+- Reconcile `member-directory-phase-1-inventory.md`, `MEM-INT-004-implementation-map.md`, and `member-directory-rls-access-matrix.md` against current `main` UI routes/components, services, mock tables, `localStorage` keys, and `supabase/baseline/fresh_install.sql` / forward migrations. Do not silently rewrite already-applied migration history.
+- Focus targeted source inspection on known drift/regression areas:
+  - Member self-service profile editing and printable ID card/certificate handlers in `App.tsx`.
+  - Staff member form defaults, status filters, and archive/suspend button wiring in `AdminDashboard.tsx`.
+  - Mock vs. live RPC/Edge Function parity gaps and `primary_role` pass-throughs in `memberService.ts`.
+  - Any remaining `members`, synthetic-ID, hardcoded branch, or `localStorage` fallbacks across services.
+- Run existing unit/integration tests and Vite production build; capture exact commit/workspace state, commands, and results.
+- Add missing tests only where needed to lock down the baseline; do not change product behavior in this package.
 
 **Deliverables:**
-- Updated source-backed member dependency inventory.
-- Requirements-to-code-to-test traceability matrix.
-- Baseline test/build report and list of unverified or contradictory evidence.
+- Delta dependency & drift addendum linked to existing inventory docs.
+- Requirements-to-code-to-test traceability matrix covering mock vs. PostgreSQL enforcement.
+- Baseline test/build report and prioritized defect list for `MEM-02`–`MEM-08`.
 
 **Exit criteria:**
-- Every known member write/read path and dependent foreign key has an owner and disposition.
-- The team can identify which paths are canonical, compatibility-only, mock-only, database-backed or unverified.
+- Every member read/write path (staff and self-service), UI action, mock path, and dependent FK/contract has a verified owner and disposition.
+- Known contradictions between UI, `memberService.ts`, and PostgreSQL RPCs/triggers are documented as explicit implementation targets.
 
-### MEM-02 — Canonical directory and registration/edit consistency
+### MEM-02 — Canonical directory, staff writes, and self-service edit separation
 
-**Objective:** Ensure the directory and all staff workflows operate on one person record.
+**Objective:** Ensure directory reads, staff administration, and member self-service edits operate cleanly on one person record with mock/PostgreSQL parity.
 
 Tasks:
-- Confirm all directory entry points use the canonical directory service/mapper and remove duplicate profile/member list composition where obsolete.
-- Confirm the single Add New Member workflow supports portal-off registration without email.
-- Confirm portal-on registration validates email but provisions portal access through a separate supported workflow.
-- Remove or disable obsolete no-login registration paths only after parity is demonstrated.
-- Remove profile/member dual-write synchronization where all consumers have migrated; retain compatibility code only where a verified dependency remains.
-- Eliminate synthetic person IDs, hard-coded branch defaults and credential metadata from member registration.
-- Audit editable fields and ensure ordinary edit cannot change stable ID, home branch, auth link, portal lifecycle, record status or role assignments.
-- Ensure duplicate email/normalized phone validation is consistent in mock and database-backed paths, with a documented override policy if one is approved.
-- Review pagination, search, filters, loading/error states and accessible member details.
-- Confirm archive/restore behavior and prohibit ordinary hard deletion.
+- Confirm all directory entry points use the canonical directory service/mapper (`memberDirectoryService.ts` / `memberService.ts`) and retire remaining obsolete compatibility wrappers or unused `primary_role` input pass-throughs.
+- Fix and separate **staff directory editing** (`update_member_profile` requiring `manage_members` scope) from **member self-service profile editing**:
+  - Introduce a dedicated self-service update path/RPC restricted strictly to permitted self-service fields (`profiles_self_update` / trigger-safe contract) rather than routing member self-edits through `update_member_profile`.
+  - Fix the `App.tsx` self-service `handleUpdate` bug that overwrites edited `first_name`/`last_name` and passes protected milestone fields (`membership_date`, `is_baptized`, `baptism_date`, `baptized_by`) rejected by `guard_profile_direct_updates`.
+- Confirm the single Add New Member workflow supports portal-off registration without email, validates email when portal-on, and triggers portal provisioning strictly through the separate portal workflow.
+- Remove hardcoded form defaults (`'branch-1'`, `'Rev. Sarah Johnson'`) and credential metadata remnants from registration/edit UI and services.
+- Audit `create_member_profile` / `update_member_profile` allowlists and `branch_id IS NULL` handling so legacy branchless records (if permitted) are either safely editable by authorized admins or explicitly migrated.
+- Align duplicate email/normalized phone checks (`private.assert_unique_profile_contacts`) between mock and PostgreSQL, explicitly settling whether archived records block new registrations or allow an authorized override without leaking cross-branch contact existence.
+- Bring mock mode `memberService.ts` writes closer to PostgreSQL semantics (branch active checks, scope/permission enforcement in mock adapter tests).
+- Review server-side pagination, search, filters (beyond full-table `getMembers()` fetches), loading/error states, and accessible member details.
 
 **Deliverables:**
-- One canonical directory and registration/edit path.
-- Updated types/mappers/services and regression tests.
-- Legacy path retirement list with evidence.
+- Separated, tested staff directory write and member self-service edit paths.
+- Updated types/mappers/services, mock parity checks, and regression tests.
+- Legacy compatibility retirement list with evidence.
 
 **Exit criteria:**
-- A person without email/portal can be created, viewed and edited without creating an auth identity.
-- A person retains the same ID through ordinary edits.
-- No member operation silently writes a role or bypasses the transfer workflow.
+- A person without email/portal can be created, viewed, and edited without creating an auth identity.
+- An authenticated member can successfully edit permitted self-service fields (including name fixes if permitted) without tripping `manage_members` or `guard_profile_direct_updates`, while protected fields remain rejected.
+- No member create/edit operation silently writes a role, changes branch, or relies on hardcoded branch/minister defaults.
 
-### MEM-03 — Membership lifecycle and audit integrity
+### MEM-03 — Membership lifecycle, archive semantics and audit integrity
 
-**Objective:** Make membership status transitions explicit, validated and auditable.
+**Objective:** Make membership status transitions and archival explicit, decoupled from portal actions, validated, and audited.
 
 Tasks:
-- Confirm final semantics for Active, Inactive, Suspended, Transferred and Archived with the project owner.
-- Define allowed transitions, transition authority, effective date, reason requirements and restoration behavior.
-- Keep membership status independent from portal status and authorization role assignments.
-- Route sensitive transitions through narrow permission-checked database APIs.
-- Ensure generic member update cannot set Transferred or change branch.
-- Record actor, timestamp, reason and relevant prior/new state in an audit trail that cannot be rewritten by ordinary users.
-- Ensure archival preserves dependent records and member history.
+- Confirm final semantics for `Active`, `Inactive`, `Suspended`, `Transferred`, and `Archived`, and reconcile the split between `profiles.membership_status` and `profiles.record_status` (`active` vs. `archived`).
+- Define allowed transitions, transition authority, effective date, reason requirements, and restoration behavior.
+- Fix `AdminDashboard.tsx` member archive/suspend action wiring (`handleSoftDelete` currently calls `updatePortalAccountStatus(..., 'archived')`, which revokes portal login instead of archiving the membership/record); keep membership lifecycle strictly separate from portal suspension/revocation and role assignments.
+- Remove `membership_status` from generic `update_member_profile` and route `updateMembershipStatus()` through a dedicated, narrow, permission-checked database RPC (e.g., `update_member_membership_status`) with transition validation, reason/effective-date support, and audit attribution.
+- Add immutable `public.audit_logs` entries (actor, timestamp, action, reason, prior/new state) to member creation (`create_member_profile`), member edits (`update_member_profile`), and membership lifecycle transitions.
+- Ensure archival preserves dependent records and member history, and prohibits ordinary hard deletion.
 - Add parity tests for mock behavior and PostgreSQL behavior.
 
 **Deliverables:**
-- Documented membership state-transition table.
-- Secure lifecycle API and audit events.
-- Unit, integration and SQL regression tests.
+- Documented membership state-transition table and `membership_status` vs. `record_status` contract.
+- Narrow lifecycle RPC and audit events for create, edit, status change, and archive/restore.
+- Corrected `AdminDashboard.tsx` lifecycle UI actions.
+- Unit, integration, and SQL regression tests.
 
 **Exit criteria:**
-- Valid transitions succeed only for authorized actors.
-- Invalid transitions and direct protected-field updates are rejected.
-- Portal status remains unchanged when membership status changes, and vice versa.
+- Valid transitions succeed only for authorized actors and produce immutable `audit_logs` records.
+- Generic `update_member_profile` cannot change `membership_status`, `record_status`, or `branch_id`.
+- Archiving a member archives the membership/record cleanly without revoking/mutating portal credentials, and portal changes do not mutate membership status.
 
 ### MEM-04 — Portal access integration with Authentication module
 
@@ -147,34 +144,32 @@ Tasks:
 
 ### MEM-05 — Member transfer workflow and history
 
-**Objective:** Complete branch transfer from request through review, completion and historical traceability.
+**Objective:** Validate, complete, and audit branch transfers on top of the existing atomic transfer and reconciliation foundations.
 
 Tasks:
-- Revalidate existing transfer service/RPC, status model, unique pending-request guard, row locking and source/destination permission checks.
-- Define who may request a transfer, who may review it and whether approval requires authority in both source and destination branches.
+- Revalidate existing `manage_member_transfer` / `get_member_transfer_directory` (`20261124032502`, `20261124130000`, `20261124150000`, `20261124170000`), status model, unique pending-request guard, row locking, and dual-branch (`from_branch_id` + `to_branch_id`) `manage_member_transfers` checks.
+- Explicitly settle member self-request policy: `manage_member_transfer` currently permits an active member (`v_member.id = v_actor_profile_id`) to self-request a transfer to any active branch without manager permission, while `MemberTransfersAdminTab.tsx` only exposes manager requests—confirm whether self-request should be exposed in the member portal, restricted, or removed.
 - Validate destination branch is active and belongs to the same church.
-- Record source/destination, requester, reviewer, reason, timestamps and rejection/cancellation rationale.
-- Ensure approval updates home branch and transfer state atomically.
-- Ensure rejection/cancellation leaves branch and membership lifecycle consistent.
-- Confirm repeated transfers preserve the full history and stable member ID.
-- Define and implement transfer reconciliation for ministry, department, cell and leadership assignments. Do not silently delete historical memberships or appointments.
+- Extend `member_transfers` and `manage_member_transfer` to record reviewer rejection/cancellation rationale (`p_notes` / decision reason is currently only saved on `request`) and emit `public.audit_logs` events on request, approval, rejection, and cancellation.
+- Confirm repeated transfers preserve full transfer history and stable member ID, and verify existing atomic reconciliation (preserving `cell_members` history as `'transferred'`, clearing source `cells.leader_id`, deactivating branch-bound `ministry_members` while keeping church-wide teams, and auto-ending out-of-scope `leadership_appointments`).
 - Define household behavior explicitly: a member's transfer does not move the household; household membership remains linked unless an authorized user separately changes it.
-- Preserve attendance, event, welfare and finance history.
-- Add concurrency, unauthorized actor, wrong-scope, inactive-destination and repeated-transfer tests.
+- Preserve attendance, event, welfare, and finance history.
+- Add concurrency, unauthorized actor, wrong-scope, self-request policy, inactive-destination, and repeated-transfer tests across mock and PostgreSQL.
 
 **Deliverables:**
-- Approved transfer policy.
-- Complete transfer service/UI/history.
+- Confirmed transfer policy (including self-request and rejection/cancellation reason rules).
+- Updated transfer RPC/audit/UI and history views.
 - Database transaction and security regression coverage.
 
 **Exit criteria:**
 - Only approved transfer completion changes the member's branch.
 - Unauthorized or out-of-scope request/review is denied.
+- Rejection/cancellation rationale and immutable audit events are captured.
 - A transfer cannot duplicate or orphan dependent history.
 
 ### MEM-06 — Family and Household Management
 
-**Objective:** Implement the approved optional household grouping model without turning households into shared member or login accounts.
+**Objective:** Implement the approved optional household grouping model without turning households into shared member or login accounts, and without leaking cross-branch PII.
 
 **Approved model:**
 - One active household membership per person at a time.
@@ -185,79 +180,82 @@ Tasks:
 - Changes preserve history.
 
 Tasks:
-- Complete the detailed household field, relationship, child/dependant and split/merge/dissolution policy decisions before schema design.
-- Inspect existing family-related columns and household references. Determine whether they are legacy descriptive fields or a genuine relational model; do not infer a complete household system from a family text field.
-- Design a household entity with stable household ID, lifecycle, timestamps and minimal shared contact/address fields.
-- Design a household-membership relationship with person ID, relationship type, start/end dates, active state and audit attribution. Enforce at most one active household membership per person at the database level.
+- Complete the detailed household field, relationship, child/dependant, split/merge/dissolution, and **cross-branch authorization/visibility** policy decisions before schema design:
+  - Explicitly resolve the cross-branch visibility rule: when a branch-scoped staff user (authorized only for Branch A) views a Branch A member belonging to a household that also contains Branch B members, define which household fields and minimal Branch B co-member attributes (e.g., relationship role and display name/branch label only, excluding Branch B contact/DOB PII) are visible and who may edit/unlink cross-branch household links.
+- Inspect existing family-related UI/fields (`App.tsx` family milestones copy, `marital_status`, `marriage_date`); do not infer a relational household model from descriptive fields.
+- Design a household entity with stable household ID, lifecycle, timestamps, and minimal shared contact/address fields.
+- Design a household-membership relationship with person ID, relationship type, start/end dates, active state, and audit attribution. Enforce at most one active household membership per person at the database level.
 - Do not enforce same-branch membership; household members may belong to different branches.
 - Define household head/primary contact as a relationship/role within the household, not as a replacement for that person's member identity. Enforce the agreed cardinality.
 - Provide household create/edit/view/archive and member add/remove/change relationship workflows.
-- Show household relationships on member profiles only to authorized users.
-- Preserve membership history when people leave, join, split or merge households.
+- Show household relationships on member profiles only according to the resolved branch/field authorization policy.
+- Preserve membership history when people leave, join, split, or merge households.
 - Define whether non-member dependants can be represented; do not create a second hidden person directory.
-- Apply field minimization and role/scope restrictions to addresses, guardian/dependant details and other sensitive family data.
+- Apply field minimization and role/scope restrictions to addresses, guardian/dependant details, and other sensitive family data.
 - Ensure branch transfers do not mutate household membership or household identity automatically.
 - Provide equivalent mock behavior and database-backed constraints/RPCs.
 
 **Deliverables:**
+- Approved cross-branch household visibility & field policy.
 - Household data model and migration(s).
 - Household service and UI.
 - Household history/audit behavior.
-- Database uniqueness/authorization tests and browser acceptance.
+- Database uniqueness/authorization/cross-branch isolation tests and browser acceptance.
 
 **Exit criteria:**
 - One person cannot be linked to two active households at once.
 - Household members can have different home branches.
 - Transferring one member does not move the household or other household members.
 - Household membership changes preserve history and individual member IDs.
-- Household data cannot be read/changed outside authorized scope.
+- Cross-branch household views/writes cannot leak unauthorized branch PII or allow out-of-scope mutations.
 
 ### MEM-07 — Membership reporting, export and printable records
 
-**Objective:** Deliver agreed membership reporting without bypassing directory authorization.
+**Objective:** Deliver agreed membership reporting and reconcile existing printable member records without bypassing directory authorization.
 
 Tasks:
-- Audit existing dashboard counts and report screens; identify calculations based on mock/demo arrays or incomplete subsets.
-- Agree first-release report set: total members, membership status, new registrations over time, growth, baptism, portal access, transfers and household summaries.
-- Ensure counts use canonical person IDs and exclude duplicates/archived records according to agreed definitions.
-- Provide branch filters that work for one branch now and multiple branches later.
+- Audit existing dashboard counts, report screens, and already-present print/export utilities (including the inline printable Member ID card and Baptism certificate in `App.tsx`, and existing event roster CSV export patterns in `AdminDashboard.tsx`); replace mock/demo array calculations and hardcoded fallbacks (such as `'member@faithconnect.church'` on ID cards when email is omitted).
+- Agree first-release report set: total members, membership status, new registrations over time, growth, baptism, portal access, transfers, and household summaries.
+- Ensure counts use canonical person IDs (`profiles.id`) and exclude duplicates/archived records according to agreed definitions (`record_status` / `membership_status` aligned with `MEM-03`).
+- Provide branch filters (and district filters where adopted) that work for one branch now and multiple branches later.
 - Enforce the same scope and field-level access in report queries as in directory reads.
-- Decide whether CSV/Excel export, bulk import and member cards/printable profiles are first-release scope before implementing them.
-- If import is approved, require preview, validation, duplicate detection, row-level errors and explicit confirmation; never silently overwrite existing identities.
-- If export/print is approved, define minimum fields, watermark/format and access audit where appropriate.
+- Decide whether member directory CSV/Excel export, bulk import, and enhanced printable profiles/cards are first-release scope before implementing new capabilities.
+- If import is approved, require preview, validation, duplicate detection, row-level errors, and explicit confirmation; never silently overwrite existing identities.
+- If export/print is approved, define minimum fields, watermark/format, safe HTML escaping, and access audit where appropriate.
 - Test totals against known fixtures and ensure cross-branch data is not leaked.
 
 **Deliverables:**
 - Agreed report catalogue and metric definitions.
-- Scoped report services/UI.
-- Approved export/print workflows if included in first release.
+- Scoped report services/UI and cleaned-up existing printable member records.
+- Approved export/import workflows if included in first release.
 
 **Exit criteria:**
 - Report totals reconcile to canonical directory data.
+- Existing printable records no longer emit synthetic email/church placeholders.
 - All reports/exports respect actor scope and field-level privacy.
 - Import cannot silently duplicate or overwrite member records.
 
-### MEM-08 — Cross-module integration and legacy retirement
+### MEM-08 — Cross-module integration, branch lifecycle contracts and legacy retirement
 
-**Objective:** Confirm every dependent module uses the canonical person identity and does not maintain a competing member source of truth.
+**Objective:** Confirm every dependent module uses canonical person identity, honor Church/Branch lifecycle dependencies (`CBM-08`), and retire remaining mock/compatibility remnants safely.
 
 Tasks:
-- Audit ministry/department/cell/leadership, attendance, events, welfare and finance/giving references.
-- Confirm all persisted member references point to the canonical person ID.
-- Remove name-based or localStorage fallbacks from authoritative membership decisions where safe.
-- Resolve remaining legacy `members` foreign keys and compatibility service consumers through explicit forward-only migration(s).
-- Do not drop legacy tables/columns until data backfill, dependent references, rollback/recovery plan and fresh-install replay are validated.
+- Audit ministry/department/cell/leadership, attendance, events, welfare, and finance/giving references plus remaining mock/fixture/`localStorage` fallbacks.
+- Implement and verify Membership's dependency contract for Church & Branch Management (`CBM-08`): block branch deactivation/archival while active assigned members remain (requiring transfers/reassignments first) while preserving historical branch references on archived/transferred records.
+- Confirm all persisted member references point to canonical `profiles.id` and remove remaining `members` compatibility mocks/wrappers where safe.
+- Do not remove compatibility structures until dependent consumers, backfill/fixture parity, and fresh-install replay are validated.
 - Ensure guest event registrations remain intentionally unlinked, while member registrations link to canonical IDs.
 - Ensure welfare/finance attribution uses existing finance records and does not create a second money ledger.
-- Test member archive, transfer and portal revocation against every dependent module.
+- Test member archive, transfer, branch deactivation preconditions, and portal revocation against every dependent module.
 
 **Deliverables:**
-- Updated dependency map.
+- Updated delta dependency map and `CBM-08` membership-ownership precondition contract.
 - Forward-only migrations and service changes where needed.
 - Cross-module regression tests and legacy retirement evidence.
 
 **Exit criteria:**
 - No active persisted workflow depends on obsolete member identity.
+- Branch archival safely checks active member ownership without breaking historical records.
 - All historical dependent records remain attributable.
 - Fresh-install replay produces the same intended schema as the forward migration path.
 
@@ -350,15 +348,15 @@ The Membership Module is complete for the agreed release when:
 ## 9. Decisions still open during implementation
 
 These decisions do not block committing this plan, but must be resolved before the affected work package is implemented:
-- Final semantics and permitted transitions for membership statuses.
-- Required/optional/sensitive person fields and duplicate-contact override policy.
-- Portal invitation edge cases and Authentication service contract.
-- Transfer reviewer rules and ministry/department/cell/leadership reconciliation details.
-- Household field set, relationship catalogue, dependant representation and split/merge/dissolution policy.
-- District role in membership administration.
-- First-release inclusion of import/export, member cards and printable profiles.
-- Report metric definitions and archival inclusion/exclusion rules.
+- Final semantics, allowed transitions, and `record_status` vs. `membership_status = 'archived'` alignment (`MEM-03`).
+- Member self-service editable field set vs. staff-only fields (`MEM-02`), duplicate-contact rules for archived profiles, and any override policy.
+- Portal invitation resend/expiry edge cases and Authentication module contract details (`MEM-04`).
+- Member transfer self-request eligibility, rejection/cancellation reason requirements, and any remaining ministry/department/cell/leadership reconciliation edge cases (`MEM-05`).
+- Household field set, relationship catalogue, dependant representation, split/merge/dissolution policy, and **cross-branch household visibility/edit projection rules** (`MEM-06`).
+- District-scoped UI/reporting enhancements beyond the district permission checks already implemented in `20261124130000` (`MEM-02`, `MEM-07`).
+- First-release inclusion of member directory CSV/Excel import/export and expanded printable profiles beyond existing ID cards/certificates (`MEM-07`).
+- Report metric definitions and archival inclusion/exclusion rules (`MEM-07`).
 
 ## 10. Immediate next action
 
-Start with **MEM-01 — Baseline inventory, requirements traceability and reproducible tests**. Do not jump directly into household schema or UI implementation. First confirm the current source, migrations, dependencies and test state on the current `main` commit, then select the first safe implementation increment from evidence.
+Start with **MEM-01 — Time-boxed delta inventory, traceability and baseline verification**. Verify the concrete UI/service/RPC drift targets identified on `main` (`App.tsx` self-service editing and ID card fallbacks, `AdminDashboard.tsx` archive/portal wiring and form defaults, `memberService.ts` mock parity, and `update_member_profile` audit/lifecycle gaps) and capture the current test/build baseline before starting `MEM-02`.
