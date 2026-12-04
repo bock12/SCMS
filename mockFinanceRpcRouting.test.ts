@@ -56,7 +56,13 @@ describe('supabaseClient mock finance RPC routing', () => {
       ['submit_member_giving', {}],
       ['get_my_giving_submissions', {}],
       ['get_finance_giving_submissions', { p_scope_type: 'branch', p_scope_id: branchId }],
-      ['review_member_giving_submission', {}]
+      ['review_member_giving_submission', {}],
+      ['create_financial_document_transaction_idempotent', {}],
+      ['create_finance_scope_document_transaction', { p_scope_type: 'branch', p_scope_id: branchId }],
+      ['decide_financial_document_approval', {}],
+      ['post_finance_journal_entry', {}],
+      ['get_finance_scope_documents', { p_scope_type: 'branch', p_scope_id: branchId }],
+      ['get_finance_scope_journals', { p_scope_type: 'branch', p_scope_id: branchId }]
     ];
 
     for (const [fnName, args] of routedRpcs) {
