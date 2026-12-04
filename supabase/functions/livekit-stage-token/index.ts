@@ -231,22 +231,37 @@ Deno.serve(async (request: Request) => {
           },
         });
 
-        const roomsRes = await fetch(
-          `${normalizedUrls.httpUrl}/twirp/livekit.RoomService/ListRooms`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${adminToken}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ names: [syncMeta.room_name] }),
-          }
-        );
-
-        if (roomsRes.ok) {
-          const roomsJson = (await roomsRes.json()) as { rooms?: Array<{ name?: string }> };
-          roomExists = Boolean(roomsJson.rooms && roomsJson.rooms.length > 0);
+        let roomsRes: Response;
+        try {
+          roomsRes = await fetch(
+            `${normalizedUrls.httpUrl}/twirp/livekit.RoomService/ListRooms`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${adminToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ names: [syncMeta.room_name] }),
+            }
+          );
+        } catch (err) {
+          console.error("Failed to query LiveKit ListRooms:", err);
+          return jsonResponse(
+            { error: "Unable to contact LiveKit RoomService to reconcile room state." },
+            502
+          );
         }
+
+        if (!roomsRes.ok) {
+          console.error("LiveKit ListRooms returned non-OK status:", roomsRes.status);
+          return jsonResponse(
+            { error: "LiveKit RoomService rejected room state inspection." },
+            502
+          );
+        }
+
+        const roomsJson = (await roomsRes.json()) as { rooms?: Array<{ name?: string }> };
+        roomExists = Boolean(roomsJson.rooms && roomsJson.rooms.length > 0);
 
         if (roomExists) {
           const partsRes = await fetch(

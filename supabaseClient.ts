@@ -5490,9 +5490,14 @@ export const supabase = {
         row.status === 'approved' && row.expires_at && new Date(row.expires_at).getTime() <= Date.now()
           ? 'expired'
           : row.status;
+      const isTerminal = ['rejected', 'removed', 'expired', 'cancelled'].includes(effectiveStatus);
       return {
         ...row,
         status: effectiveStatus,
+        connection_state: isTerminal ? 'offline' : (row.connection_state || 'offline'),
+        disconnected_at: row.disconnected_at ?? null,
+        reconnect_grace_until: isTerminal ? null : (row.reconnect_grace_until ?? null),
+        last_connected_at: row.last_connected_at ?? null,
         member_first_name: memberProf?.first_name || 'Member',
         member_last_name: memberProf?.last_name || '',
         member_avatar_url: memberProf?.avatar_url ?? null,
@@ -5531,6 +5536,8 @@ export const supabase = {
             ? {
                 ...req,
                 status: 'expired',
+                connection_state: 'offline',
+                reconnect_grace_until: null,
                 stage_left_at: req.status === 'on_stage' ? (req.stage_left_at || nowIso) : req.stage_left_at,
                 updated_at: nowIso
               }
@@ -5872,6 +5879,10 @@ export const supabase = {
         expires_at: null,
         stage_joined_at: null,
         stage_left_at: null,
+        connection_state: 'offline',
+        disconnected_at: null,
+        reconnect_grace_until: null,
+        last_connected_at: null,
         created_at: nowIso,
         updated_at: nowIso
       };
@@ -5913,6 +5924,8 @@ export const supabase = {
       const updated = {
         ...existing,
         status: nextStatus,
+        connection_state: 'offline',
+        reconnect_grace_until: null,
         stage_left_at: existing.status === 'on_stage' ? (existing.stage_left_at || nowIso) : existing.stage_left_at,
         updated_at: nowIso
       };
@@ -5993,6 +6006,8 @@ export const supabase = {
         updated = {
           ...existing,
           status: 'rejected',
+          connection_state: 'offline',
+          reconnect_grace_until: null,
           reviewed_by_profile_id: actor.id,
           reviewed_at: nowIso,
           expires_at: null,
@@ -6005,6 +6020,8 @@ export const supabase = {
         updated = {
           ...existing,
           status: 'removed',
+          connection_state: 'offline',
+          reconnect_grace_until: null,
           reviewed_by_profile_id: actor.id,
           reviewed_at: nowIso,
           expires_at: null,
@@ -6059,6 +6076,10 @@ export const supabase = {
       const updated = {
         ...existing,
         status: 'on_stage',
+        connection_state: 'connected',
+        disconnected_at: null,
+        reconnect_grace_until: null,
+        last_connected_at: nowIso,
         stage_joined_at: existing.stage_joined_at || nowIso,
         updated_at: nowIso
       };

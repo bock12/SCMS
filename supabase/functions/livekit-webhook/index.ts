@@ -154,7 +154,10 @@ async function verifyLiveKitWebhookRequest(
   if (typeof claims.nbf === "number" && claims.nbf > nowSeconds + 30) {
     return { valid: false, reason: "Webhook JWT is not yet valid." };
   }
-  if (typeof claims.exp === "number" && claims.exp < nowSeconds - 30) {
+  if (typeof claims.exp !== "number") {
+    return { valid: false, reason: "Webhook JWT is missing expiration." };
+  }
+  if (claims.exp < nowSeconds - 30) {
     return { valid: false, reason: "Webhook JWT has expired." };
   }
 

@@ -137,7 +137,7 @@ export function evaluateLiveKitDisconnectRecovery(params: {
 } {
   const { reason, stream, mode, joinRequest } = params;
 
-  if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
+  if (reason === DisconnectReason.PARTICIPANT_REMOVED || reason === 'PARTICIPANT_REMOVED') {
     return {
       recoverable: false,
       telemetryState: 'offline',
@@ -146,7 +146,7 @@ export function evaluateLiveKitDisconnectRecovery(params: {
     };
   }
 
-  if (reason === DisconnectReason.CLIENT_INITIATED) {
+  if (reason === DisconnectReason.CLIENT_INITIATED || reason === 'CLIENT_INITIATED') {
     return {
       recoverable: false,
       telemetryState: 'offline',
@@ -160,12 +160,12 @@ export function evaluateLiveKitDisconnectRecovery(params: {
     return {
       recoverable: false,
       telemetryState: 'offline',
-      severity: reason === DisconnectReason.ROOM_DELETED ? 'warning' : 'info',
+      severity: reason === DisconnectReason.ROOM_DELETED || reason === 'ROOM_DELETED' ? 'warning' : 'info',
       message: eligibility.reason || 'The live stage session ended.'
     };
   }
 
-  if (reason === DisconnectReason.ROOM_DELETED) {
+  if (reason === DisconnectReason.ROOM_DELETED || reason === 'ROOM_DELETED') {
     return {
       recoverable: true,
       telemetryState: 'dropped',

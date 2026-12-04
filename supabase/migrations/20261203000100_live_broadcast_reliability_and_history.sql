@@ -127,12 +127,12 @@ create or replace function private.set_stream_recording_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $$
 begin
   new.updated_at := pg_catalog.now();
   return new;
 end;
-$;
+$$;
 
 revoke all on function private.set_stream_recording_updated_at()
   from public, anon, authenticated, service_role;
@@ -910,7 +910,11 @@ begin
     v_participant_uuid := v_participant_identity::uuid;
   end if;
 
-  v_num_participants := nullif(p_payload #>> '{room,numParticipants}', '')::integer;
+  v_num_participants := case
+    when (p_payload #>> '{room,numParticipants}') ~ '^[0-9]+$'
+      then greatest(0, (p_payload #>> '{room,numParticipants}')::integer)
+    else null
+  end;
 
   if v_event_type = 'room_started' then
     update public.streams
@@ -1074,8 +1078,16 @@ begin
     if v_playback_url is not null and v_playback_url !~* '^https?://' then
       v_playback_url := null;
     end if;
-    v_duration_secs := nullif(p_payload ->> 'duration_seconds', '')::integer;
-    v_file_bytes := nullif(p_payload #>> '{egressInfo,file,size}', '')::bigint;
+    v_duration_secs := case
+      when (p_payload ->> 'duration_seconds') ~ '^[0-9]+$'
+        then greatest(0, (p_payload ->> 'duration_seconds')::integer)
+      else null
+    end;
+    v_file_bytes := case
+      when (p_payload #>> '{egressInfo,file,size}') ~ '^[0-9]+$'
+        then greatest(0, (p_payload #>> '{egressInfo,file,size}')::bigint)
+      else null
+    end;
 
     if v_egress_id is not null then
       insert into public.stream_recordings (
@@ -1989,6 +2001,170 @@ $$;
 revoke all on function public.authorize_livekit_room_sync(uuid)
   from public, anon, service_role;
 grant execute on function public.authorize_livekit_room_sync(uuid)
+  to authenticated;
+
+-- 12. Normalize stream_join_requests connection telemetry on terminal/enter transitions
+--     and expose connection columns in list_stream_join_requests(uuid).
+create or replace function private.normalize_stream_join_request_connection_state()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.status in ('rejected', 'removed', 'expired', 'cancelled') then
+    new.connection_state := 'offline';
+    new.reconnect_grace_until := null;
+    if old.status = 'on_stage' and new.stage_left_at is null then
+      new.stage_left_at := pg_catalog.now();
+    end if;
+  elsif new.status = 'on_stage'
+        and old.status = 'approved'
+        and coalesce(new.connection_state, 'offline') = 'offline' then
+    new.connection_state := 'connected';
+    new.disconnected_at := null;
+    new.reconnect_grace_until := null;
+    new.last_connected_at := coalesce(new.last_connected_at, pg_catalog.now());
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function private.normalize_stream_join_request_connection_state()
+  from public, anon, authenticated, service_role;
+
+drop trigger if exists trg_stream_join_requests_normalize_connection on public.stream_join_requests;
+create trigger trg_stream_join_requests_normalize_connection
+  before update on public.stream_join_requests
+  for each row
+  execute function private.normalize_stream_join_request_connection_state();
+
+drop function if exists public.list_stream_join_requests(uuid);
+
+create or replace function public.list_stream_join_requests(
+  p_stream_id uuid
+)
+returns table (
+  id uuid,
+  stream_id uuid,
+  profile_id uuid,
+  request_type text,
+  note text,
+  status text,
+  reviewed_by_profile_id uuid,
+  reviewed_at timestamptz,
+  expires_at timestamptz,
+  stage_joined_at timestamptz,
+  stage_left_at timestamptz,
+  connection_state text,
+  disconnected_at timestamptz,
+  reconnect_grace_until timestamptz,
+  last_connected_at timestamptz,
+  created_at timestamptz,
+  updated_at timestamptz,
+  member_first_name text,
+  member_last_name text,
+  member_avatar_url text,
+  reviewer_first_name text,
+  reviewer_last_name text
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_profile_id uuid;
+  v_stream public.streams%rowtype;
+  v_is_moderator boolean;
+  v_can_participate boolean;
+begin
+  if (select auth.uid()) is null then
+    raise exception 'Authentication required'
+      using errcode = '42501';
+  end if;
+
+  v_profile_id := private.current_profile_id();
+  if v_profile_id is null then
+    raise exception 'Active member profile is required'
+      using errcode = '42501';
+  end if;
+
+  select * into v_stream
+  from public.streams
+  where public.streams.id = p_stream_id;
+
+  if not found then
+    raise exception 'Broadcast not found'
+      using errcode = 'P0002';
+  end if;
+
+  v_is_moderator := (
+    private.has_permission('approve_stream_stage', v_stream.branch_id)
+    or private.has_permission('manage_streams', v_stream.branch_id)
+  );
+  v_can_participate := private.can_participate_in_stream(v_stream, v_profile_id);
+
+  if not v_is_moderator and not v_can_participate then
+    raise exception 'Insufficient permission to view stage requests for this broadcast'
+      using errcode = '42501';
+  end if;
+
+  return query
+  select
+    j.id,
+    j.stream_id,
+    j.profile_id,
+    j.request_type,
+    j.note,
+    case
+      when j.status = 'approved' and j.expires_at is not null and j.expires_at <= now() then 'expired'
+      else j.status
+    end as status,
+    j.reviewed_by_profile_id,
+    j.reviewed_at,
+    j.expires_at,
+    j.stage_joined_at,
+    j.stage_left_at,
+    case
+      when j.status in ('rejected', 'removed', 'expired', 'cancelled') then 'offline'
+      when j.status = 'approved' and j.expires_at is not null and j.expires_at <= now() then 'offline'
+      else j.connection_state
+    end as connection_state,
+    j.disconnected_at,
+    case
+      when j.status in ('rejected', 'removed', 'expired', 'cancelled') then null
+      when j.status = 'approved' and j.expires_at is not null and j.expires_at <= now() then null
+      else j.reconnect_grace_until
+    end as reconnect_grace_until,
+    j.last_connected_at,
+    j.created_at,
+    j.updated_at,
+    m.first_name as member_first_name,
+    m.last_name as member_last_name,
+    m.avatar_url as member_avatar_url,
+    rev.first_name as reviewer_first_name,
+    rev.last_name as reviewer_last_name
+  from public.stream_join_requests j
+  join public.profiles m on m.id = j.profile_id
+  left join public.profiles rev on rev.id = j.reviewed_by_profile_id
+  where j.stream_id = p_stream_id
+    and (
+      j.profile_id = v_profile_id
+      or v_is_moderator
+      or (
+        j.status = 'on_stage'
+        and v_stream.status = 'live'
+        and v_stream.visibility <> 'private'
+        and v_can_participate
+      )
+    )
+  order by j.created_at desc;
+end;
+$$;
+
+revoke all on function public.list_stream_join_requests(uuid)
+  from public, anon, service_role;
+grant execute on function public.list_stream_join_requests(uuid)
   to authenticated;
 
 commit;
