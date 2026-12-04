@@ -148,7 +148,31 @@ This is not an automated, validated setup wizard. Placeholder replacement, uniqu
 - `supabase/baseline/church-bootstrap.template.sql`
 - `docs/project/modules/BRANCH-GOVERNANCE-SETTINGS.md`
 
-## 6. Not performed in this assessment
+## 8. Product-owner decisions now confirmed
+
+On 2026-12-04, the product owner approved the following rules. The implementation plan must treat them as requirements, not open questions:
+
+- Districts remain optional; standalone branches are supported.
+- Exactly one active church-wide main branch is required. Each district may have one distinct district HQ; district HQ is not another church-wide main branch.
+- Branches use deactivation and archival rather than hard deletion after creation. Reactivation is controlled, authorized and audited.
+- Branch-specific contacts, service times and locations are supported. Church identity and branding remain church-wide.
+- Senior pastor text in church branding is descriptive only; formal leadership appointments remain separate.
+- Setup is incomplete until one active church-wide main branch exists; bootstrap must be idempotent and validate minimum required fields.
+- Church country and base currency are church-level settings. Branch country inherits by default and may be overridden; branch currency does not override church accounting base currency.
+- Church administrators can view all governance audit history. District administrators can view only history for their assigned districts. Branch users do not gain broader audit access by default.
+
+## 9. Assessment implications
+
+These decisions resolve the product ambiguities, but they do not remove the technical gaps identified above. In particular:
+- The current partial unique indexes do not establish exactly one active church-wide main branch when the main branch is assigned to a district. The schema and RPC contracts need a deliberate distinction between church main branch and district HQ.
+- Branch-level service times and contact details need explicit persisted fields and UI/service contracts.
+- Country inheritance/override needs deterministic validation; currency remains church-level.
+- Deactivation/archive/reactivation must be implemented as guarded lifecycle transitions, not destructive delete operations.
+- Church settings localStorage persistence must be reconciled with the database-backed singleton settings model.
+- Bootstrap must validate required fields and main-branch uniqueness on a clean disposable database and on rerun.
+- Audit events and read access must respect church/district scope.
+
+## 10. Not performed in this assessment
 
 - No application code or SQL migrations changed.
 - No tests or build were run in this discovery pass.
@@ -156,6 +180,6 @@ This is not an automated, validated setup wizard. Placeholder replacement, uniqu
 - No live Supabase project was connected to, inspected or modified.
 - No production deployment or runtime verification was performed.
 
-## 7. Recommended next step
+## 11. Recommended next step
 
-Review and approve the requirements and resolve the product-owner decisions in `CHURCH-BRANCH-REQUIREMENTS.md`. Then revise these two discovery records if needed. Only after approval should the detailed implementation plan be prepared.
+The detailed implementation plan is now the next discovery deliverable. It should sequence source-of-truth consolidation, schema/invariant changes, secure RPCs, branch lifecycle, UI/service completion, bootstrap, cross-module validation and security hardening before activating additional branches.
