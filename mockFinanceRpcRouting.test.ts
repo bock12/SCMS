@@ -72,18 +72,16 @@ describe('supabaseClient mock finance RPC routing', () => {
     const legacyBefore = await supabase.from('financial_records').select('*');
     expect(legacyBefore.error).toBeNull();
 
-    // Seed only the isolated, test-owned canonical finance store. The public
-    // client continues to resolve identity and permissions from mock roles.
-    memoryStorage.setItem('scms_mock_finance_v2', JSON.stringify({
-      profiles: [],
-      permissions: [],
-      branches: [],
-      districts: [],
-      ministries: [],
-      requisitions: [],
-      requisitionItems: [],
+    // Configure canonical finance resources through the public mock RPC,
+    // exercising the same permission checks used by the application UI.
+    const configuration = {
       currencies: ['SLL'],
       baseCurrencyCode: 'SLL',
+      chartAccounts: [
+        { id: 'test-cash-chart', code: '1010', name: 'Cash', account_type: 'asset', is_active: true },
+        { id: 'test-income-chart', code: '4000', name: 'Offering Income', account_type: 'income', is_active: true },
+        { id: 'test-expense-chart', code: '5000', name: 'Utilities Expense', account_type: 'expense', is_active: true }
+      ],
       financialAccounts: [{
         id: 'test-cash-account',
         branch_id: branchId,
@@ -94,30 +92,30 @@ describe('supabaseClient mock finance RPC routing', () => {
         is_active: true,
         chart_account_id: 'test-cash-chart'
       }],
-      chartAccounts: [
-        { id: 'test-cash-chart', code: '1010', name: 'Cash', account_type: 'asset', is_active: true },
-        { id: 'test-income-chart', code: '4000', name: 'Offering Income', account_type: 'income', is_active: true },
-        { id: 'test-expense-chart', code: '5000', name: 'Utilities Expense', account_type: 'expense', is_active: true }
-      ],
       funds: [],
-      paymentChannels: [],
-      givingSubmissions: [],
-      givingRecords: [],
-      periods: [{
-        id: 'test-period',
-        financial_year_id: 'test-year',
-        name: '2026',
-        start_date: '2026-01-01',
-        end_date: '2026-12-31',
-        status: 'open',
-        year_status: 'open'
-      }],
       financialYears: [{
         id: 'test-year',
         year_number: 2026,
         start_date: '2026-01-01',
         end_date: '2026-12-31',
         status: 'open'
+      }],
+      periods: [{
+        id: 'test-period',
+        financial_year_id: 'test-year',
+        name: '2026',
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+        status: 'open'
+      }],
+      approvalPolicies: [{
+        id: 'test-policy',
+        name: 'Test branch policy',
+        transaction_type: 'financial_document',
+        branch_id: branchId,
+        version: 1,
+        effective_from: '2026-01-01',
+        is_active: true
       }],
       approvalPolicyBands: [{
         id: 'test-band',
@@ -132,30 +130,13 @@ describe('supabaseClient mock finance RPC routing', () => {
         required_permission_key: 'approve_finances',
         required_approvals: 1,
         prohibit_submitter_approval: true
-      }],
-      approvalPolicies: [{
-        id: 'test-policy',
-        name: 'Test branch policy',
-        transaction_type: 'financial_document',
-        branch_id: branchId,
-        district_id: branch!.district_id ?? null,
-        version: 1,
-        effective_from: '2026-01-01',
-        is_active: true
-      }],
-      events: [],
-      budgets: [],
-      budgetLines: [],
-      documents: [],
-      transfers: [],
-      branchClearingAccounts: [],
-      journals: [],
-      journalLines: [],
-      approvalRequests: [],
-      approvalSteps: [],
-      approvalDecisions: [],
-      nextId: 1
-    }));
+      }]
+    };
+    const configured = await supabase.rpc('save_finance_configuration', {
+      p_branch_id: branchId,
+      p_configuration: configuration
+    });
+    expect(configured.error).toBeNull();
 
     const seededConfiguration = await supabase.rpc('get_finance_configuration', { p_branch_id: branchId });
     expect(seededConfiguration.error).toBeNull();
