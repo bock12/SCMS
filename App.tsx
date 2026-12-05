@@ -49,7 +49,7 @@ import { getDepartmentLedgerRecords, saveDepartmentLedgerRecord, deleteDepartmen
 import { ReceiptDocumentScanner } from './ReceiptDocumentScanner';
 import type { DepartmentLedgerRecord } from './types';
 import { getChurchProfile } from './churchProfileService';
-import { getMembers, getMembersPage, hasPortalAccess, registerUnifiedMember, updateSelfProfile, updateUnifiedMember, updateMembershipStatus, updatePortalAccountStatus, enablePortalAccess, disablePortalAccess, type PortalInvitationInfo } from './memberService';
+import { getMembers, getMembersPage, hasPortalAccess, registerUnifiedMember, updateSelfProfile, updateUnifiedMember, updateMembershipStatus, updatePortalAccountStatus, enablePortalAccess, resendPortalInvitation, disablePortalAccess, type PortalInvitationInfo } from './memberService';
 import { MemberWelfarePassbookModal } from './MemberWelfarePassbookModal';
 import { MemberWelfarePassbookPortalPage } from './MemberWelfarePassbookPortalPage';
 import { 
@@ -438,16 +438,9 @@ const Navbar = ({
             <button 
               type="button"
               onClick={() => onOpenAuth ? onOpenAuth(false) : navigate('/auth')} 
-              className="px-4 py-2 text-slate-700 hover:text-indigo-600 font-bold text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Sign In
-            </button>
-            <button 
-              type="button"
-              onClick={() => onOpenAuth ? onOpenAuth(true) : navigate('/auth?signup=true')} 
               className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-bold hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 cursor-pointer whitespace-nowrap shrink-0"
             >
-              Create Account
+              Sign In
             </button>
           </div>
         )}
@@ -770,18 +763,17 @@ export const AuthCard: React.FC<AuthCardProps> = ({
   initialEmail = '',
   onClose
 }) => {
-  const [isSignUp, setIsSignUp] = useState(supabaseAuthEnabled ? false : initialSignUp);
   const authClient: any = supabaseAuthEnabled ? supabaseDataClient : supabase;
   const [isSetupMode, setIsSetupMode] = useState(Boolean(initialSetupToken) && !supabaseAuthEnabled);
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [setupToken, setSetupToken] = useState(initialSetupToken);
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [role, setRole] = useState('member');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    initialSignUp && !initialSetupToken
+      ? 'Public self-registration is disabled. Please ask a church administrator to add you to the member directory and provision portal access.'
+      : null
+  );
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [developmentDemoAccounts] = useState<DevelopmentDemoAccount[]>(() => {
     if (!supabaseAuthEnabled || !import.meta.env.DEV || typeof window === 'undefined') return [];
@@ -807,8 +799,9 @@ export const AuthCard: React.FC<AuthCardProps> = ({
       setIsSetupMode(true);
       setSetupToken(initialSetupToken);
       if (initialEmail) setEmail(initialEmail);
-    } else {
-      setIsSignUp(supabaseAuthEnabled ? false : initialSignUp);
+      setError(null);
+    } else if (initialSignUp) {
+      setError('Public self-registration is disabled. Please ask a church administrator to add you to the member directory and provision portal access.');
     }
   }, [initialSignUp, initialSetupToken, initialEmail]);
 
@@ -842,30 +835,6 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           if (onClose) onClose();
           navigate('/portal');
         }, 700);
-      } else if (isSignUp && supabaseAuthEnabled) {
-        throw new Error('Public account registration is disabled. Ask a church administrator to create your member record and provision portal access.');
-      } else if (isSignUp) {
-        const { error: signUpErr } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: {
-            data: {
-              first_name: firstName.trim() || 'Faithful',
-              last_name: lastName.trim() || 'Member',
-              phone: phone.trim(),
-              primary_role: role,
-              branch_id: 'branch-1'
-            }
-          }
-        });
-
-        if (signUpErr) throw signUpErr;
-
-        setSuccessMsg("Account created successfully! Welcome to Grace Cathedral.");
-        setTimeout(() => {
-          if (onClose) onClose();
-          navigate('/portal');
-        }, 800);
       } else if (supabaseAuthEnabled && !password.trim()) {
         const { error: otpErr } = await authClient.auth.signInWithOtp({
           email: email.trim(),
@@ -943,8 +912,6 @@ export const AuthCard: React.FC<AuthCardProps> = ({
         <p className="text-indigo-100 text-xs mt-1">
           {isSetupMode
             ? 'Activate Your Portal Invitation & Set Password'
-            : isSignUp
-            ? 'Join Grace Cathedral Church Community'
             : 'Welcome back to Grace Cathedral Portal'}
         </p>
       </div>
@@ -963,61 +930,6 @@ export const AuthCard: React.FC<AuthCardProps> = ({
             <CheckCircle2 size={18} className="flex-shrink-0" />
             <span>{successMsg}</span>
           </div>
-        )}
-
-        {isSignUp && !isSetupMode && (
-          <>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-600 uppercase">First Name</label>
-                <input 
-                  type="text" 
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:bg-white outline-none text-sm font-medium transition-all"
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="e.g. Samuel"
-                  required
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-600 uppercase">Last Name</label>
-                <input 
-                  type="text" 
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:bg-white outline-none text-sm font-medium transition-all"
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  placeholder="e.g. Adebayo"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-600 uppercase">Phone Number</label>
-              <input 
-                type="tel" 
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:bg-white outline-none text-sm font-medium transition-all"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+1 (555) 000-0000"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-600 uppercase">Member Role</label>
-              <select 
-                className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-xs font-medium cursor-pointer"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-              >
-                <option value="member">Member</option>
-                <option value="worker">Church Worker / Volunteer</option>
-                <option value="leader">Ministry Leader</option>
-                <option value="pastor">Pastor</option>
-                <option value="super_admin">Senior Pastor / Church Admin</option>
-              </select>
-            </div>
-          </>
         )}
 
         <div className="space-y-1">
@@ -1071,31 +983,19 @@ export const AuthCard: React.FC<AuthCardProps> = ({
             <span>
               {isSetupMode
                 ? 'Activate Portal & Sign In'
-                : isSignUp
-                ? 'Create My Account'
                 : 'Sign In to Portal'}
             </span>
           )}
         </button>
 
         <div className="pt-2 text-center space-y-1.5">
-          {!isSetupMode && !supabaseAuthEnabled && (
-            <button 
-              type="button"
-              onClick={() => {
-                setIsSignUp(!isSignUp);
-                setError(null);
-              }}
-              className="text-xs font-bold text-indigo-600 hover:text-indigo-800 transition-colors cursor-pointer block mx-auto"
-            >
-              {isSignUp ? 'Already have an account? Sign In' : "Don't have an account yet? Create one"}
-            </button>
-          )}
+          <p className="text-[11px] text-slate-500">
+            Member accounts are provisioned by your church branch administrator.
+          </p>
           {!supabaseAuthEnabled && <button
             type="button"
             onClick={() => {
               setIsSetupMode(!isSetupMode);
-              setIsSignUp(false);
               setError(null);
             }}
             className="text-[11px] font-semibold text-slate-500 hover:text-indigo-600 transition-colors cursor-pointer block mx-auto"
@@ -1106,6 +1006,9 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 
         {/* Mock-only demo accounts; never authenticate against the live database. */}
         {!supabaseAuthEnabled && <div className="pt-3 border-t border-slate-100">
+          <p className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2.5 text-center">
+            Development mock authentication active (non-production local mode)
+          </p>
           <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-2 text-center">
             ⚡ Quick 1-Click Demo Accounts
           </p>
@@ -1179,7 +1082,8 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 // --- Direct /auth route wrapper ---
 const AuthRoutePage = ({ profile, session }: { profile: Profile | null; session: any }) => {
   const location = useLocation();
-  const searchParams = new URLSearchParams(location.search);
+  const fallbackSearch = typeof window !== 'undefined' ? window.location.search : '';
+  const searchParams = new URLSearchParams(location.search || fallbackSearch);
   const initialSignUp = searchParams.get('signup') === 'true';
   const initialSetupToken = searchParams.get('setup') || '';
   const initialEmail = searchParams.get('email') || '';
@@ -1918,13 +1822,15 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
 // --- Church Member Directory Page with Admin CRUD, Suspend, Soft Delete & Pic Upload ---
 
 const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
-  const { resolution: directoryPermissions } = usePermissionResolution(profile?.id, profile?.branch_id);
+  const { resolution: directoryPermissions, loading: permissionsLoading } = usePermissionResolution(profile?.id, profile?.branch_id);
   const canDirectory = (key: string) => hasEffectivePermission(directoryPermissions, key);
+  const isSuperAdmin = Boolean(directoryPermissions?.isSuperAdmin);
   const [members, setMembers] = useState<Profile[]>([]);
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [districts, setDistricts] = useState<District[]>([]);
   const [selectedRole, setSelectedRole] = useState<string>('all');
-  const [branchScopeFilter, setBranchScopeFilter] = useState<string>('all');
+  const [selectedDistrictId, setSelectedDistrictId] = useState<string>('all');
+  const [selectedBranchId, setSelectedBranchId] = useState<string>('all');
   const [membershipStatusFilter, setMembershipStatusFilter] = useState<string>('all');
   const [portalAccessFilter, setPortalAccessFilter] = useState<string>('all');
   const [showArchived, setShowArchived] = useState(false);
@@ -2006,12 +1912,17 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
   };
 
   const loadDirectoryPage = async (targetPage = page) => {
+    if (permissionsLoading) return;
     setLoading(true);
     setLoadError(null);
     try {
-      const isStandaloneOnly = branchScopeFilter === 'standalone';
-      const districtId = branchScopeFilter.startsWith('district:') ? branchScopeFilter.slice('district:'.length) : null;
-      const branchId = branchScopeFilter.startsWith('branch:') ? branchScopeFilter.slice('branch:'.length) : null;
+      const isStandaloneOnly = isSuperAdmin && selectedDistrictId === 'standalone';
+      const districtId = isSuperAdmin && selectedDistrictId !== 'all' && selectedDistrictId !== 'standalone'
+        ? selectedDistrictId
+        : null;
+      const branchId = isSuperAdmin
+        ? (selectedBranchId !== 'all' ? selectedBranchId : null)
+        : (profile?.branch_id || null);
       const result = await getMembersPage({
         search: search.trim() || undefined,
         membership_status: membershipStatusFilter as MembershipStatus | 'all',
@@ -2052,14 +1963,15 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
   useEffect(() => {
     setPage(0);
-  }, [search, selectedRole, branchScopeFilter, membershipStatusFilter, portalAccessFilter, showArchived]);
+  }, [search, selectedRole, selectedDistrictId, selectedBranchId, membershipStatusFilter, portalAccessFilter, showArchived, isSuperAdmin, profile?.branch_id]);
 
   useEffect(() => {
+    if (permissionsLoading) return;
     const timer = setTimeout(() => {
       void loadDirectoryPage(page);
     }, search.trim() ? 180 : 0);
     return () => clearTimeout(timer);
-  }, [page, search, selectedRole, branchScopeFilter, membershipStatusFilter, portalAccessFilter, showArchived]);
+  }, [page, search, selectedRole, selectedDistrictId, selectedBranchId, membershipStatusFilter, portalAccessFilter, showArchived, permissionsLoading, isSuperAdmin, profile?.branch_id]);
 
   useEffect(() => {
     if (!viewingPerson) {
@@ -2152,7 +2064,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
     setFormBaptizedBy(p.baptized_by || '');
 
     setFormEnablePortal(hasPortalAccess(p));
-    setFormPortalStatus(p.status || 'active');
+    setFormPortalStatus(p.portal_access_status === 'suspended' || p.status === 'suspended' ? 'suspended' : 'active');
     setMemberModalMode('edit');
   };
 
@@ -2216,7 +2128,9 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
           date_of_birth: formDob || undefined,
           marital_status: formMaritalStatus,
           marriage_date: formMaritalStatus === 'Married' ? formMarriageDate : undefined,
-          ...(hasPortalAccess(editingPerson) || formEnablePortal ? { portal_status: formPortalStatus } : {}),
+          ...(editingPerson.portal_access_status === 'invited'
+            ? (formPortalStatus !== 'active' ? { portal_status: formPortalStatus } : {})
+            : (hasPortalAccess(editingPerson) || formEnablePortal ? { portal_status: formPortalStatus } : {})),
           enable_portal_access: formEnablePortal
         });
 
@@ -2241,7 +2155,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
   };
 
   const handleTogglePortalSuspend = async (person: Profile) => {
-    const currentStatus = person.status || 'active';
+    const currentStatus = person.portal_access_status === 'suspended' || person.status === 'suspended' ? 'suspended' : 'active';
     const nextStatus: PortalAccountStatus = currentStatus === 'suspended' ? 'active' : 'suspended';
     try {
       await updatePortalAccountStatus(person.id, nextStatus);
@@ -2327,6 +2241,40 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
     }
   };
 
+  const handleResendPortalInvite = async (person: Profile, emailOverride?: string) => {
+    try {
+      const targetEmail = emailOverride?.trim() || undefined;
+      const result = await resendPortalInvitation(person.id, targetEmail ? { email: targetEmail } : undefined);
+      await loadDirectoryPage(page);
+      if (editingPerson?.id === person.id) {
+        setEditingPerson(result.profile);
+        setFormEmail(result.profile.email || '');
+      }
+      if (viewingPerson?.id === person.id) {
+        setViewingPerson(result.profile);
+      }
+      if (result.portalInvite) {
+        setPortalInviteModal({
+          name: `${result.profile.first_name} ${result.profile.last_name}`,
+          invite: result.portalInvite
+        });
+      }
+      showToast(
+        'success',
+        result.portalInvite?.delivery_method === 'email'
+          ? `Resent portal invitation email to ${result.profile.email || person.first_name}.`
+          : `Regenerated portal activation link for ${result.profile.first_name} ${result.profile.last_name}.`
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to resend portal invitation.';
+      if (memberModalMode === 'edit' && editingPerson?.id === person.id) {
+        setFormError(message);
+      } else {
+        showToast('error', message);
+      }
+    }
+  };
+
   const branchById = new Map<string, ChurchBranch>(branches.map(b => [b.id, b]));
   const branchNameById = new Map<string, string>(branches.map(b => [b.id, b.name]));
   const districtNameById = new Map<string, string>(districts.map(d => [d.id, d.name]));
@@ -2339,6 +2287,22 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
       : 'Standalone (No District)';
   };
   const hasStandaloneBranches = branches.some(b => !b.district_id);
+  const branchesForSelectedDistrict = selectedDistrictId === 'standalone'
+    ? branches.filter(b => !b.district_id)
+    : selectedDistrictId !== 'all'
+      ? branches.filter(b => b.district_id === selectedDistrictId)
+      : branches;
+  const handleDistrictChange = (nextDistrictId: string) => {
+    setSelectedDistrictId(nextDistrictId);
+    if (selectedBranchId === 'all') return;
+    const chosen = branchById.get(selectedBranchId);
+    const matchesDistrict =
+      nextDistrictId === 'all' ||
+      (nextDistrictId === 'standalone' ? Boolean(chosen && !chosen.district_id) : chosen?.district_id === nextDistrictId);
+    if (!matchesDistrict) {
+      setSelectedBranchId('all');
+    }
+  };
   const filtered = members;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const rangeStart = totalCount === 0 ? 0 : page * pageSize + 1;
@@ -2439,32 +2403,49 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
             <option value="member">Members</option>
           </select>
 
-          {branches.length > 0 && (
-            <select
-              aria-label="Filter by branch or district"
-              className="w-full sm:w-auto min-w-0 min-h-[42px] sm:min-h-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer truncate"
-              value={branchScopeFilter}
-              onChange={(e) => setBranchScopeFilter(e.target.value)}
-            >
-              <option value="all">All Branches &amp; Districts</option>
-              {districts.length > 0 && (
-                <optgroup label="Districts (Derived from Branch)">
+          {isSuperAdmin ? (
+            <>
+              {(districts.length > 0 || hasStandaloneBranches) && (
+                <select
+                  aria-label="Filter by district"
+                  className="w-full sm:w-auto min-w-0 min-h-[42px] sm:min-h-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer truncate"
+                  value={selectedDistrictId}
+                  onChange={(e) => handleDistrictChange(e.target.value)}
+                >
+                  <option value="all">All Districts</option>
                   {districts.map(d => (
-                    <option key={d.id} value={`district:${d.id}`}>{d.name}</option>
+                    <option key={d.id} value={d.id}>{d.name}</option>
                   ))}
                   {hasStandaloneBranches && (
                     <option value="standalone">Standalone (No District)</option>
                   )}
-                </optgroup>
+                </select>
               )}
-              <optgroup label="Branches">
-                {branches.map(b => (
-                  <option key={b.id} value={`branch:${b.id}`}>
-                    {b.name}
+
+              {branchesForSelectedDistrict.length > 0 && (
+                <select
+                  aria-label="Filter by branch"
+                  className="w-full sm:w-auto min-w-0 min-h-[42px] sm:min-h-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer truncate"
+                  value={selectedBranchId}
+                  onChange={(e) => setSelectedBranchId(e.target.value)}
+                >
+                  <option value="all">
+                    {selectedDistrictId === 'all' ? 'All Branches' : 'All Branches in District'}
                   </option>
-                ))}
-              </optgroup>
-            </select>
+                  {branchesForSelectedDistrict.map(b => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </>
+          ) : (
+            profile?.branch_id && (
+              <div className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 truncate">
+                Branch: {branchNameById.get(profile.branch_id) || 'Assigned Branch'}
+              </div>
+            )
           )}
 
           {isAdminOrPastor && (
@@ -2580,9 +2561,21 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                     )}
 
                     {portalEnabled ? (
-                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold rounded-lg border border-emerald-200 flex items-center gap-1">
-                        <Key size={11} className="text-emerald-600 shrink-0" />
-                        Portal Enabled
+                      <span
+                        className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border flex items-center gap-1 ${
+                          isPortalSuspended
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : person.portal_access_status === 'invited'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
+                        <Key size={11} className="shrink-0" />
+                        {isPortalSuspended
+                          ? 'Portal Suspended'
+                          : person.portal_access_status === 'invited'
+                          ? 'Invitation Pending'
+                          : 'Portal Active'}
                       </span>
                     ) : (
                       <span className="px-2.5 py-1 bg-slate-100 text-slate-600 text-[10px] font-bold rounded-lg border border-slate-200">
@@ -2664,7 +2657,19 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                         <Edit size={16} />
                       </button>
 
-                      {portalEnabled && (
+                      {portalEnabled && person.portal_access_status === 'invited' && !isMembershipArchived && (
+                        <button
+                          type="button"
+                          onClick={() => void handleResendPortalInvite(person)}
+                          title="Resend Portal Invitation"
+                          aria-label="Resend Portal Invitation"
+                          className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-xl transition-colors cursor-pointer flex items-center justify-center"
+                        >
+                          <Send size={15} />
+                        </button>
+                      )}
+
+                      {portalEnabled && person.portal_access_status !== 'invited' && (
                         <button
                           type="button"
                           onClick={() => handleTogglePortalSuspend(person)}
@@ -2792,8 +2797,14 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
               </div>
               <div className="flex justify-between items-start gap-3">
                 <span className="text-slate-400 shrink-0">Portal Access:</span>
-                <span className={`font-bold text-right break-words min-w-0 ${hasPortalAccess(viewingPerson) ? 'text-emerald-600' : 'text-slate-500'}`}>
-                  {hasPortalAccess(viewingPerson) ? `Enabled (${viewingPerson.status || 'active'})` : 'Directory Only (No Login)'}
+                <span className={`font-bold text-right break-words min-w-0 ${hasPortalAccess(viewingPerson) ? (viewingPerson.portal_access_status === 'suspended' ? 'text-rose-600' : viewingPerson.portal_access_status === 'invited' ? 'text-amber-700' : 'text-emerald-600') : 'text-slate-500'}`}>
+                  {hasPortalAccess(viewingPerson)
+                    ? viewingPerson.portal_access_status === 'invited'
+                      ? 'Invitation Pending (awaiting member setup)'
+                      : viewingPerson.portal_access_status === 'suspended' || viewingPerson.status === 'suspended'
+                      ? 'Suspended'
+                      : 'Active'
+                    : 'Directory Only (No Login)'}
                 </span>
               </div>
               <div className="flex justify-between items-start gap-3"><span className="text-slate-400 shrink-0">Membership Since:</span> <span className="font-bold text-right min-w-0 tabular-nums">{viewingPerson.membership_date || new Date(viewingPerson.created_at).toLocaleDateString()}</span></div>
@@ -2863,6 +2874,15 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
             )}
 
             <div className="pt-2 flex flex-col-reverse sm:flex-row justify-end gap-2">
+              {isAdminOrPastor && hasPortalAccess(viewingPerson) && viewingPerson.portal_access_status === 'invited' && viewingPerson.membership_status !== 'archived' && (
+                <button
+                  type="button"
+                  onClick={() => void handleResendPortalInvite(viewingPerson)}
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-amber-100 text-amber-900 font-bold rounded-xl text-xs hover:bg-amber-200 cursor-pointer text-center"
+                >
+                  Resend Invite
+                </button>
+              )}
               {isAdminOrPastor && (
                 <button
                   type="button"
@@ -2904,9 +2924,15 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
             </div>
 
             <div className="p-3.5 sm:p-4 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs space-y-1.5">
-              <p className="font-bold text-emerald-900">Portal invitation ready for {portalInviteModal.name}</p>
+              <p className="font-bold text-emerald-900">
+                {portalInviteModal.invite.delivery_method === 'email'
+                  ? `Portal invitation sent to ${portalInviteModal.name}`
+                  : `Portal invitation ready for ${portalInviteModal.name}`}
+              </p>
               <p className="text-emerald-700">
-                No password is stored in the directory. Share this activation link so the member can set their own password.
+                {portalInviteModal.invite.delivery_method === 'email'
+                  ? 'No password is stored in the directory. Supabase Auth emailed a one-time invitation link so the member can set their own password.'
+                  : 'No password is stored in the directory. Share this activation link so the member can set their own password (mock local development mode).'}
               </p>
             </div>
 
@@ -2915,25 +2941,32 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Portal Email</span>
                 <p className="text-slate-900 font-bold font-mono break-all">{portalInviteModal.invite.email}</p>
               </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase block">Activation Link</span>
-                <p className="text-indigo-600 font-mono text-[11px] break-all">{portalInviteModal.invite.setupUrl}</p>
-              </div>
+              {portalInviteModal.invite.delivery_method !== 'email' && (
+                <div>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase block">Activation Link</span>
+                  <p className="text-indigo-600 font-mono text-[11px] break-all">{portalInviteModal.invite.setupUrl}</p>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
-              <button 
-                type="button"
-                onClick={() => {
-                  const fullUrl = `${window.location.origin}${portalInviteModal.invite.setupUrl}`;
-                  navigator.clipboard?.writeText(fullUrl);
-                  setCopiedInvite(true);
-                  setTimeout(() => setCopiedInvite(false), 2500);
-                }}
-                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs hover:bg-emerald-200 cursor-pointer text-center"
-              >
-                {copiedInvite ? 'Copied Link!' : 'Copy Activation Link'}
-              </button>
+              {portalInviteModal.invite.delivery_method !== 'email' && (
+                <button 
+                  type="button"
+                  onClick={() => {
+                    const normalizedPath = portalInviteModal.invite.setupUrl.startsWith('/') && !portalInviteModal.invite.setupUrl.startsWith('/#')
+                      ? `/#${portalInviteModal.invite.setupUrl}`
+                      : portalInviteModal.invite.setupUrl;
+                    const fullUrl = `${window.location.origin}${normalizedPath}`;
+                    navigator.clipboard?.writeText(fullUrl);
+                    setCopiedInvite(true);
+                    setTimeout(() => setCopiedInvite(false), 2500);
+                  }}
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs hover:bg-emerald-200 cursor-pointer text-center"
+                >
+                  {copiedInvite ? 'Copied Link!' : 'Copy Activation Link'}
+                </button>
+              )}
               <button 
                 type="button" 
                 onClick={() => { setPortalInviteModal(null); setCopiedInvite(false); }} 
@@ -3068,13 +3101,18 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                   <div>
                     <label className="font-bold text-slate-600 uppercase block mb-1">Branch *</label>
                     {(() => {
-                      const allowBranchSelection = memberModalMode === 'add' || (memberModalMode === 'edit' && editingPerson?.branch_id === null);
-                      const branchOptions = allowBranchSelection ? activeBranches : branches;
+                      const branchLockedByScope = !isSuperAdmin && Boolean(profile?.branch_id);
+                      const isEditingAssignedBranch = memberModalMode === 'edit' && editingPerson?.branch_id !== null;
+                      const allowBranchSelection = !branchLockedByScope && (memberModalMode === 'add' || (memberModalMode === 'edit' && editingPerson?.branch_id === null));
+                      const baseBranchOptions = allowBranchSelection ? activeBranches : branches;
+                      const branchOptions = branchLockedByScope
+                        ? baseBranchOptions.filter(b => b.id === profile?.branch_id)
+                        : baseBranchOptions;
                       return (
                         <select
-                          disabled={memberModalMode === 'edit' && editingPerson?.branch_id !== null}
+                          disabled={isEditingAssignedBranch || branchLockedByScope}
                           required={allowBranchSelection}
-                          value={formBranchId}
+                          value={branchLockedByScope ? (profile?.branch_id || formBranchId) : formBranchId}
                           onChange={e => setFormBranchId(e.target.value)}
                           className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none font-semibold disabled:opacity-50"
                         >
@@ -3082,7 +3120,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                             <option value="">No active branches available</option>
                           ) : (
                             <>
-                              {!formBranchId && <option value="">Select a branch...</option>}
+                              {!formBranchId && !branchLockedByScope && <option value="">Select a branch...</option>}
                               {branchOptions.map(branch => (
                                 <option key={branch.id} value={branch.id}>
                                   {branch.name} ({branch.district_id ? districtNameById.get(branch.district_id) || branch.district_name || 'District' : 'Standalone'})
@@ -3094,12 +3132,14 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                       );
                     })()}
                     <p className="text-[10px] text-slate-500 mt-1">
-                      Derived district: {getBranchDistrictLabel(formBranchId)}
+                      Derived district: {getBranchDistrictLabel(!isSuperAdmin && profile?.branch_id ? profile.branch_id : formBranchId)}
                       {memberModalMode === 'edit' && editingPerson?.branch_id !== null
                         ? ' · Branch changes use the Member Transfer workflow.'
-                        : memberModalMode === 'edit' && editingPerson?.branch_id === null
-                          ? ' · Assigning initial home branch.'
-                          : ''}
+                        : !isSuperAdmin && profile?.branch_id
+                          ? ' · Locked to your assigned branch.'
+                          : memberModalMode === 'edit' && editingPerson?.branch_id === null
+                            ? ' · Assigning initial home branch.'
+                            : ''}
                     </p>
                   </div>
                   <div>
@@ -3210,10 +3250,23 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                         onChange={e => setFormPortalStatus(e.target.value as PortalAccountStatus)}
                         className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-indigo-200 rounded-xl outline-none font-semibold"
                       >
-                        <option value="active">Active</option>
+                        <option value="active">
+                          {editingPerson?.portal_access_status === 'invited'
+                            ? 'Invitation Pending (Member activates via link)'
+                            : 'Active'}
+                        </option>
                         <option value="suspended">Suspended</option>
                         <option value="archived">Revoke Portal Login</option>
                       </select>
+                      {memberModalMode === 'edit' && editingPerson?.portal_access_status === 'invited' && editingPerson.membership_status !== 'archived' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleResendPortalInvite(editingPerson, formEmail.trim() || undefined)}
+                          className="mt-2 w-full px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded-xl text-[11px] transition-colors cursor-pointer"
+                        >
+                          Resend Portal Invitation{formEmail.trim() && formEmail.trim().toLowerCase() !== (editingPerson.email || '').toLowerCase() ? ` to ${formEmail.trim()}` : ''}
+                        </button>
+                      )}
                     </div>
                     <div className="flex items-center text-[11px] text-indigo-800 bg-white/70 border border-indigo-200/70 rounded-xl p-2.5">
                       System roles and permissions are assigned separately in Governance Roles &amp; Permissions.
@@ -13368,14 +13421,14 @@ const LandingPage = ({
   profile: Profile | null; 
   session: any;
 }) => {
-  const [authModal, setAuthModal] = useState<'signin' | 'signup' | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const navigate = useNavigate();
 
   return (
     <div className="min-h-screen bg-white">
       <Navbar 
         profile={profile} 
-        onOpenAuth={(isSignUp) => setAuthModal(isSignUp ? 'signup' : 'signin')} 
+        onOpenAuth={() => setShowAuthModal(true)} 
       />
 
       {/* Hero Section */}
@@ -13411,22 +13464,13 @@ const LandingPage = ({
               </button>
             </>
           ) : (
-            <>
-              <button 
-                type="button"
-                onClick={() => setAuthModal('signin')} 
-                className="w-full sm:w-auto px-8 py-4 bg-indigo-600 text-white rounded-2xl text-lg font-black hover:bg-indigo-700 transition-all shadow-xl shadow-indigo-100 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                Launch Member Portal <ArrowRight size={20} />
-              </button>
-              <button 
-                type="button"
-                onClick={() => setAuthModal('signup')} 
-                className="w-full sm:w-auto px-8 py-4 bg-slate-100 text-slate-800 rounded-2xl text-lg font-bold hover:bg-slate-200 transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                Register New Account
-              </button>
-            </>
+            <button 
+              type="button"
+              onClick={() => setShowAuthModal(true)} 
+              className="w-full sm:w-auto px-8 py-4 bg-indigo-600 text-white rounded-2xl text-lg font-black hover:bg-indigo-700 transition-all shadow-xl shadow-indigo-100 flex items-center justify-center gap-2 cursor-pointer"
+            >
+              Launch Member Portal <ArrowRight size={20} />
+            </button>
           )}
         </div>
 
@@ -13465,16 +13509,16 @@ const LandingPage = ({
       </div>
 
       {/* In-page interactive modal */}
-      {authModal && (
+      {showAuthModal && (
         <div 
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 md:p-6"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setAuthModal(null);
+            if (e.target === e.currentTarget) setShowAuthModal(false);
           }}
         >
           <AuthCard 
-            initialSignUp={authModal === 'signup'} 
-            onClose={() => setAuthModal(null)} 
+            initialSignUp={false} 
+            onClose={() => setShowAuthModal(false)} 
           />
         </div>
       )}
@@ -13486,6 +13530,7 @@ const LandingPage = ({
 
 const AppShell = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const [session, setSession] = useState<any>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -13510,6 +13555,12 @@ const AppShell = () => {
       setSelectedConsole(getActiveConsoleForRoute(location.pathname, location.search));
     }
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/auth' && window.location.search && !window.location.hash) {
+      navigate(`/auth${window.location.search}`, { replace: true });
+    }
+  }, [navigate]);
 
   const handleToggleDesktopSidebar = () => {
     setDesktopSidebarCollapsed(prev => {
@@ -13576,7 +13627,14 @@ const AppShell = () => {
         .eq('auth_user_id', userId)
         .maybeSingle();
       if (error) throw error;
-      if (!data || data.status === 'suspended' || data.status === 'archived') {
+      const isBlocked =
+        !data ||
+        data.record_status === 'archived' ||
+        data.membership_status === 'archived' ||
+        data.status === 'suspended' ||
+        data.status === 'archived' ||
+        (data.portal_access_status && data.portal_access_status !== 'active');
+      if (isBlocked) {
         await supabase.auth.signOut();
         setSession(null);
         setProfile(null);

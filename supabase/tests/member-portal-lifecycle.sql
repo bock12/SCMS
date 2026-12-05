@@ -541,4 +541,137 @@ BEGIN
 END;
 $service_only$;
 
+-- MEM-04 additions: resend authorization/completion, archived member portal guard,
+-- and orphaned invited cleanup after auth.users deletion (ON DELETE SET NULL).
+RESET ROLE;
+DO $mem_04_portal_lifecycle$
+DECLARE
+  v_resend_auth_id uuid := gen_random_uuid();
+  v_resend_email text := 'mem-04-resend-' || replace(gen_random_uuid()::text, '-', '') || '@example.invalid';
+  v_updated_email text := 'mem-04-resend-updated-' || replace(gen_random_uuid()::text, '-', '') || '@example.invalid';
+  v_decision jsonb;
+  v_completed jsonb;
+  v_profile public.profiles;
+BEGIN
+  -- Provision a fresh invited auth identity for member
+  INSERT INTO auth.users (id, email, raw_app_meta_data)
+  VALUES (v_resend_auth_id, v_resend_email, '{}'::jsonb);
+
+  SET LOCAL ROLE service_role;
+  SELECT set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM public.complete_member_portal_action(
+    current_setting('scms.mem_int_003_actor_profile_id')::uuid,
+    current_setting('scms.mem_int_003_member_id')::uuid,
+    'invite',
+    v_resend_auth_id,
+    v_resend_email
+  );
+
+  -- Branch admin authorizes 'resend' with updated email while still invited
+  RESET ROLE;
+  SET LOCAL ROLE authenticated;
+  SELECT set_config('request.jwt.claim.sub', current_setting('scms.mem_int_003_retry_admin_auth_id'), true);
+  v_decision := public.authorize_member_portal_action(
+    current_setting('scms.mem_int_003_member_id')::uuid,
+    'resend',
+    v_updated_email
+  );
+  IF COALESCE((v_decision->>'already_done')::boolean, true)
+    OR v_decision->>'email' <> v_updated_email THEN
+    RAISE EXCEPTION 'Pending invitation resend authorization failed or ignored updated email.';
+  END IF;
+
+  -- Direct activation before confirmation must still be denied
+  BEGIN
+    PERFORM public.authorize_member_portal_action(
+      current_setting('scms.mem_int_003_member_id')::uuid,
+      'activate',
+      NULL
+    );
+    RAISE EXCEPTION 'Expected direct activate on invited portal account to fail.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
+
+  -- Sync Auth email and complete 'resend' via service_role
+  RESET ROLE;
+  UPDATE auth.users SET email = v_updated_email WHERE id = v_resend_auth_id;
+  SET LOCAL ROLE service_role;
+  SELECT set_config('request.jwt.claim.role', 'service_role', true);
+  v_completed := public.complete_member_portal_action(
+    current_setting('scms.mem_int_003_actor_profile_id')::uuid,
+    current_setting('scms.mem_int_003_member_id')::uuid,
+    'resend',
+    v_resend_auth_id,
+    v_updated_email
+  );
+  IF v_completed->>'portal_access_status' <> 'invited'
+    OR v_completed->>'email' <> v_updated_email THEN
+    RAISE EXCEPTION 'Resend completion did not preserve invited status and synced email.';
+  END IF;
+
+  -- Delete the pending auth user -> ON DELETE SET NULL leaves invited profile orphaned;
+  -- 'revoke' must authorize and finalize back to not_invited without deleting the profile.
+  RESET ROLE;
+  DELETE FROM auth.users WHERE id = v_resend_auth_id;
+
+  SET LOCAL ROLE authenticated;
+  SELECT set_config('request.jwt.claim.sub', current_setting('scms.mem_int_003_retry_admin_auth_id'), true);
+  v_decision := public.authorize_member_portal_action(
+    current_setting('scms.mem_int_003_member_id')::uuid,
+    'revoke',
+    NULL
+  );
+  IF COALESCE((v_decision->>'already_done')::boolean, true)
+    OR v_decision->>'auth_user_id' IS NOT NULL THEN
+    RAISE EXCEPTION 'Orphaned invited profile was not authorized for revoke cleanup.';
+  END IF;
+
+  RESET ROLE;
+  SET LOCAL ROLE service_role;
+  SELECT set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM public.complete_member_portal_action(
+    current_setting('scms.mem_int_003_actor_profile_id')::uuid,
+    current_setting('scms.mem_int_003_member_id')::uuid,
+    'revoke',
+    NULL
+  );
+
+  RESET ROLE;
+  SELECT * INTO v_profile
+  FROM public.profiles
+  WHERE id = current_setting('scms.mem_int_003_member_id')::uuid;
+  IF v_profile.auth_user_id IS NOT NULL OR v_profile.portal_access_status <> 'not_invited' THEN
+    RAISE EXCEPTION 'Orphaned invited revoke cleanup did not reset portal state to not_invited.';
+  END IF;
+
+  -- Archived directory records must reject portal invite authorization.
+  UPDATE public.profiles
+  SET membership_status = 'archived', record_status = 'archived'
+  WHERE id = current_setting('scms.mem_int_003_member_id')::uuid;
+
+  SET LOCAL ROLE authenticated;
+  SELECT set_config('request.jwt.claim.sub', current_setting('scms.mem_int_003_retry_admin_auth_id'), true);
+  BEGIN
+    PERFORM public.authorize_member_portal_action(
+      current_setting('scms.mem_int_003_member_id')::uuid,
+      'invite',
+      'archived-member@example.invalid'
+    );
+    RAISE EXCEPTION 'Expected portal invite authorization to be rejected for archived member.';
+  EXCEPTION WHEN SQLSTATE '23503' THEN
+    NULL;
+  END;
+
+  RESET ROLE;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.audit_logs
+    WHERE entity_id = current_setting('scms.mem_int_003_member_id')::uuid
+      AND action = 'member.portal_access.resend'
+  ) THEN
+    RAISE EXCEPTION 'Expected member.portal_access.resend audit log entry.';
+  END IF;
+END;
+$mem_04_portal_lifecycle$;
+
 ROLLBACK;

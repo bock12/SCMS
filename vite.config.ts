@@ -9,6 +9,12 @@ export default defineConfig(() => {
         host: '0.0.0.0',
         allowedHosts: true as const,
         hmr: false,
+        watch: {
+          ignored: ['**/docs/**', '**/supabase/**', '**/browser-tests/**', '**/scripts/**', '**/.github/**', '**/*.test.*'],
+        },
+      },
+      optimizeDeps: {
+        entries: ['index.html'],
       },
       plugins: [react()],
       resolve: {

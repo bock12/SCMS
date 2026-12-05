@@ -74,6 +74,7 @@ on:
       - "supabase/migrations/20261203000100_live_broadcast_reliability_and_history.sql"
       - "supabase/migrations/20261204000100_mem_02_directory_self_service_and_pagination.sql"
       - "supabase/migrations/20261205000100_mem_03_membership_lifecycle_and_audit.sql"
+      - "supabase/migrations/20261205000200_mem_04_portal_access_hardening.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
       - "supabase/tests/ministry_roster_lifecycle.sql"
@@ -1369,6 +1370,9 @@ jobs:
 
       - name: Apply MEM-03 membership lifecycle, archive semantics, and audit logging
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205000100_mem_03_membership_lifecycle_and_audit.sql
+
+      - name: Apply MEM-04 portal access lifecycle and resend hardening
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205000200_mem_04_portal_access_hardening.sql
 
       - name: Prepare authenticated member directory test fixture
         run: |

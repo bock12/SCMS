@@ -833,6 +833,9 @@ function sanitizeProfileRecord(rawProfile: any): Profile {
     temporary_password: _tp,
     login_email: _le,
     has_login_credentials: _hlc,
+    setup_token: _st,
+    setup_token_expires_at: _ste,
+    password: _pw,
     ...rest
   } = rawProfile || {};
 
@@ -874,7 +877,7 @@ export function recordMockMemberAuditLog(params: {
   saveLocalDatabase(localDb);
 }
 
-function getStoredUsersRaw(): Record<string, { id: string; email: string; password?: string; setup_token?: string; user_metadata?: any }> {
+function getStoredUsersRaw(): Record<string, { id: string; email: string; password?: string; setup_token?: string; setup_token_expires_at?: string; user_metadata?: any }> {
   const defaultUsers: Record<string, any> = {
     'admin@faithconnect.church': {
       id: 'usr-admin-1', email: 'admin@faithconnect.church', password: 'password123',
@@ -1454,7 +1457,7 @@ function setCurrentSession(session: any) {
 }
 
 // Local users registered
-function getStoredUsers(): Record<string, { id: string; email: string; password?: string; setup_token?: string; user_metadata?: any }> {
+function getStoredUsers(): Record<string, { id: string; email: string; password?: string; setup_token?: string; setup_token_expires_at?: string; user_metadata?: any }> {
   return getStoredUsersRaw();
 }
 
@@ -1981,102 +1984,35 @@ const localAuth = {
     };
   },
 
-  async signUp({ email, password, options }: { email: string; password?: string; options?: { data?: any } }) {
-    const normalizedEmail = email.trim().toLowerCase();
-    const users = getStoredUsers();
-
-    if (!normalizedEmail || !password) {
-      return { data: { user: null, session: null }, error: { message: 'A valid email and password are required.' } };
-    }
-
-    if (users[normalizedEmail]) {
-      return {
-        data: { user: null, session: null },
-        error: { message: 'An account with this email already exists. Please sign in instead.' }
-      };
-    }
-
-    localDb = loadLocalDatabase();
-    const existingDirectoryPerson = (localDb.profiles || []).find(
-      (p: any) => (p.email || '').trim().toLowerCase() === normalizedEmail
-    );
-    if (existingDirectoryPerson) {
-      return {
-        data: { user: null, session: null },
-        error: { message: 'A church directory record already uses this email. Please ask a church administrator to provision portal access.' }
-      };
-    }
-
-    const newId = createMockUuid();
-    const userData = {
-      id: newId,
-      email: normalizedEmail,
-      password: password || 'password123',
-      user_metadata: options?.data || {}
-    };
-
-    users[normalizedEmail] = userData;
-    saveStoredUsers(users);
-
-    const firstBranch = localDb.church_branches?.[0]?.id || 'branch-1';
-    const newProfile: Profile = sanitizeProfileRecord({
-      id: createMockUuid(),
-      auth_user_id: newId,
-      branch_id: options?.data?.branch_id || firstBranch,
-      first_name: options?.data?.first_name || 'Faithful',
-      last_name: options?.data?.last_name || 'Member',
-      email: normalizedEmail,
-      phone: options?.data?.phone || '',
-      avatar_url: options?.data?.avatar_url || `https://picsum.photos/seed/${newId}/100/100`,
-      primary_role: (options?.data?.primary_role as any) || 'member',
-      status: 'active',
-      membership_status: 'active',
-      membership_date: new Date().toISOString().slice(0, 10),
-      created_at: new Date().toISOString()
-    });
-    localDb.profiles = [...(localDb.profiles || []), newProfile];
-    saveLocalDatabase(localDb);
-
-    const session = {
-      access_token: `mock_jwt_${newId}`,
-      token_type: 'bearer',
-      expires_in: 3600,
-      user: {
-        id: newId,
-        email: normalizedEmail,
-        user_metadata: options?.data
-      }
-    };
-
-    setCurrentSession(session);
-    notifyAuthChange('SIGNED_IN', session);
-
+  async signUp(_params: { email?: string; password?: string; options?: { data?: any } }) {
     return {
-      data: {
-        user: session.user,
-        session
-      },
-      error: null
+      data: { user: null, session: null },
+      error: {
+        message: 'Public self-registration is disabled. Please ask a church administrator to add you to the directory and provision portal access.'
+      }
     };
   },
 
   /**
    * Provisions portal access for an existing canonical person record without
    * storing plaintext passwords on profiles. Generates a one-time setup token
-   * so the member can set their own password via /auth.
+   * with expiration so the member can set their own password via /auth.
    */
   async provisionPortalAccess({
     profileId,
     email,
     firstName,
     lastName,
-    primaryRole
+    allowResend = false,
+    setupTokenExpiresAt
   }: {
     profileId: string;
     email: string;
     firstName?: string;
     lastName?: string;
     primaryRole?: string;
+    allowResend?: boolean;
+    setupTokenExpiresAt?: string;
   }) {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
@@ -2085,8 +2021,32 @@ const localAuth = {
 
     localDb = loadLocalDatabase();
     const targetProfile = (localDb.profiles || []).find((p: any) => p.id === profileId);
-    if (!targetProfile) {
-      return { data: null, error: { message: 'Member directory record not found.' } };
+    if (
+      !targetProfile ||
+      targetProfile.record_status === 'archived' ||
+      targetProfile.membership_status === 'archived' ||
+      !targetProfile.branch_id
+    ) {
+      return { data: null, error: { message: 'The active member directory record was not found.' } };
+    }
+
+    if (targetProfile.auth_user_id) {
+      if (targetProfile.portal_access_status === 'active') {
+        return { data: null, error: { message: 'This member already has an active portal account.' } };
+      }
+      if (targetProfile.portal_access_status === 'suspended') {
+        return { data: null, error: { message: 'This portal account is suspended. Reactivate or revoke it before sending a new invitation.' } };
+      }
+      if (targetProfile.portal_access_status === 'invited' && !allowResend) {
+        return { data: null, error: { message: 'An invitation is already pending for this member. Use Resend Invitation to issue a new activation link.' } };
+      }
+    }
+
+    const profileEmailConflict = (localDb.profiles || []).some(
+      (p: any) => p.id !== profileId && (p.email || '').trim().toLowerCase() === normalizedEmail
+    );
+    if (profileEmailConflict) {
+      return { data: null, error: { message: 'A church member with this email address already exists.' } };
     }
 
     const users = getStoredUsers();
@@ -2097,6 +2057,7 @@ const localAuth = {
       return { data: null, error: { message: 'Another portal account already uses this email address.' } };
     }
 
+    const isResend = Boolean(targetProfile.auth_user_id && targetProfile.portal_access_status === 'invited');
     const authUserId = targetProfile.auth_user_id || createMockUuid();
     // Remove previous email entry if email changed for the same authUserId
     for (const [key, value] of Object.entries(users)) {
@@ -2106,12 +2067,14 @@ const localAuth = {
     }
 
     const setupToken = `setup_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    const expiresAt = setupTokenExpiresAt || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
     const existingAuth = users[normalizedEmail];
     users[normalizedEmail] = {
       id: authUserId,
       email: normalizedEmail,
       password: existingAuth?.password,
       setup_token: existingAuth?.password ? undefined : setupToken,
+      setup_token_expires_at: existingAuth?.password ? undefined : expiresAt,
       user_metadata: {
         first_name: firstName ?? targetProfile.first_name,
         last_name: lastName ?? targetProfile.last_name
@@ -2139,12 +2102,24 @@ const localAuth = {
             ...p,
             auth_user_id: authUserId,
             email: normalizedEmail,
-            portal_access_status: 'invited',
-            status: p.status === 'archived' ? 'active' : (p.status || 'active')
+            portal_access_status: existingAuth?.password ? 'active' : 'invited'
           })
         : p
     );
     saveLocalDatabase(localDb);
+
+    const activeActor = (localDb.profiles || []).find((p: any) => p.auth_user_id === getCurrentSession()?.user?.id);
+    recordMockMemberAuditLog({
+      actorProfileId: activeActor?.id ?? null,
+      action: isResend ? 'member.portal_access.resend' : 'member.portal_access.invite',
+      entityId: profileId,
+      branchId: targetProfile.branch_id ?? null,
+      details: {
+        auth_user_id: authUserId,
+        email: normalizedEmail,
+        ...(isResend ? { resent: true } : {})
+      }
+    });
 
     const effectiveToken = users[normalizedEmail].setup_token || setupToken;
     const setupUrl = `/auth?setup=${encodeURIComponent(effectiveToken)}&email=${encodeURIComponent(normalizedEmail)}`;
@@ -2184,6 +2159,9 @@ const localAuth = {
     if (!user || !user.setup_token || user.setup_token !== setupToken.trim()) {
       return { data: { user: null, session: null }, error: { message: 'Invalid or expired portal activation token.' } };
     }
+    if (user.setup_token_expires_at && new Date(user.setup_token_expires_at).getTime() <= Date.now()) {
+      return { data: { user: null, session: null }, error: { message: 'Portal activation link has expired. Ask a church administrator to resend your invitation.' } };
+    }
 
     localDb = loadLocalDatabase();
     const profile = (localDb.profiles || []).find(
@@ -2192,22 +2170,40 @@ const localAuth = {
     if (!profile) {
       return { data: { user: null, session: null }, error: { message: 'This portal account is not linked to a directory person. Please contact a church administrator.' } };
     }
-    if (profile.portal_access_status === 'suspended' || profile.status === 'suspended' || profile.status === 'archived') {
+    if (
+      profile.record_status === 'archived' ||
+      profile.membership_status === 'archived' ||
+      profile.portal_access_status === 'suspended' ||
+      profile.status === 'suspended' ||
+      profile.status === 'archived'
+    ) {
       return { data: { user: null, session: null }, error: { message: 'This portal account is suspended or archived.' } };
+    }
+    if (profile.portal_access_status && profile.portal_access_status !== 'invited') {
+      return { data: { user: null, session: null }, error: { message: 'This portal invitation is no longer pending.' } };
     }
 
     users[normalizedEmail] = {
       ...user,
       password: newPassword,
-      setup_token: undefined
+      setup_token: undefined,
+      setup_token_expires_at: undefined
     };
     localDb.profiles = (localDb.profiles || []).map((item: any) =>
       item.auth_user_id === user.id
-        ? sanitizeProfileRecord({ ...item, portal_access_status: 'active', status: 'active' })
+        ? sanitizeProfileRecord({ ...item, portal_access_status: 'active' })
         : item
     );
     saveLocalDatabase(localDb);
     saveStoredUsers(users);
+
+    recordMockMemberAuditLog({
+      actorProfileId: profile.id,
+      action: 'member.portal_access.invitation_accepted',
+      entityId: profile.id,
+      branchId: profile.branch_id ?? null,
+      details: { auth_user_id: user.id, email: normalizedEmail }
+    });
 
     const session = {
       access_token: `mock_jwt_${user.id}`,
@@ -2240,12 +2236,23 @@ const localAuth = {
       saveStoredUsers(users);
     }
 
+    const activeActor = (localDb.profiles || []).find((p: any) => p.auth_user_id === getCurrentSession()?.user?.id);
     localDb.profiles = (localDb.profiles || []).map((item: any) =>
       (item.id === profileId || item.auth_user_id === authUserId)
         ? sanitizeProfileRecord({ ...item, auth_user_id: null, portal_access_status: 'not_invited' })
         : item
     );
     saveLocalDatabase(localDb);
+
+    if (target) {
+      recordMockMemberAuditLog({
+        actorProfileId: activeActor?.id ?? null,
+        action: 'member.portal_access.revoke',
+        entityId: target.id,
+        branchId: target.branch_id ?? null,
+        details: { auth_user_id: null, email: target.email || null }
+      });
+    }
 
     const currentSession = getCurrentSession();
     if (currentSession?.user?.id === authUserId) {
@@ -2271,12 +2278,13 @@ const localAuth = {
     }
 
     const newId = createMockUuid();
-    const userMetadata = options?.data || {};
+    const { primary_role: _ignoredRole, department_name: _ignoredDept, assigned_department: _ignoredAssignedDept, ...userMetadata } = options?.data || {};
     const setupToken = password ? undefined : `setup_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    const setupTokenExpiresAt = password ? undefined : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
     users[normalizedEmail] = {
       id: newId,
       email: normalizedEmail,
-      ...(password ? { password } : { setup_token: setupToken }),
+      ...(password ? { password } : { setup_token: setupToken, setup_token_expires_at: setupTokenExpiresAt }),
       user_metadata: userMetadata
     };
     saveStoredUsers(users);
@@ -2286,7 +2294,14 @@ const localAuth = {
     const existingProfileId = userMetadata.profile_id;
     if (existingProfileId) {
       localDb.profiles = (localDb.profiles || []).map((p: any) =>
-        p.id === existingProfileId ? sanitizeProfileRecord({ ...p, auth_user_id: newId, email: normalizedEmail }) : p
+        p.id === existingProfileId
+          ? sanitizeProfileRecord({
+              ...p,
+              auth_user_id: newId,
+              email: normalizedEmail,
+              portal_access_status: password ? 'active' : 'invited'
+            })
+          : p
       );
     } else {
       const newProfile: Profile = sanitizeProfileRecord({
@@ -2298,12 +2313,10 @@ const localAuth = {
         email: normalizedEmail,
         phone: userMetadata.phone || '',
         avatar_url: userMetadata.avatar_url || `https://picsum.photos/seed/${newId}/100/100`,
-        primary_role: (userMetadata.primary_role as any) || 'member',
-        status: 'active',
+        portal_access_status: password ? 'active' : 'invited',
+        record_status: 'active',
         membership_status: 'active',
         membership_date: new Date().toISOString().slice(0, 10),
-        department_name: userMetadata.department_name,
-        assigned_department: userMetadata.assigned_department,
         created_at: new Date().toISOString()
       });
       localDb.profiles = [...(localDb.profiles || []), newProfile];
@@ -2327,7 +2340,11 @@ const localAuth = {
    * Deleting an auth user must only clear the auth_user_id link on profiles;
    * it must never delete the person's church membership record (ADR-0001).
    */
-  async deleteUser({ id }: { id: string }) {
+  async deleteUser(target: string | { id: string }) {
+    const id = typeof target === 'string' ? target : target?.id;
+    if (!id) {
+      return { error: { message: 'User ID is required.' } };
+    }
     return this.revokePortalAccess(id);
   },
 
@@ -2374,9 +2391,8 @@ const localAuth = {
           last_name: user.user_metadata.last_name || roleName,
           email: user.email,
           phone: '',
-          primary_role: roleName,
-          status: 'active',
           portal_access_status: 'active',
+          record_status: 'active',
           membership_status: 'active',
           membership_date: now.slice(0, 10),
           created_at: now
@@ -2406,10 +2422,26 @@ const localAuth = {
         error: { message: 'This portal account is not linked to a directory person. Please contact a church administrator.' }
       };
     }
-    if (matchingProfile.portal_access_status === 'suspended' || matchingProfile.status === 'suspended' || matchingProfile.status === 'archived') {
+    if (
+      matchingProfile.record_status === 'archived' ||
+      matchingProfile.membership_status === 'archived' ||
+      matchingProfile.portal_access_status === 'suspended' ||
+      matchingProfile.status === 'suspended' ||
+      matchingProfile.status === 'archived'
+    ) {
       return {
         data: { user: null, session: null },
         error: { message: 'Your portal access is currently suspended or archived. Please contact a church administrator.' }
+      };
+    }
+    if (matchingProfile.portal_access_status && matchingProfile.portal_access_status !== 'active') {
+      return {
+        data: { user: null, session: null },
+        error: {
+          message: matchingProfile.portal_access_status === 'invited'
+            ? 'Portal invitation pending activation. Please use your activation link to set a password first.'
+            : 'Your portal access is currently disabled. Please contact a church administrator.'
+        }
       };
     }
 
@@ -7267,12 +7299,39 @@ export const supabase = {
       const searchLower = p_search ? String(p_search).trim().toLowerCase() : '';
       const branchesById = new Map<string, any>((localDb.church_branches || []).map((b: any) => [b.id, b]));
 
+      const nowTsForActor = Date.now();
+      const isSuperAdmin = (localDb.profile_role_assignments || []).some((assignment: any) => {
+        if (assignment.profile_id !== actor.id || !assignment.is_active) return false;
+        if (assignment.assigned_at && new Date(assignment.assigned_at).getTime() > nowTsForActor) return false;
+        if (assignment.expires_at && new Date(assignment.expires_at).getTime() <= nowTsForActor) return false;
+        if (assignment.scope_type !== 'church' || assignment.branch_id != null || assignment.district_id != null) {
+          return false;
+        }
+        const role = (localDb.roles || []).find((r: any) => r.id === assignment.role_id && r.is_active);
+        return role?.name === 'super_admin';
+      });
+      const actorBranchId = actor.branch_id ?? null;
+      const isBranchMemberManager = Boolean(
+        actorBranchId &&
+        (actorHasProfilePermission('view_members', actorBranchId) ||
+          actorHasProfilePermission('manage_members', actorBranchId))
+      );
+      const canViewArchived = isSuperAdmin || isBranchMemberManager;
+
       const visible = (localDb.profiles || [])
-        .filter((p: any) =>
-          p.id === actor.id ||
-          actorHasProfilePermission('view_members', p.branch_id ?? null) ||
-          actorHasProfilePermission('manage_members', p.branch_id ?? null)
-        )
+        .filter((p: any) => {
+          if (isSuperAdmin) return true;
+          if (isBranchMemberManager) {
+            return p.id === actor.id || (actorBranchId !== null && p.branch_id === actorBranchId);
+          }
+          return (
+            p.id === actor.id ||
+            (actorBranchId !== null &&
+              p.branch_id === actorBranchId &&
+              (p.record_status || 'active') === 'active' &&
+              (p.membership_status || 'active') !== 'archived')
+          );
+        })
         .map((p: any) => {
           const branch = p.branch_id ? branchesById.get(p.branch_id) : null;
           return {
@@ -7291,7 +7350,7 @@ export const supabase = {
         .filter((v: any) => {
           const isArchived = (v.membership_status || 'active') === 'archived' || v.record_status === 'archived';
           if (p_show_archived || membershipFilter === 'archived') {
-            if (!isArchived) return false;
+            if (!canViewArchived || !isArchived) return false;
           } else if (isArchived) {
             return false;
           }
@@ -7351,10 +7410,21 @@ export const supabase = {
           return String(a.id || '').localeCompare(String(b.id || ''));
         });
 
-      const paged = filtered.slice(offset, offset + limit).map(({ district_id: _d, resolved_primary_role, ...row }: any) => ({
-        ...row,
-        primary_role: resolved_primary_role
-      }));
+      const paged = filtered.slice(offset, offset + limit).map(({ district_id: _d, resolved_primary_role, ...row }: any) => {
+        if (!canViewArchived && row.id !== actor.id) {
+          return {
+            ...row,
+            date_of_birth: null,
+            marital_status: null,
+            marriage_date: null,
+            primary_role: resolved_primary_role
+          };
+        }
+        return {
+          ...row,
+          primary_role: resolved_primary_role
+        };
+      });
 
       return {
         data: {
@@ -7365,6 +7435,130 @@ export const supabase = {
           baptized_total: baptizedTotal,
           limit,
           offset
+        },
+        error: null
+      };
+    }
+
+    if (functionName === 'authorize_member_portal_action') {
+      const profileId = args.p_profile_id;
+      const action = args.p_action;
+      const rawEmail = args.p_email;
+      if (!profileId || !['invite', 'resend', 'activate', 'suspend', 'revoke'].includes(action)) {
+        return { data: null, error: { code: '22023', message: 'A member and supported portal action are required.' } };
+      }
+      const target = (localDb.profiles || []).find((p: any) => p.id === profileId);
+      if (!target || target.record_status === 'archived' || target.membership_status === 'archived' || !target.branch_id) {
+        return { data: null, error: { code: '23503', message: 'The active member directory record was not found.' } };
+      }
+      if (!actorHasProfilePermission('manage_members', target.branch_id)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to manage portal access for this member.' } };
+      }
+      const targetStatus = target.portal_access_status || (target.auth_user_id ? 'active' : 'not_invited');
+      let resolvedEmail = target.email ? String(target.email).trim().toLowerCase() : null;
+
+      if (action === 'invite') {
+        if (target.auth_user_id) {
+          if (['invited', 'active', 'suspended'].includes(targetStatus)) {
+            return {
+              data: {
+                already_done: true,
+                action,
+                profile_id: target.id,
+                auth_user_id: target.auth_user_id,
+                portal_access_status: targetStatus
+              },
+              error: null
+            };
+          }
+          return { data: null, error: { code: '23505', message: 'This member is already linked to a portal account.' } };
+        }
+        if (targetStatus !== 'not_invited') {
+          return { data: null, error: { code: '22023', message: 'The member portal state must be reset before a new invitation.' } };
+        }
+        const cleanEmail = rawEmail ? String(rawEmail).trim().toLowerCase() : '';
+        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return { data: null, error: { code: '22023', message: 'A valid email address is required to invite this member.' } };
+        }
+        const contactErr = assertMockUniqueContacts(cleanEmail, null, profileId);
+        if (contactErr) return { data: null, error: contactErr };
+        resolvedEmail = cleanEmail;
+      } else if (action === 'resend') {
+        if (!target.auth_user_id) {
+          return { data: null, error: { code: '23503', message: 'This member has no linked portal invitation to resend.' } };
+        }
+        if (targetStatus !== 'invited') {
+          return { data: null, error: { code: '22023', message: 'Only a pending portal invitation can be resent.' } };
+        }
+        const cleanEmail = rawEmail && String(rawEmail).trim()
+          ? String(rawEmail).trim().toLowerCase()
+          : (resolvedEmail || '');
+        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return { data: null, error: { code: '22023', message: 'A valid email address is required to resend this invitation.' } };
+        }
+        if (cleanEmail !== (resolvedEmail || '')) {
+          const contactErr = assertMockUniqueContacts(cleanEmail, null, profileId);
+          if (contactErr) return { data: null, error: contactErr };
+        }
+        resolvedEmail = cleanEmail;
+      } else if (action === 'activate') {
+        if (!target.auth_user_id) {
+          return { data: null, error: { code: '23503', message: 'This member has no linked portal account to activate.' } };
+        }
+        if (targetStatus === 'active') {
+          return {
+            data: {
+              already_done: true,
+              action,
+              profile_id: target.id,
+              auth_user_id: target.auth_user_id,
+              portal_access_status: targetStatus
+            },
+            error: null
+          };
+        }
+        if (targetStatus !== 'suspended') {
+          return { data: null, error: { code: '22023', message: 'Only a suspended portal account can be reactivated.' } };
+        }
+      } else if (action === 'suspend') {
+        if (!target.auth_user_id) {
+          return { data: null, error: { code: '23503', message: 'This member has no linked portal account to suspend.' } };
+        }
+        if (!['invited', 'active', 'suspended'].includes(targetStatus)) {
+          return { data: null, error: { code: '22023', message: 'This portal account cannot be suspended from its current state.' } };
+        }
+      } else if (action === 'revoke') {
+        if (!target.auth_user_id) {
+          if (targetStatus === 'not_invited') {
+            return {
+              data: {
+                already_done: true,
+                action,
+                profile_id: target.id,
+                auth_user_id: null,
+                portal_access_status: targetStatus
+              },
+              error: null
+            };
+          }
+          if (!['invited', 'suspended'].includes(targetStatus)) {
+            return { data: null, error: { code: '22023', message: 'The member portal link is inconsistent and requires review.' } };
+          }
+        }
+      }
+
+      return {
+        data: {
+          already_done: false,
+          action,
+          actor_profile_id: actor.id,
+          profile_id: target.id,
+          auth_user_id: target.auth_user_id || null,
+          branch_id: target.branch_id,
+          email: resolvedEmail,
+          first_name: target.first_name,
+          last_name: target.last_name,
+          portal_access_status: targetStatus
         },
         error: null
       };

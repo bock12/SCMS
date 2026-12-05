@@ -7,7 +7,7 @@ const corsHeaders = {
   "Vary": "Origin",
 };
 
-type PortalAction = "invite" | "activate" | "suspend" | "revoke";
+type PortalAction = "invite" | "resend" | "activate" | "suspend" | "revoke";
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -64,11 +64,14 @@ Deno.serve(async (request: Request) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(profileId)) {
     return jsonResponse({ error: "A valid member profile ID is required." }, 400);
   }
-  if (!["invite", "activate", "suspend", "revoke"].includes(action || "")) {
+  if (!["invite", "resend", "activate", "suspend", "revoke"].includes(action || "")) {
     return jsonResponse({ error: "Unsupported portal access action." }, 400);
   }
   if (action === "invite" && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
     return jsonResponse({ error: "A valid email address is required for an invitation." }, 400);
+  }
+  if (action === "resend" && email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return jsonResponse({ error: "Enter a valid email address before resending the invitation." }, 400);
   }
 
   const url = Deno.env.get("SUPABASE_URL");
@@ -101,7 +104,7 @@ Deno.serve(async (request: Request) => {
 
     const { data: authorizationData, error: authorizationError } = await userClient.rpc(
       "authorize_member_portal_action",
-      { p_profile_id: profileId, p_action: action, p_email: action === "invite" ? email : null },
+      { p_profile_id: profileId, p_action: action, p_email: action === "invite" || action === "resend" ? email : null },
     );
     if (authorizationError) {
       return jsonResponse({ error: authorizationError.message }, 403);
@@ -175,9 +178,85 @@ Deno.serve(async (request: Request) => {
     }
 
     const authUserId = decision.auth_user_id;
+    if (action === "resend") {
+      if (!authUserId) {
+        return jsonResponse({ error: "This member has no linked portal invitation to resend." }, 409);
+      }
+      const targetEmail = (decision.email || email || "").trim().toLowerCase();
+      if (!targetEmail) {
+        return jsonResponse({ error: "A valid email address is required to resend the invitation." }, 400);
+      }
+
+      const { data: existingAuthData, error: existingAuthErr } = await adminClient.auth.admin.getUserById(authUserId);
+      const authUserMissing = Boolean(
+        existingAuthErr && (
+          (existingAuthErr as any).status === 404 ||
+          (existingAuthErr as any).code === "user_not_found"
+        )
+      );
+      if (existingAuthErr && !authUserMissing) {
+        return jsonResponse({ error: "Unable to verify the existing Auth invitation before resending." }, 503);
+      }
+      if (authUserMissing || !existingAuthData?.user) {
+        return jsonResponse({ error: "The pending Auth identity no longer exists. Revoke portal access and send a new invitation." }, 409);
+      }
+      if (existingAuthData.user.email_confirmed_at) {
+        return jsonResponse({ error: "This member has already confirmed their email address and cannot receive a pending setup invite." }, 409);
+      }
+
+      if ((existingAuthData.user.email || "").trim().toLowerCase() !== targetEmail) {
+        const { error: updateEmailErr } = await adminClient.auth.admin.updateUserById(authUserId, {
+          email: targetEmail,
+          email_confirm: false,
+        });
+        if (updateEmailErr) {
+          return jsonResponse({ error: updateEmailErr.message || "Unable to update the pending invitation email." }, 409);
+        }
+      }
+
+      const { error: resendInviteErr } = await adminClient.auth.admin.inviteUserByEmail(
+        targetEmail,
+        {
+          data: {
+            first_name: decision.first_name || "",
+            last_name: decision.last_name || "",
+            church_profile_id: profileId,
+          },
+        },
+      );
+      if (resendInviteErr) {
+        return jsonResponse({ error: resendInviteErr.message || "Supabase Auth could not resend the invitation email." }, 409);
+      }
+
+      const { data: resendCompleted, error: resendCompleteErr } = await adminClient.rpc(
+        "complete_member_portal_action",
+        {
+          p_actor_profile_id: decision.actor_profile_id,
+          p_profile_id: profileId,
+          p_action: "resend",
+          p_auth_user_id: authUserId,
+          p_email: targetEmail,
+        },
+      );
+      if (resendCompleteErr || !resendCompleted) {
+        return jsonResponse({ error: resendCompleteErr?.message || "Invitation was resent, but profile synchronization could not be completed." }, 503);
+      }
+
+      return jsonResponse({
+        alreadyDone: false,
+        invitationSent: true,
+        profile: {
+          id: profileId,
+          auth_user_id: authUserId,
+          email: targetEmail,
+          portal_access_status: "invited",
+        },
+      });
+    }
+
     if (!authUserId && action === "revoke") {
       // Auth deletion may already have applied profiles.auth_user_id ON DELETE SET NULL.
-      // Finish the suspended -> not_invited transition without needing the deleted ID.
+      // Finish the invited/suspended -> not_invited transition without needing the deleted ID.
       const { data: finalized, error: finalizeError } = await adminClient.rpc(
         "complete_member_portal_action",
         {

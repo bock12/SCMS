@@ -31,7 +31,7 @@ function requireLiveMemberWriteClient() {
   return supabaseDataClient;
 }
 
-type LivePortalAction = 'invite' | 'activate' | 'suspend' | 'revoke';
+type LivePortalAction = 'invite' | 'resend' | 'activate' | 'suspend' | 'revoke';
 
 async function invokeLivePortalAction(
   profileId: string,
@@ -87,6 +87,7 @@ function mergePortalActionResult(
 ): Profile {
   const fallbackStatus = {
     invite: 'invited',
+    resend: 'invited',
     activate: 'active',
     suspend: 'suspended',
     revoke: 'not_invited'
@@ -96,10 +97,12 @@ function mergePortalActionResult(
   const authUserId = returnedAuthUserId !== undefined
     ? returnedAuthUserId
     : action === 'revoke' ? null : profile.auth_user_id;
+  const returnedEmail = result?.profile?.email;
 
   return {
     ...profile,
     auth_user_id: authUserId,
+    ...(returnedEmail ? { email: returnedEmail } : {}),
     portal_access_status: portalStatus,
     status: portalStatus === 'active' || portalStatus === 'suspended'
       ? portalStatus
@@ -233,6 +236,22 @@ export async function getMembers(): Promise<Profile[]> {
       ...person,
       primary_role: roleByProfile.get(person.id) || 'member'
     }));
+  }
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (sessionData?.session?.user?.id) {
+    const items: Profile[] = [];
+    let offset = 0;
+    const limit = 100;
+    while (true) {
+      const page = await getMembersPage({ limit, offset });
+      items.push(...page.items);
+      if (items.length >= page.totalCount || page.items.length < limit) {
+        break;
+      }
+      offset += limit;
+    }
+    return items;
   }
 
   const { data, error } = await supabase
@@ -1017,32 +1036,26 @@ export async function updateUnifiedMember(
   if (input.portal_status === 'archived') {
     // "Archived portal account" means revoke its login link; it does not archive
     // or delete the church member record.
-    await supabase.auth.revokePortalAccess(personId);
+    await updatePortalAccountStatus(personId, 'archived');
   } else if (input.portal_status === 'active' && !current.auth_user_id && !input.enable_portal_access) {
     throw new Error('Portal access must be enabled before the account can be marked active.');
   } else if (input.portal_status === 'suspended' && !current.auth_user_id) {
     throw new Error('This member has no linked portal account to suspend.');
-  } else if (input.portal_status !== undefined && input.portal_status !== 'active') {
-    await supabase.from('profiles')
-      .update({ portal_access_status: input.portal_status })
-      .eq('id', personId);
+  } else if (input.portal_status === 'suspended' && current.auth_user_id && current.portal_access_status !== 'suspended') {
+    await updatePortalAccountStatus(personId, 'suspended');
+  } else if (input.portal_status === 'active' && current.auth_user_id && current.portal_access_status === 'suspended') {
+    await updatePortalAccountStatus(personId, 'active');
   }
 
   if (input.enable_portal_access === true && !current.auth_user_id) {
-    const { data: inviteData, error: inviteError } = await supabase.auth.provisionPortalAccess({
-      profileId: personId,
-      email,
-      firstName,
-      lastName
-    });
-    if (inviteError || !inviteData) {
+    const enabled = await enablePortalAccess(personId, { email }).catch((inviteErr) => {
       throw new Error(
-        `Member changes were saved, but portal access could not be enabled: ${inviteError?.message || 'Unknown invitation error'} You can retry Portal Access later.`
+        `Member changes were saved, but portal access could not be enabled: ${inviteErr instanceof Error ? inviteErr.message : 'Unknown invitation error'} You can retry Portal Access later.`
       );
-    }
-    portalInvite = inviteData;
+    });
+    portalInvite = enabled.portalInvite;
   } else if (input.enable_portal_access === false && current.auth_user_id) {
-    await supabase.auth.revokePortalAccess(personId);
+    await disablePortalAccess(personId);
   }
 
   const { data: updatedRow, error: reloadError } = await supabase
@@ -1171,17 +1184,49 @@ export async function updatePortalAccountStatus(
     const result = await invokeLivePortalAction(personId, action);
     return mergePortalActionResult(current, action, result);
   }
-  if (portalStatus === 'active') {
-    const { data: existing, error: lookupError } = await supabase
-      .from('profiles').select('auth_user_id').eq('id', personId).maybeSingle();
-    if (lookupError) throw lookupError;
-    if (!existing?.auth_user_id) throw new Error('Portal access must be enabled before the account can be marked active.');
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  const action: LivePortalAction =
+    portalStatus === 'active' ? 'activate' :
+    portalStatus === 'suspended' ? 'suspend' : 'revoke';
+  if (sessionData?.session?.user?.id) {
+    const { data: authzDecision, error: authzError } = await supabase.rpc('authorize_member_portal_action', {
+      p_profile_id: personId,
+      p_action: action
+    });
+    if (authzError) throw authzError;
+    if (authzDecision?.already_done) {
+      const { data: unchanged, error: reloadErr } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', personId)
+        .single();
+      if (reloadErr) throw reloadErr;
+      return toDirectoryProfile(unchanged);
+    }
   }
-  if (portalStatus === 'suspended') {
-    const { data: existing, error: lookupError } = await supabase
-      .from('profiles').select('auth_user_id').eq('id', personId).maybeSingle();
-    if (lookupError) throw lookupError;
-    if (!existing?.auth_user_id) throw new Error('This member has no linked portal account to suspend.');
+
+  const { data: existing, error: lookupError } = await supabase
+    .from('profiles').select('*').eq('id', personId).maybeSingle();
+  if (lookupError) throw lookupError;
+  if (
+    !existing ||
+    existing.record_status === 'archived' ||
+    existing.membership_status === 'archived'
+  ) {
+    throw new Error('The active member directory record was not found.');
+  }
+
+  if (portalStatus === 'active') {
+    if (!existing.auth_user_id) {
+      throw new Error('Portal access must be enabled before the account can be marked active.');
+    }
+    if (existing.portal_access_status && existing.portal_access_status !== 'suspended' && existing.portal_access_status !== 'active') {
+      throw new Error('Only a suspended portal account can be reactivated.');
+    }
+  }
+  if (portalStatus === 'suspended' && !existing.auth_user_id) {
+    throw new Error('This member has no linked portal account to suspend.');
   }
   if (portalStatus === 'archived') {
     await supabase.auth.revokePortalAccess(personId);
@@ -1192,11 +1237,28 @@ export async function updatePortalAccountStatus(
 
   const { data, error } = await supabase
     .from('profiles')
-    .update({ portal_access_status: portalStatus })
+    .update({ portal_access_status: portalStatus, updated_at: new Date().toISOString() })
     .eq('id', personId)
     .select('*')
     .single();
   if (error) throw error;
+
+  if (existing.portal_access_status !== portalStatus) {
+    const { data: actorRows } = sessionData?.session?.user?.id
+      ? await supabase.from('profiles').select('id').eq('auth_user_id', sessionData.session.user.id).limit(1)
+      : { data: [] };
+    recordMockMemberAuditLog({
+      actorProfileId: actorRows?.[0]?.id ?? null,
+      action: portalStatus === 'active' ? 'member.portal_access.activate' : 'member.portal_access.suspend',
+      entityId: personId,
+      branchId: existing.branch_id ?? null,
+      details: {
+        auth_user_id: existing.auth_user_id,
+        email: existing.email || null
+      }
+    });
+  }
+
   return toDirectoryProfile(data);
 }
 
@@ -1231,7 +1293,9 @@ export async function enablePortalAccess(
     .eq('id', personId)
     .maybeSingle();
   if (lookupError) throw lookupError;
-  if (!existing) throw new Error('Member directory record not found.');
+  if (!existing || existing.record_status === 'archived' || existing.membership_status === 'archived') {
+    throw new Error('The active member directory record was not found.');
+  }
 
   const current = toDirectoryProfile(existing);
   const email = normalizeMemberEmail(options?.email ?? current.email);
@@ -1239,7 +1303,20 @@ export async function enablePortalAccess(
     throw new Error('A valid email address is required to enable portal access.');
   }
 
-  await assertUniqueContactDetails(email, '', personId);
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (sessionData?.session?.user?.id) {
+    const { data: authzDecision, error: authzError } = await supabase.rpc('authorize_member_portal_action', {
+      p_profile_id: personId,
+      p_action: 'invite',
+      p_email: email
+    });
+    if (authzError) throw authzError;
+    if (authzDecision?.already_done) {
+      return { profile: current };
+    }
+  } else {
+    await assertUniqueContactDetails(email, '', personId);
+  }
 
   const { data: inviteData, error: inviteError } = await supabase.auth.provisionPortalAccess({
     profileId: personId,
@@ -1249,6 +1326,97 @@ export async function enablePortalAccess(
   });
   if (inviteError || !inviteData) {
     throw new Error(inviteError?.message || 'Unable to enable portal access.');
+  }
+
+  const { data: updated, error: reloadError } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', personId)
+    .single();
+  if (reloadError) throw reloadError;
+
+  return { profile: toDirectoryProfile(updated), portalInvite: inviteData };
+}
+
+/**
+ * Re-sends a pending portal activation invitation (rotates mock setup token or
+ * triggers Supabase Auth re-invite) and updates pending email if specified.
+ */
+export async function resendPortalInvitation(
+  personId: string,
+  options?: { email?: string }
+): Promise<UnifiedMemberSaveResult> {
+  if (!personId.trim()) throw new Error('A member ID is required.');
+  const suppliedEmail = options?.email !== undefined ? normalizeMemberEmail(options.email) : '';
+
+  if (supabaseMemberIntegrationEnabled && supabaseAuthEnabled) {
+    const current = await getLiveMemberProfile(personId);
+    const targetEmail = suppliedEmail || normalizeMemberEmail(current.email);
+    if (!targetEmail) {
+      throw new Error('A valid email address is required to resend this portal invitation.');
+    }
+    const invitation = await invokeLivePortalAction(personId, 'resend', targetEmail);
+    const profile = mergePortalActionResult(current, 'resend', invitation);
+    return {
+      profile,
+      ...(invitation.invitationSent ? {
+        portalInvite: {
+          authUserId: invitation.profile?.auth_user_id || profile.auth_user_id || '',
+          email: invitation.profile?.email || targetEmail,
+          setupToken: '',
+          setupUrl: '',
+          alreadyActivated: false,
+          delivery_method: 'email' as const
+        }
+      } : {})
+    };
+  }
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (sessionData?.session?.user?.id) {
+    const { error: authzError } = await supabase.rpc('authorize_member_portal_action', {
+      p_profile_id: personId,
+      p_action: 'resend',
+      p_email: suppliedEmail || null
+    });
+    if (authzError) throw authzError;
+  }
+
+  const { data: existing, error: lookupError } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', personId)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (!existing || existing.record_status === 'archived' || existing.membership_status === 'archived') {
+    throw new Error('The active member directory record was not found.');
+  }
+
+  const current = toDirectoryProfile(existing);
+  if (!current.auth_user_id) {
+    throw new Error('This member has no linked portal invitation to resend.');
+  }
+  if (current.portal_access_status !== 'invited') {
+    throw new Error('Only a pending portal invitation can be resent.');
+  }
+
+  const targetEmail = suppliedEmail || normalizeMemberEmail(current.email);
+  if (!targetEmail) {
+    throw new Error('A valid email address is required to resend this portal invitation.');
+  }
+  if (!sessionData?.session?.user?.id) {
+    await assertUniqueContactDetails(targetEmail, '', personId);
+  }
+
+  const { data: inviteData, error: inviteError } = await supabase.auth.provisionPortalAccess({
+    profileId: personId,
+    email: targetEmail,
+    firstName: current.first_name,
+    lastName: current.last_name,
+    allowResend: true
+  });
+  if (inviteError || !inviteData) {
+    throw new Error(inviteError?.message || 'Unable to resend portal invitation.');
   }
 
   const { data: updated, error: reloadError } = await supabase
@@ -1341,6 +1509,32 @@ export async function disablePortalAccess(personId: string): Promise<Profile> {
     const current = await getLiveMemberProfile(personId);
     const result = await invokeLivePortalAction(personId, 'revoke');
     return mergePortalActionResult(current, 'revoke', result);
+  }
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (sessionData?.session?.user?.id) {
+    const { data: authzDecision, error: authzError } = await supabase.rpc('authorize_member_portal_action', {
+      p_profile_id: personId,
+      p_action: 'revoke'
+    });
+    if (authzError) throw authzError;
+    if (authzDecision?.already_done) {
+      const { data: unchanged, error: reloadErr } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', personId)
+        .single();
+      if (reloadErr) throw reloadErr;
+      return toDirectoryProfile(unchanged);
+    }
+  }
+  const { data: existing, error: lookupError } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', personId)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (!existing || existing.record_status === 'archived' || existing.membership_status === 'archived') {
+    throw new Error('The active member directory record was not found.');
   }
   await supabase.auth.revokePortalAccess(personId);
   const { data, error } = await supabase

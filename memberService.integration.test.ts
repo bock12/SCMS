@@ -25,6 +25,7 @@ const {
   updateMembershipStatus,
   updatePortalAccountStatus,
   enablePortalAccess,
+  resendPortalInvitation,
   disablePortalAccess
 } = await import('./memberService');
 const { supabase } = await import('./supabaseClient');
@@ -183,7 +184,7 @@ describe('Unified canonical Member Directory (profiles)', () => {
       options: { data: { first_name: 'Impostor', last_name: 'Account' } }
     });
 
-    expect(result.error?.message).toContain('ask a church administrator');
+    expect(result.error?.message).toContain('Public self-registration is disabled');
     expect(result.data.user).toBeNull();
     const after = (await getMembers()).find(p => p.id === person.profile.id);
     expect(after?.auth_user_id ?? null).toBeNull();
@@ -211,7 +212,7 @@ describe('Unified canonical Member Directory (profiles)', () => {
       password: 'AttackerPassword123!'
     });
 
-    expect(result.error?.message).toContain('already exists');
+    expect(result.error?.message).toContain('Public self-registration is disabled');
     expect(result.data.user).toBeNull();
     expect((await supabase.auth.getSession()).data.session).toBeNull();
   });
@@ -942,4 +943,268 @@ describe('Unified canonical Member Directory (profiles)', () => {
     await expect(updateMembershipStatus(created.profile.id, 'active', { reason: 'Self reinstate' }))
       .rejects.toThrow('permission to manage membership lifecycle');
   });
+
+  test('enforces MEM-04 portal invite resend, token expiry, activation guard, archive guard, RBAC, unlinking, and signUp non-escalation', async () => {
+    await supabase.auth.signInWithPassword({ email: 'admin@faithconnect.church', password: 'password123' });
+
+    // 1. Register member with pending portal invite
+    const created = await registerUnifiedMember({
+      first_name: 'Abigail',
+      last_name: 'Kargbo',
+      branch_id: 'branch-1',
+      membership_date: '2026-04-01',
+      email: 'abigail.typo@example.org',
+      enable_portal_access: true
+    });
+    expect(created.profile.portal_access_status).toBe('invited');
+    const firstToken = created.portalInvite?.setupToken || '';
+    expect(firstToken.length).toBeGreaterThan(8);
+
+    // Profiles table must never persist tokens or passwords
+    const dbAfterInvite = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
+    const abigailRow = dbAfterInvite.profiles.find((p: any) => p.id === created.profile.id);
+    expect(abigailRow.setup_token).toBeUndefined();
+    expect(abigailRow.setup_token_expires_at).toBeUndefined();
+    expect(abigailRow.temporary_password).toBeUndefined();
+    expect(abigailRow.password).toBeUndefined();
+
+    // Admin cannot directly mark an 'invited' account as 'active' before member password setup
+    await expect(updatePortalAccountStatus(created.profile.id, 'active'))
+      .rejects.toThrow('Only a suspended portal account can be reactivated.');
+
+    // Expired activation token is rejected
+    const rawAuthBeforeExpiry = JSON.parse(memoryStorage.getItem('faithconnect_auth_users_v2') || '{}');
+    rawAuthBeforeExpiry['abigail.typo@example.org'].setup_token_expires_at = '2020-01-01T00:00:00.000Z';
+    memoryStorage.setItem('faithconnect_auth_users_v2', JSON.stringify(rawAuthBeforeExpiry));
+
+    const expiredAttempt = await supabase.auth.completePasswordSetup({
+      email: 'abigail.typo@example.org',
+      setupToken: firstToken,
+      newPassword: 'SecurePassword!123'
+    });
+    expect(expiredAttempt.error).toBeTruthy();
+    expect(expiredAttempt.error?.message).toContain('expired');
+
+    // 2. Resend invitation with corrected email rotates token and invalidates prior token
+    const resent = await resendPortalInvitation(created.profile.id, {
+      email: 'abigail.kargbo@example.org'
+    });
+    expect(resent.profile.email).toBe('abigail.kargbo@example.org');
+    expect(resent.profile.portal_access_status).toBe('invited');
+    const rotatedToken = resent.portalInvite?.setupToken || '';
+    expect(rotatedToken).not.toBe(firstToken);
+
+    const staleTokenAttempt = await supabase.auth.completePasswordSetup({
+      email: 'abigail.kargbo@example.org',
+      setupToken: firstToken,
+      newPassword: 'SecurePassword!123'
+    });
+    expect(staleTokenAttempt.error).toBeTruthy();
+
+    // Activate with rotated token
+    const activated = await supabase.auth.completePasswordSetup({
+      email: 'abigail.kargbo@example.org',
+      setupToken: rotatedToken,
+      newPassword: 'SecurePassword!123'
+    });
+    expect(activated.error).toBeNull();
+    expect(activated.data?.session?.user?.id).toBe(created.profile.auth_user_id);
+    const dbAfterActivate = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
+    const activatedRow = dbAfterActivate.profiles.find((p: any) => p.id === created.profile.id);
+    expect(activatedRow?.portal_access_status).toBe('active');
+
+    // Member can now sign in with their chosen password
+    await supabase.auth.signOut();
+    const memberLogin = await supabase.auth.signInWithPassword({
+      email: 'abigail.kargbo@example.org',
+      password: 'SecurePassword!123'
+    });
+    expect(memberLogin.error).toBeNull();
+
+    // Sign back in as admin: resend on an already-active portal account must fail
+    await supabase.auth.signOut();
+    await supabase.auth.signInWithPassword({ email: 'admin@faithconnect.church', password: 'password123' });
+    await expect(resendPortalInvitation(created.profile.id))
+      .rejects.toThrow('Only a pending portal invitation can be resent.');
+
+    // Attach role assignment so we can verify preservation across revoke and external Auth deleteUser
+    const dbWithRole = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
+    const memberRole = dbWithRole.roles.find((r: any) => r.name === 'member');
+    dbWithRole.profile_role_assignments = [
+      ...(dbWithRole.profile_role_assignments || []),
+      {
+        id: 'pra-abigail-1',
+        profile_id: created.profile.id,
+        role_id: memberRole.id,
+        scope_type: 'church',
+        branch_id: null,
+        is_active: true,
+        assigned_at: '2026-04-01T10:00:00.000Z'
+      }
+    ];
+    memoryStorage.setItem('faithconnect_db_v2', JSON.stringify(dbWithRole));
+
+    // 3. Revoke portal access preserves profile, membership_status, and role assignments
+    await disablePortalAccess(created.profile.id);
+    const afterRevoke = (await getMembersPage({ search: 'abigail.kargbo@example.org' })).items
+      .find(p => p.id === created.profile.id);
+    expect(afterRevoke).toBeDefined();
+    expect(afterRevoke?.auth_user_id ?? null).toBeNull();
+    expect(afterRevoke?.portal_access_status).toBe('not_invited');
+    expect(afterRevoke?.membership_status).toBe('active');
+
+    const dbAfterRevoke = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
+    expect(dbAfterRevoke.profile_role_assignments.some((r: any) => r.id === 'pra-abigail-1' && r.is_active)).toBe(true);
+
+    // 4. Re-invite then simulate Auth user deletion (ON DELETE SET NULL parity)
+    const reinvited = await enablePortalAccess(created.profile.id);
+    const reinvitedAuthId = reinvited.portalInvite?.authUserId || '';
+    expect(reinvitedAuthId).toBeTruthy();
+
+    const deleteAuthRes = await supabase.auth.deleteUser(reinvitedAuthId);
+    expect(deleteAuthRes.error).toBeNull();
+    const afterAuthDelete = (await getMembersPage({ search: 'abigail.kargbo@example.org' })).items
+      .find(p => p.id === created.profile.id);
+    expect(afterAuthDelete).toBeDefined();
+    expect(afterAuthDelete?.auth_user_id ?? null).toBeNull();
+    expect(afterAuthDelete?.portal_access_status).toBe('not_invited');
+
+    // 5. Archived members are blocked from portal provisioning, resend, status toggles, and sign-in
+    const reinvitedBeforeArchive = await enablePortalAccess(created.profile.id);
+    await updateMembershipStatus(created.profile.id, 'archived', { reason: 'Moved away' });
+    await expect(resendPortalInvitation(created.profile.id)).rejects.toThrow();
+    await expect(updatePortalAccountStatus(created.profile.id, 'suspended')).rejects.toThrow();
+    await expect(disablePortalAccess(created.profile.id)).rejects.toThrow();
+    const archivedSetup = await supabase.auth.completePasswordSetup({
+      email: 'abigail.kargbo@example.org',
+      setupToken: reinvitedBeforeArchive.portalInvite?.setupToken || '',
+      newPassword: 'AnotherPassword!123'
+    });
+    expect(archivedSetup.error).toBeTruthy();
+
+    // 6. Signed-in mock RBAC blocks non-privileged members from portal authorization & mutations
+    await supabase.auth.signOut();
+    await supabase.auth.signInWithPassword({ email: 'member@faithconnect.church', password: 'password123' });
+    await expect(enablePortalAccess('mem-9')).rejects.toThrow();
+    const unauthorizedAuthz = await supabase.rpc('authorize_member_portal_action', {
+      p_profile_id: 'mem-9',
+      p_action: 'invite',
+      p_email: 'unauth.test@example.org'
+    });
+    expect(unauthorizedAuthz.error).toBeTruthy();
+
+    // 7. Public signUp is disabled and creates no auth user, profile, or session
+    await supabase.auth.signOut();
+    const hijackSignUp = await supabase.auth.signUp({
+      email: 'abigail.kargbo@example.org',
+      password: 'Password123!'
+    });
+    expect(hijackSignUp.error?.message).toContain('Public self-registration is disabled');
+
+    const selfSignUp = await supabase.auth.signUp({
+      email: 'self.signup@example.org',
+      password: 'Password123!',
+      options: {
+        data: {
+          first_name: 'Self',
+          last_name: 'Registrant',
+          primary_role: 'super_admin'
+        }
+      }
+    });
+    expect(selfSignUp.error?.message).toContain('Public self-registration is disabled');
+    expect(selfSignUp.data.user).toBeNull();
+    expect(selfSignUp.data.session).toBeNull();
+    const dbAfterSignUp = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
+    const signUpRow = dbAfterSignUp.profiles.find((p: any) => p.email === 'self.signup@example.org');
+    expect(signUpRow).toBeUndefined();
+    expect((dbAfterSignUp.audit_logs || []).some((a: any) => a.action === 'member.portal_access.resend')).toBe(true);
+    expect((dbAfterSignUp.audit_logs || []).some((a: any) => a.action === 'member.portal_access.invitation_accepted')).toBe(true);
+    expect((dbAfterSignUp.audit_logs || []).some((a: any) => a.action === 'member.portal_access.revoke')).toBe(true);
+  });
+
+  test('MEM-05 enforces branch-only member & branch-admin visibility while restricting church-wide district/branch filters to super_admin', async () => {
+    // 1. Public self-registration is rejected cleanly without creating user or profile
+    await supabase.auth.signOut();
+    const publicSignUp = await supabase.auth.signUp({
+      email: 'new.visitor@example.org',
+      password: 'Password123!',
+      options: { data: { first_name: 'New', last_name: 'Visitor' } }
+    });
+    expect(publicSignUp.error?.message).toContain('Public self-registration is disabled');
+    expect(publicSignUp.data.user).toBeNull();
+    const storedUsersAfter = JSON.parse(memoryStorage.getItem('faithconnect_auth_users_v2') || '{}');
+    expect(storedUsersAfter['new.visitor@example.org']).toBeUndefined();
+
+    // 2. Super admin can view all branches across all districts and filter by district & branch
+    const superSignIn = await supabase.auth.signInWithPassword({
+      email: 'admin@faithconnect.church',
+      password: 'password123'
+    });
+    expect(superSignIn.error).toBeNull();
+
+    const superAll = await getMembersPage({ limit: 100, offset: 0 });
+    expect(superAll.items.some(m => m.branch_id === 'branch-1')).toBe(true);
+    expect(superAll.items.some(m => m.branch_id === 'branch-2')).toBe(true);
+    expect(superAll.items.some(m => m.branch_id === 'branch-3')).toBe(true);
+    expect(superAll.items.some(m => m.branch_id === 'branch-4')).toBe(true);
+
+    const superDist2 = await getMembersPage({ district_id: 'dist-2', limit: 100, offset: 0 });
+    expect(superDist2.items.length).toBeGreaterThan(0);
+    expect(superDist2.items.every(m => m.branch_id === 'branch-3')).toBe(true);
+
+    const superDist1 = await getMembersPage({ district_id: 'dist-1', limit: 100, offset: 0 });
+    expect(superDist1.items.some(m => m.branch_id === 'branch-1')).toBe(true);
+    expect(superDist1.items.some(m => m.branch_id === 'branch-2')).toBe(true);
+    expect(superDist1.items.every(m => m.branch_id === 'branch-1' || m.branch_id === 'branch-2')).toBe(true);
+
+    const superBranch2 = await getMembersPage({ branch_id: 'branch-2', limit: 100, offset: 0 });
+    expect(superBranch2.items.length).toBeGreaterThan(0);
+    expect(superBranch2.items.every(m => m.branch_id === 'branch-2')).toBe(true);
+
+    // 3. Branch admins & pastors (churchadmin & pastor in branch-1) see ONLY own branch members
+    await supabase.auth.signOut();
+    const churchAdminSignIn = await supabase.auth.signInWithPassword({
+      email: 'churchadmin@faithconnect.church',
+      password: 'password123'
+    });
+    expect(churchAdminSignIn.error).toBeNull();
+
+    const churchAdminPage = await getMembersPage({ limit: 100, offset: 0 });
+    expect(churchAdminPage.items.length).toBeGreaterThan(0);
+    expect(churchAdminPage.items.every(m => m.branch_id === 'branch-1')).toBe(true);
+    expect(churchAdminPage.items.some(m => m.branch_id === 'branch-2' || m.branch_id === 'branch-3' || m.branch_id === 'branch-4')).toBe(false);
+    expect((await getMembersPage({ branch_id: 'branch-2', limit: 100, offset: 0 })).totalCount).toBe(0);
+    expect((await getMembersPage({ district_id: 'dist-2', limit: 100, offset: 0 })).totalCount).toBe(0);
+    expect((await getMembers()).every(m => m.branch_id === 'branch-1')).toBe(true);
+
+    await supabase.auth.signOut();
+    const pastorSignIn = await supabase.auth.signInWithPassword({
+      email: 'pastor@faithconnect.church',
+      password: 'password123'
+    });
+    expect(pastorSignIn.error).toBeNull();
+    const pastorPage = await getMembersPage({ limit: 100, offset: 0 });
+    expect(pastorPage.items.length).toBeGreaterThan(0);
+    expect(pastorPage.items.every(m => m.branch_id === 'branch-1')).toBe(true);
+    expect((await getMembersPage({ branch_id: 'branch-3', limit: 100, offset: 0 })).totalCount).toBe(0);
+
+    // 4. Ordinary member in branch-1 sees ONLY active members in branch-1, no cross-branch leaks, no archived
+    await supabase.auth.signOut();
+    const memberSignIn = await supabase.auth.signInWithPassword({
+      email: 'member@faithconnect.church',
+      password: 'password123'
+    });
+    expect(memberSignIn.error).toBeNull();
+
+    const memberPage = await getMembersPage({ limit: 100, offset: 0 });
+    expect(memberPage.items.length).toBeGreaterThan(0);
+    expect(memberPage.items.every(m => m.branch_id === 'branch-1' && (m.membership_status || 'active') !== 'archived')).toBe(true);
+    expect(memberPage.items.some(m => m.branch_id === 'branch-2' || m.branch_id === 'branch-3' || m.branch_id === 'branch-4')).toBe(false);
+    expect((await getMembersPage({ branch_id: 'branch-2', limit: 100, offset: 0 })).totalCount).toBe(0);
+    expect((await getMembersPage({ district_id: 'dist-2', limit: 100, offset: 0 })).totalCount).toBe(0);
+    expect((await getMembersPage({ show_archived: true, limit: 100, offset: 0 })).totalCount).toBe(0);
+    expect((await getMembers()).every(m => m.branch_id === 'branch-1')).toBe(true);
+  });
 });
+

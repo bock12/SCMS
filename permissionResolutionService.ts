@@ -116,6 +116,7 @@ export type AuthorizationScopeType = 'church' | 'district' | 'branch';
 
 export interface AuthorizationRole {
   id: string;
+  name?: string;
   is_active: boolean;
 }
 
@@ -160,6 +161,7 @@ export interface PermissionResolutionInput {
 export interface PermissionResolution {
   permissions: string[];
   assignmentIds: string[];
+  isSuperAdmin?: boolean;
 }
 
 /**
@@ -215,9 +217,22 @@ export function resolveEffectivePermissions(input: PermissionResolutionInput): P
       .map(permission => permission.key)
   )].sort();
 
+  const isSuperAdmin = activeAssignments.some(assignment => {
+    if (
+      assignment.scope_type !== 'church' ||
+      assignment.branch_id !== null ||
+      assignment.district_id !== null
+    ) {
+      return false;
+    }
+    const role = input.roles.find(item => item.id === assignment.role_id && item.is_active);
+    return role?.name === 'super_admin';
+  });
+
   return {
     permissions: permissionKeys,
-    assignmentIds: activeAssignments.map(item => item.id)
+    assignmentIds: activeAssignments.map(item => item.id),
+    isSuperAdmin
   };
 }
 
@@ -236,7 +251,7 @@ export async function loadPermissionResolution(
   const client = resolveDataClient(supabase);
   const [assignmentsResult, rolesResult, permissionsResult, linksResult, branchesResult] = await Promise.all([
     client.from('profile_role_assignments').select('*').eq('profile_id', profileId).eq('is_active', true),
-    client.from('roles').select('id,is_active').eq('is_active', true),
+    client.from('roles').select('id,name,is_active').eq('is_active', true),
     client.from('permissions').select('id,key'),
     client.from('role_permissions').select('role_id,permission_id'),
     branchId

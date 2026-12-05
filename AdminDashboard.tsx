@@ -62,7 +62,7 @@ import {
   normalizeGeofenceRadius,
   type PlaceSearchResult
 } from './churchProfileService';
-import { getMembers, getMembersPage, hasPortalAccess, registerUnifiedMember, updateUnifiedMember, updateMembershipStatus, updatePortalAccountStatus, enablePortalAccess, type PortalInvitationInfo } from './memberService';
+import { getMembers, getMembersPage, hasPortalAccess, registerUnifiedMember, updateUnifiedMember, updateMembershipStatus, updatePortalAccountStatus, enablePortalAccess, resendPortalInvitation, type PortalInvitationInfo } from './memberService';
 import { getProfileRoleData, assignProfileRole, deactivateProfileRoleAssignment, type SystemRole, type ProfileRoleAssignment } from './profileRoleAssignmentService';
 import {
   getMinistriesList,
@@ -346,7 +346,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
           )}
           {currentTab === 'users' && (
             can('manage_members') 
-              ? <UsersTab canManageRoles={can('manage_roles')} /> 
+              ? <UsersTab canManageRoles={can('manage_roles')} isSuperAdmin={Boolean(resolution?.isSuperAdmin)} actorBranchId={profile?.branch_id || null} /> 
               : <PermissionRestrictedCard requiredPermission="manage_roles" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'roles' && (
@@ -567,8 +567,8 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
 
   useEffect(() => {
     const fetchStats = async () => {
-      const [members, streams, giving, resources, surveys, surveyResponses] = await Promise.all([
-        supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('membership_status', 'active'),
+      const [membersPage, streams, giving, resources, surveys, surveyResponses] = await Promise.all([
+        getMembersPage({ membership_status: 'active', limit: 1, offset: 0 }).catch(() => ({ totalCount: 0 })),
         supabase.from('streams').select('*', { count: 'exact', head: true }),
         getMonthToDatePostedGivingTotal(),
         supabase.from('church_resources').select('*', { count: 'exact', head: true }).eq('status', 'published'),
@@ -577,7 +577,7 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
       ]);
       
       setStats({
-        members: members.count ?? 0,
+        members: membersPage.totalCount ?? 0,
         ministries: 6,
         streams: streams.count || 4,
         donations: giving.error ? null : giving.data,
@@ -790,9 +790,18 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
 
 // --- Congregation Users Tab ---
 
-const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
+const UsersTab = ({
+  canManageRoles,
+  isSuperAdmin = false,
+  actorBranchId = null
+}: {
+  canManageRoles: boolean;
+  isSuperAdmin?: boolean;
+  actorBranchId?: string | null;
+}) => {
   const [users, setUsers] = useState<Profile[]>([]);
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
+  const [districts, setDistricts] = useState<District[]>([]);
   const [systemRoles, setSystemRoles] = useState<SystemRole[]>([]);
   const [roleAssignments, setRoleAssignments] = useState<ProfileRoleAssignment[]>([]);
   const [roleSelections, setRoleSelections] = useState<Record<string, string>>({});
@@ -801,6 +810,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedRole, setSelectedRole] = useState('all');
+  const [selectedDistrictId, setSelectedDistrictId] = useState('all');
   const [selectedBranchId, setSelectedBranchId] = useState('all');
   const [statusFilter, setStatusFilter] = useState<MembershipStatus | 'all'>('active');
   const [baptismFilter, setBaptismFilter] = useState<'all' | 'baptized' | 'unbaptized'>('all');
@@ -859,18 +869,45 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
   ];
 
   const activeBranches = branches.filter(branch => (branch.status || 'active') === 'active');
+  const hasStandaloneBranches = branches.some(branch => !branch.district_id);
+  const branchesForSelectedDistrict = selectedDistrictId === 'standalone'
+    ? branches.filter(branch => !branch.district_id)
+    : selectedDistrictId !== 'all'
+      ? branches.filter(branch => branch.district_id === selectedDistrictId)
+      : branches;
+  const actorBranchLabel = actorBranchId
+    ? (branches.find(branch => branch.id === actorBranchId)?.name || 'Assigned Branch')
+    : null;
+
+  const handleDistrictChange = (nextDistrictId: string) => {
+    setSelectedDistrictId(nextDistrictId);
+    if (selectedBranchId === 'all') return;
+    const chosen = branches.find(branch => branch.id === selectedBranchId);
+    const matchesDistrict =
+      nextDistrictId === 'all' ||
+      (nextDistrictId === 'standalone' ? Boolean(chosen && !chosen.district_id) : chosen?.district_id === nextDistrictId);
+    if (!matchesDistrict) {
+      setSelectedBranchId('all');
+    }
+  };
 
   const loadMetadata = async () => {
     try {
       const branchClient: any = supabaseIntegrationEnabled && supabaseAuthEnabled && supabaseDataClient
         ? supabaseDataClient
         : supabase;
-      const branchesRes = await branchClient.from('church_branches').select('*').order('name', { ascending: true });
+      const [branchesRes, districtsRes] = await Promise.all([
+        branchClient.from('church_branches').select('*').order('name', { ascending: true }),
+        branchClient.from('districts').select('*').order('name', { ascending: true })
+      ]);
       if (branchesRes.data) {
         setBranches(branchesRes.data as ChurchBranch[]);
       }
+      if (districtsRes.data) {
+        setDistricts(districtsRes.data as District[]);
+      }
     } catch (error) {
-      console.error('Unable to load church branches:', error);
+      console.error('Unable to load church branches and districts:', error);
     }
 
     if (canManageRoles) {
@@ -898,7 +935,13 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
         membership_status: statusFilter,
         baptism_filter: baptismFilter,
         role_id: selectedRole !== 'all' ? selectedRole : null,
-        branch_id: selectedBranchId !== 'all' ? selectedBranchId : null,
+        district_id: isSuperAdmin && selectedDistrictId !== 'all' && selectedDistrictId !== 'standalone'
+          ? selectedDistrictId
+          : null,
+        standalone_only: isSuperAdmin && selectedDistrictId === 'standalone',
+        branch_id: isSuperAdmin
+          ? (selectedBranchId !== 'all' ? selectedBranchId : null)
+          : (actorBranchId || null),
         show_archived: statusFilter === 'archived',
         limit: pageSize,
         offset: targetPage * pageSize
@@ -921,14 +964,14 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
 
   useEffect(() => {
     setPage(0);
-  }, [search, selectedRole, selectedBranchId, statusFilter, baptismFilter]);
+  }, [search, selectedRole, selectedDistrictId, selectedBranchId, statusFilter, baptismFilter, isSuperAdmin, actorBranchId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       void fetchUsers(page);
     }, search.trim() ? 180 : 0);
     return () => clearTimeout(timer);
-  }, [page, search, selectedRole, selectedBranchId, statusFilter, baptismFilter]);
+  }, [page, search, selectedRole, selectedDistrictId, selectedBranchId, statusFilter, baptismFilter, isSuperAdmin, actorBranchId]);
 
   const getActiveRoleAssignments = (profileId: string) => roleAssignments.filter(item => item.profile_id === profileId && item.is_active && (!item.expires_at || new Date(item.expires_at).getTime() > Date.now()) && systemRoles.some(role => role.id === item.role_id && role.is_active));
   const getAssignedRoleNames = (profileId: string) => getActiveRoleAssignments(profileId).map(item => systemRoles.find(role => role.id === item.role_id)?.name || 'Unknown role');
@@ -947,7 +990,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     setFormEmail('');
     setFormPhone('');
     setFormGender('female');
-    setFormBranchId(activeBranches[0]?.id || '');
+    setFormBranchId(!isSuperAdmin && actorBranchId ? actorBranchId : (activeBranches[0]?.id || ''));
     setFormMembershipDate(new Date().toISOString().slice(0, 10));
     setFormMembershipStatus('active');
     setFormMembershipReason('');
@@ -1082,7 +1125,9 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           membership_status_effective_date: formMembershipEffectiveDate || undefined
         } : {}),
         membership_date: formMembershipDate,
-        portal_status: hasPortalAccess(editingUser) ? formStatus : undefined,
+        portal_status: editingUser.portal_access_status === 'invited'
+          ? (formStatus !== 'active' ? formStatus : undefined)
+          : (hasPortalAccess(editingUser) ? formStatus : undefined),
         is_baptized: formIsBaptized,
         baptism_date: formBaptismDate || undefined,
         baptized_by: formBaptizedBy || undefined,
@@ -1192,6 +1237,41 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
       openEditModal(user);
       setFormCreateCredentials(true);
       setFormError(err?.message || 'Unable to enable portal access.');
+    }
+  };
+
+  const handleResendInvite = async (user: Profile, emailOverride?: string) => {
+    setLoadError(null);
+    try {
+      const targetEmail = emailOverride?.trim() || undefined;
+      const result = await resendPortalInvitation(user.id, targetEmail ? { email: targetEmail } : undefined);
+      await fetchUsers(page);
+      if (editingUser?.id === user.id) {
+        setEditingUser(result.profile);
+        setFormEmail(result.profile.email || '');
+      }
+      if (viewingUser?.id === user.id) {
+        setViewingUser(result.profile);
+      }
+      if (result.portalInvite) {
+        setPortalInviteModal({
+          name: `${result.profile.first_name} ${result.profile.last_name}`,
+          invite: result.portalInvite
+        });
+      }
+      setRoleSuccessToast(
+        result.portalInvite?.delivery_method === 'email'
+          ? `Resent invitation email to ${result.profile.email || user.first_name}.`
+          : `Regenerated portal activation link for ${result.profile.first_name} ${result.profile.last_name}.`
+      );
+      setTimeout(() => setRoleSuccessToast(null), 4000);
+    } catch (err: any) {
+      const message = err?.message || 'Unable to resend portal invitation.';
+      if (editingUser?.id === user.id) {
+        setFormError(message);
+      } else {
+        setLoadError(message);
+      }
     }
   };
 
@@ -1320,7 +1400,17 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                 >
                   Edit
                 </button>
-                {hasLogin && (
+                {hasLogin && user.portal_access_status === 'invited' && !isArchived && (
+                  <button
+                    type="button"
+                    onClick={() => void handleResendInvite(user)}
+                    title="Resend Portal Invitation"
+                    className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded-lg text-xs transition-colors cursor-pointer text-center"
+                  >
+                    Resend Invite
+                  </button>
+                )}
+                {hasLogin && user.portal_access_status !== 'invited' && (
                   <button
                     type="button"
                     onClick={() => handleToggleSuspend(user)}
@@ -1722,22 +1812,56 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
             )}
           </div>
 
-          {/* Branch Filter Dropdown */}
-          {branches.length > 0 && (
-            <div className="w-full md:w-48 shrink-0">
-              <select
-                value={selectedBranchId}
-                onChange={(e) => setSelectedBranchId(e.target.value)}
-                className="w-full min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
-              >
-                <option value="all">All Visible Branches</option>
-                {branches.map(branch => (
-                  <option key={branch.id} value={branch.id}>
-                    {branch.name}{(branch.status || 'active') !== 'active' ? ` (${branch.status})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* District & Branch Filters (Super Admin only; branch admins see locked branch scope) */}
+          {isSuperAdmin ? (
+            <>
+              {(districts.length > 0 || hasStandaloneBranches) && (
+                <div className="w-full md:w-44 shrink-0">
+                  <select
+                    aria-label="Filter members by district"
+                    value={selectedDistrictId}
+                    onChange={(e) => handleDistrictChange(e.target.value)}
+                    className="w-full min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                  >
+                    <option value="all">All Districts</option>
+                    {districts.map(district => (
+                      <option key={district.id} value={district.id}>
+                        {district.name}
+                      </option>
+                    ))}
+                    {hasStandaloneBranches && (
+                      <option value="standalone">Standalone (No District)</option>
+                    )}
+                  </select>
+                </div>
+              )}
+
+              {branchesForSelectedDistrict.length > 0 && (
+                <div className="w-full md:w-48 shrink-0">
+                  <select
+                    aria-label="Filter members by branch"
+                    value={selectedBranchId}
+                    onChange={(e) => setSelectedBranchId(e.target.value)}
+                    className="w-full min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                  >
+                    <option value="all">
+                      {selectedDistrictId === 'all' ? 'All Branches' : 'All Branches in District'}
+                    </option>
+                    {branchesForSelectedDistrict.map(branch => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}{(branch.status || 'active') !== 'active' ? ` (${branch.status})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </>
+          ) : (
+            actorBranchLabel && (
+              <div className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 shrink-0 truncate">
+                Branch: {actorBranchLabel}
+              </div>
+            )
           )}
 
           {/* Role Filter Dropdown */}
@@ -1766,7 +1890,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
           </p>
           <button
             type="button"
-            onClick={() => { setSearch(''); setSelectedRole('all'); setSelectedBranchId('all'); setStatusFilter('active'); setBaptismFilter('all'); }}
+            onClick={() => { setSearch(''); setSelectedRole('all'); setSelectedDistrictId('all'); setSelectedBranchId('all'); setStatusFilter('active'); setBaptismFilter('all'); }}
             className="px-4 py-2 bg-indigo-50 text-indigo-700 font-bold rounded-xl text-xs hover:bg-indigo-100 transition-colors cursor-pointer"
           >
             Clear All Filters
@@ -1862,11 +1986,35 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                             {systemRoles.map(role => <option key={role.id} value={role.id}>{role.name.replace(/_/g, ' ')}</option>)}
                           </select>}
 
-                          <div className="mt-1">
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
                             {hasLogin ? (
-                              <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
-                                <Key size={10} /> Portal Enabled
-                              </span>
+                              <>
+                                <span
+                                  className={`text-[10px] font-bold flex items-center gap-1 ${
+                                    isSuspended
+                                      ? 'text-rose-700'
+                                      : user.portal_access_status === 'invited'
+                                      ? 'text-amber-700'
+                                      : 'text-emerald-700'
+                                  }`}
+                                >
+                                  <Key size={10} />{' '}
+                                  {isSuspended
+                                    ? 'Portal Suspended'
+                                    : user.portal_access_status === 'invited'
+                                    ? 'Invitation Pending'
+                                    : 'Portal Active'}
+                                </span>
+                                {user.portal_access_status === 'invited' && !isArchived && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleResendInvite(user)}
+                                    className="text-[10px] text-amber-800 hover:underline font-bold cursor-pointer"
+                                  >
+                                    Resend Invite
+                                  </button>
+                                )}
+                              </>
                             ) : (
                               <button
                                 type="button"
@@ -1900,7 +2048,18 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                               <Edit size={16} />
                             </button>
 
-                            {hasLogin && (
+                            {hasLogin && user.portal_access_status === 'invited' && !isArchived && (
+                              <button
+                                type="button"
+                                onClick={() => void handleResendInvite(user)}
+                                title="Resend Portal Invitation"
+                                className="p-1.5 rounded-lg text-amber-700 bg-amber-50 hover:bg-amber-100 transition-colors cursor-pointer"
+                              >
+                                <Send size={15} />
+                              </button>
+                            )}
+
+                            {hasLogin && user.portal_access_status !== 'invited' && (
                               <button
                                 type="button"
                                 onClick={() => handleToggleSuspend(user)}
@@ -2078,32 +2237,47 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                     <label className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider block mb-1">
                       Branch
                     </label>
-                    <select
-                      value={formBranchId}
-                      disabled={Boolean(editingUser && editingUser.branch_id !== null)}
-                      onChange={(e) => setFormBranchId(e.target.value)}
-                      className="w-full min-w-0 min-h-[42px] sm:min-h-0 p-2.5 bg-white disabled:bg-slate-100 disabled:text-slate-600 border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer disabled:cursor-not-allowed truncate"
-                    >
-                      {editingUser && editingUser.branch_id !== null ? (
-                        <option value={editingUser.branch_id}>
-                          {branches.find(b => b.id === editingUser.branch_id)?.name || 'Assigned Branch'}
-                        </option>
-                      ) : activeBranches.length > 0 ? (
+                    {(() => {
+                      const branchLockedByScope = !isSuperAdmin && Boolean(actorBranchId);
+                      const isEditingAssignedBranch = Boolean(editingUser && editingUser.branch_id !== null);
+                      const availableAddBranches = branchLockedByScope
+                        ? activeBranches.filter(b => b.id === actorBranchId)
+                        : activeBranches;
+                      return (
                         <>
-                          <option value="">Select active branch...</option>
-                          {activeBranches.map(b => (
-                            <option key={b.id} value={b.id}>{b.name}</option>
-                          ))}
+                          <select
+                            value={branchLockedByScope ? (actorBranchId || formBranchId) : formBranchId}
+                            disabled={isEditingAssignedBranch || branchLockedByScope}
+                            onChange={(e) => setFormBranchId(e.target.value)}
+                            className="w-full min-w-0 min-h-[42px] sm:min-h-0 p-2.5 bg-white disabled:bg-slate-100 disabled:text-slate-600 border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer disabled:cursor-not-allowed truncate"
+                          >
+                            {isEditingAssignedBranch && editingUser ? (
+                              <option value={editingUser.branch_id!}>
+                                {branches.find(b => b.id === editingUser.branch_id)?.name || 'Assigned Branch'}
+                              </option>
+                            ) : availableAddBranches.length > 0 ? (
+                              <>
+                                {!branchLockedByScope && <option value="">Select active branch...</option>}
+                                {availableAddBranches.map(b => (
+                                  <option key={b.id} value={b.id}>{b.name}</option>
+                                ))}
+                              </>
+                            ) : (
+                              <option value="" disabled>No active branches available</option>
+                            )}
+                          </select>
+                          {isEditingAssignedBranch ? (
+                            <p className="text-[10px] text-emerald-800/80 mt-1">
+                              Branch changes require the Member Transfers tab.
+                            </p>
+                          ) : branchLockedByScope ? (
+                            <p className="text-[10px] text-emerald-800/80 mt-1">
+                              Branch admins can add members only to their assigned branch.
+                            </p>
+                          ) : null}
                         </>
-                      ) : (
-                        <option value="" disabled>No active branches available</option>
-                      )}
-                    </select>
-                    {editingUser && editingUser.branch_id !== null && (
-                      <p className="text-[10px] text-emerald-800/80 mt-1">
-                        Branch changes require the Member Transfers tab.
-                      </p>
-                    )}
+                      );
+                    })()}
                   </div>
                   <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider block mb-1">
@@ -2371,10 +2545,23 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                         onChange={(e) => setFormStatus(e.target.value as PortalAccountStatus)}
                         className="w-full p-2.5 bg-white border border-indigo-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                       >
-                        <option value="active">Active</option>
+                        <option value="active">
+                          {editingUser?.portal_access_status === 'invited'
+                            ? 'Invitation Pending (Member activates via link)'
+                            : 'Active'}
+                        </option>
                         <option value="suspended">Suspended</option>
                         <option value="archived">Revoke Portal Login</option>
                       </select>
+                      {editingUser?.portal_access_status === 'invited' && editingUser.membership_status !== 'archived' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleResendInvite(editingUser, formEmail.trim() || undefined)}
+                          className="mt-2 w-full py-2 px-3 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded-xl text-[11px] transition-colors cursor-pointer"
+                        >
+                          Resend Portal Invitation{formEmail.trim() && formEmail.trim().toLowerCase() !== (editingUser.email || '').toLowerCase() ? ` to ${formEmail.trim()}` : ''}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2487,8 +2674,14 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               </div>
               <div className="flex justify-between items-start gap-3">
                 <span className="text-slate-400 font-medium shrink-0">Portal Access:</span>
-                <span className={`font-bold text-right break-words min-w-0 ${hasPortalAccess(viewingUser) ? 'text-emerald-700' : 'text-slate-500'}`}>
-                  {hasPortalAccess(viewingUser) ? `Enabled (${viewingUser.portal_access_status || viewingUser.status || 'active'})` : 'Directory Only'}
+                <span className={`font-bold text-right break-words min-w-0 ${hasPortalAccess(viewingUser) ? (viewingUser.portal_access_status === 'suspended' ? 'text-rose-700' : viewingUser.portal_access_status === 'invited' ? 'text-amber-700' : 'text-emerald-700') : 'text-slate-500'}`}>
+                  {hasPortalAccess(viewingUser)
+                    ? viewingUser.portal_access_status === 'invited'
+                      ? 'Invitation Pending (awaiting member setup)'
+                      : viewingUser.portal_access_status === 'suspended' || viewingUser.status === 'suspended'
+                      ? 'Suspended'
+                      : 'Active'
+                    : 'Directory Only'}
                 </span>
               </div>
             </div>
@@ -2501,6 +2694,15 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
               >
                 Close
               </button>
+              {hasPortalAccess(viewingUser) && viewingUser.portal_access_status === 'invited' && viewingUser.membership_status !== 'archived' && (
+                <button
+                  type="button"
+                  onClick={() => void handleResendInvite(viewingUser)}
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:py-2 bg-amber-100 text-amber-900 font-extrabold rounded-xl text-xs hover:bg-amber-200 cursor-pointer text-center"
+                >
+                  Resend Invitation
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => { const u = viewingUser; setViewingUser(null); openEditModal(u); }}
@@ -2528,7 +2730,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                 {portalInviteModal.invite.delivery_method === 'email' ? (
                   <>Supabase Auth sent an invitation email to <strong className="text-slate-800">{portalInviteModal.name}</strong>. They can use the email link to set their password.</>
                 ) : (
-                  <>Share this one-time activation link with <strong className="text-slate-800">{portalInviteModal.name}</strong> so they can set their own password.</>
+                  <>Share this one-time activation link with <strong className="text-slate-800">{portalInviteModal.name}</strong> so they can set their own password (mock local development mode).</>
                 )}
               </p>
             </div>
@@ -2555,7 +2757,10 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                 <button
                   type="button"
                   onClick={() => {
-                    const fullUrl = `${window.location.origin}${portalInviteModal.invite.setupUrl}`;
+                    const normalizedPath = portalInviteModal.invite.setupUrl.startsWith('/') && !portalInviteModal.invite.setupUrl.startsWith('/#')
+                      ? `/#${portalInviteModal.invite.setupUrl}`
+                      : portalInviteModal.invite.setupUrl;
+                    const fullUrl = `${window.location.origin}${normalizedPath}`;
                     navigator.clipboard?.writeText(fullUrl);
                     setCopiedInvite(true);
                     setTimeout(() => setCopiedInvite(false), 2000);

@@ -906,4 +906,125 @@ BEGIN
 END;
 $mem03_dependent_and_audit_immutability$;
 
+-- MEM-05 checks: members and branch admins see only their own branch; only super_admin
+-- sees all church members and can filter across districts and branches.
+RESET ROLE;
+DO $mem05_fixture_setup$
+DECLARE
+  v_branch_admin_auth_id uuid := gen_random_uuid();
+  v_branch_admin_profile_id uuid := gen_random_uuid();
+  v_admin_role_id uuid;
+BEGIN
+  SELECT id INTO v_admin_role_id FROM public.roles WHERE name = 'admin' AND is_active LIMIT 1;
+  INSERT INTO auth.users (id, email, raw_app_meta_data)
+  VALUES (v_branch_admin_auth_id, 'mem05-branch-admin@example.invalid', '{}'::jsonb);
+
+  INSERT INTO public.profiles (
+    id, auth_user_id, branch_id, first_name, last_name, email, portal_access_status, membership_status, record_status, membership_date
+  ) VALUES (
+    v_branch_admin_profile_id, v_branch_admin_auth_id, current_setting('scms.test_scope_branch_a')::uuid,
+    'MEM05', 'BranchAdmin', 'mem05-branch-admin@example.invalid', 'active', 'active', 'active', CURRENT_DATE
+  );
+
+  INSERT INTO public.profile_role_assignments (
+    profile_id, role_id, scope_type, branch_id, district_id, is_active
+  ) VALUES (
+    v_branch_admin_profile_id, v_admin_role_id, 'branch', current_setting('scms.test_scope_branch_a')::uuid, NULL, true
+  );
+
+  PERFORM set_config('scms.mem05_branch_admin_auth_id', v_branch_admin_auth_id::text, true);
+END;
+$mem05_fixture_setup$;
+
+SET LOCAL ROLE authenticated;
+
+-- Plain member in branch_a sees active branch_a members only, never branch_b or archived records.
+SELECT set_config('request.jwt.claim.sub', current_setting('scms.mem02_self_auth_id'), true);
+DO $mem05_member_scope$
+DECLARE
+  v_page jsonb;
+  v_cross_branch jsonb;
+  v_archived jsonb;
+BEGIN
+  v_page := public.search_member_directory(NULL, NULL, NULL, NULL, NULL, false, NULL, NULL, NULL, false, 100, 0);
+  IF NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_page->'items') AS elem
+    WHERE (elem->>'id')::uuid = current_setting('scms.mem02_self_profile_id')::uuid
+  ) THEN
+    RAISE EXCEPTION 'Member did not see own branch directory entry.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_page->'items') AS elem
+    WHERE (elem->>'branch_id')::uuid IS DISTINCT FROM current_setting('scms.test_scope_branch_a')::uuid
+  ) THEN
+    RAISE EXCEPTION 'Member saw directory entry outside their own branch.';
+  END IF;
+
+  v_cross_branch := public.search_member_directory(
+    NULL, NULL, NULL, current_setting('scms.test_scope_branch_b')::uuid, NULL, false, NULL, NULL, NULL, false, 100, 0
+  );
+  IF (v_cross_branch->>'total_count')::int <> 0 THEN
+    RAISE EXCEPTION 'Member bypassed branch isolation by passing another branch_id.';
+  END IF;
+
+  v_archived := public.search_member_directory(NULL, 'archived', NULL, NULL, NULL, false, NULL, NULL, NULL, true, 100, 0);
+  IF (v_archived->>'total_count')::int <> 0 THEN
+    RAISE EXCEPTION 'Plain member must not view archived directory entries.';
+  END IF;
+END;
+$mem05_member_scope$;
+
+-- Branch admin in branch_a sees branch_a members only, never branch_b.
+SELECT set_config('request.jwt.claim.sub', current_setting('scms.mem05_branch_admin_auth_id'), true);
+DO $mem05_branch_admin_scope$
+DECLARE
+  v_page jsonb;
+  v_cross_district jsonb;
+BEGIN
+  v_page := public.search_member_directory(NULL, NULL, NULL, NULL, NULL, false, NULL, NULL, NULL, false, 100, 0);
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_page->'items') AS elem
+    WHERE (elem->>'branch_id')::uuid IS DISTINCT FROM current_setting('scms.test_scope_branch_a')::uuid
+  ) THEN
+    RAISE EXCEPTION 'Branch admin saw members outside their own branch.';
+  END IF;
+
+  v_cross_district := public.search_member_directory(
+    NULL, NULL, NULL, NULL, current_setting('scms.test_scope_district_b')::uuid, false, NULL, NULL, NULL, false, 100, 0
+  );
+  IF (v_cross_district->>'total_count')::int <> 0 THEN
+    RAISE EXCEPTION 'Branch admin bypassed branch isolation via cross-district filter.';
+  END IF;
+END;
+$mem05_branch_admin_scope$;
+
+-- Super admin sees across branches and can filter by district and branch.
+SELECT set_config('request.jwt.claim.sub', current_setting('scms.test_actor_auth_id'), true);
+DO $mem05_super_admin_scope$
+DECLARE
+  v_dist_b jsonb;
+  v_branch_b jsonb;
+BEGIN
+  v_dist_b := public.search_member_directory(
+    NULL, NULL, NULL, NULL, current_setting('scms.test_scope_district_b')::uuid, false, NULL, NULL, NULL, false, 100, 0
+  );
+  IF NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_dist_b->'items') AS elem
+    WHERE (elem->>'id')::uuid = current_setting('scms.test_scope_outside_member_id')::uuid
+  ) THEN
+    RAISE EXCEPTION 'super_admin failed to filter church directory by district_id.';
+  END IF;
+
+  v_branch_b := public.search_member_directory(
+    NULL, NULL, NULL, current_setting('scms.test_scope_branch_b')::uuid, current_setting('scms.test_scope_district_b')::uuid, false, NULL, NULL, NULL, false, 100, 0
+  );
+  IF (v_branch_b->>'total_count')::int < 1 OR EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_branch_b->'items') AS elem
+    WHERE (elem->>'branch_id')::uuid IS DISTINCT FROM current_setting('scms.test_scope_branch_b')::uuid
+  ) THEN
+    RAISE EXCEPTION 'super_admin failed combined district and branch filtering.';
+  END IF;
+END;
+$mem05_super_admin_scope$;
+
 ROLLBACK;
