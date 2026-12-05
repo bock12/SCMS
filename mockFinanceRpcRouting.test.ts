@@ -157,6 +157,10 @@ describe('supabaseClient mock finance RPC routing', () => {
       nextId: 1
     }));
 
+    const seededConfiguration = await supabase.rpc('get_finance_configuration', { p_branch_id: branchId });
+    expect(seededConfiguration.error).toBeNull();
+    expect(seededConfiguration.data?.currencies).toContain('SLL');
+
     const receiptArgs = {
       p_document_type: 'receipt',
       p_transaction_date: '2026-12-05',
