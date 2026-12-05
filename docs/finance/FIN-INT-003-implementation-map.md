@@ -1,5 +1,7 @@
 # FIN-INT-003 — Finance Module End-to-End Verification
 
+> **Current status notice (2026-12-05):** This end-to-end verification map predates the latest public mock-client receipt/payment integration test and latest all-green Finance CI checkpoint `3f1f16c`. Use the [Finance Module Discovery and Completion Plan](./FINANCE-MODULE-DISCOVERY-AND-IMPLEMENTATION-PLAN.md) for the current module completion gate and latest workflow evidence.
+
 **Reviewed:** 2026-11-28  
 **Repository:** `bock12/SCMS`  
 **Branch:** `main`  
