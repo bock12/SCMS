@@ -1,5 +1,7 @@
 # FIN-INT-002 — Department and Event Payment Integration
 
+> **Current status notice (2026-12-05):** This document records the historical source-payment implementation sequence. Event-budget and department-requisition source-linked payment workflows now have service/mock/UI integration and browser acceptance coverage. Remaining SQL workflow invocation and closeout gaps are tracked in the [Finance Module Discovery and Completion Plan](./FINANCE-MODULE-DISCOVERY-AND-IMPLEMENTATION-PLAN.md).
+
 **Reviewed:** 2026-11-19  
 **Repository:** `bock12/SCMS`  
 **Branch:** `main`  
