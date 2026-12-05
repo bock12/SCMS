@@ -1,5 +1,7 @@
 # FIN-INT-004 — Internal Financial Transfers
 
+> **Current status notice (2026-12-05):** Internal transfer implementation has progressed beyond this original design-only baseline. The repository now includes transfer migrations, services, mock RPCs, transfer/reconciliation workspaces, SQL lifecycle coverage and browser acceptance for cross-branch approvals and atomic posting. Use the [Finance Module Discovery and Completion Plan](./FINANCE-MODULE-DISCOVERY-AND-IMPLEMENTATION-PLAN.md) for current completion status.
+
 **Status:** Design baseline / implementation map  
 **Repository:** `bock12/SCMS`  
 **Target branch:** `main`  
