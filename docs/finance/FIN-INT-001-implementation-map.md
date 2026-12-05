@@ -1,5 +1,7 @@
 # FIN-INT-001 — Finance integration implementation map
 
+> **Current status notice (2026-12-05):** This is a historical implementation map. The current repository has since implemented canonical mock transaction state, receipt/payment UI, source-linked budget/requisition payment workflows, internal transfers and browser coverage. Use [Finance Module Discovery, Completion Plan and Handoff Gate](./FINANCE-MODULE-DISCOVERY-AND-IMPLEMENTATION-PLAN.md) as the authoritative current status and remaining work list.
+
 **Reviewed:** 2026-11-18  
 **Repository:** `bock12/SCMS`  
 **Branch:** `main`  
