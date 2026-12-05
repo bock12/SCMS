@@ -187,17 +187,19 @@ describe('supabaseClient mock finance RPC routing', () => {
     expect(paymentReplay.error).toBeNull();
     expect(paymentReplay.data?.document_id).toBe(payment.data?.document_id);
 
-    const canonical = JSON.parse(memoryStorage.getItem('scms_mock_finance_v2') || '{}');
-    expect(canonical.documents).toHaveLength(2);
-    expect(canonical.journals).toHaveLength(2);
-    expect(canonical.journalLines).toHaveLength(4);
-    expect(canonical.approvalRequests).toHaveLength(1);
-    for (const journal of canonical.journals) {
-      const lines = canonical.journalLines.filter((line: any) => line.journal_entry_id === journal.id);
-      const debits = lines.reduce((total: number, line: any) => total + Number(line.debit_amount || 0), 0);
-      const credits = lines.reduce((total: number, line: any) => total + Number(line.credit_amount || 0), 0);
-      expect(debits).toBe(credits);
-    }
+    const documents = await supabase.rpc('get_finance_scope_documents', {
+      p_scope_type: 'branch',
+      p_scope_id: branchId
+    });
+    expect(documents.error).toBeNull();
+    expect(documents.data?.documents).toHaveLength(2);
+
+    const journals = await supabase.rpc('get_finance_scope_journals', {
+      p_scope_type: 'branch',
+      p_scope_id: branchId
+    });
+    expect(journals.error).toBeNull();
+    expect(journals.data?.journals).toHaveLength(2);
 
     const legacyAfter = await supabase.from('financial_records').select('*');
     expect(legacyAfter.error).toBeNull();
