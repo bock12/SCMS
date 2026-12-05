@@ -82,13 +82,14 @@ describe('canonical member profile mapping', () => {
     expect('department_name' in payload).toBe(false);
   });
 
-  test('whitelists profile updates and excludes authentication and role assignment fields', () => {
+  test('whitelists profile updates and excludes authentication, role, and lifecycle status fields', () => {
     const update = mapProfileInputToCanonicalUpdate({
       first_name: 'Updated',
-      membership_status: 'suspended'
+      ...({ membership_status: 'suspended', record_status: 'archived' } as any)
     });
     expect(update.first_name).toBe('Updated');
-    expect(update.membership_status).toBe('suspended');
+    expect('membership_status' in update).toBe(false);
+    expect('record_status' in update).toBe(false);
     expect('auth_user_id' in update).toBe(false);
     expect('portal_access_status' in update).toBe(false);
     expect('primary_role' in update).toBe(false);

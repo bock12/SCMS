@@ -585,7 +585,9 @@ describe('Unified canonical Member Directory (profiles)', () => {
       phone: '+23277000777'
     });
 
-    await updateMembershipStatus(archivedMember.profile.id, 'archived');
+    await updateMembershipStatus(archivedMember.profile.id, 'archived', {
+      reason: 'Merged duplicate directory entry'
+    });
 
     // Reusing email and phone succeeds once the prior record is archived
     const newActive = await registerUnifiedMember({
@@ -757,12 +759,187 @@ describe('Unified canonical Member Directory (profiles)', () => {
     expect(dist2Only.items.every(p => p.branch_id === 'branch-3')).toBe(true);
 
     // Archive one member and confirm default page hides it while show_archived returns it
-    await updateMembershipStatus('mem-9', 'archived');
+    await updateMembershipStatus('mem-9', 'archived', {
+      reason: 'Relocated overseas'
+    });
     const activeAfterArchive = await getMembersPage({ search: 'rmartinez@gmail.com' });
     expect(activeAfterArchive.totalCount).toBe(0);
 
     const archivedResult = await getMembersPage({ show_archived: true, search: 'rmartinez@gmail.com' });
     expect(archivedResult.totalCount).toBe(1);
     expect(archivedResult.items[0].id).toBe('mem-9');
+  });
+
+  test('enforces MEM-03 membership lifecycle transitions, archive/restore invariants, hard-delete protection, and audit logs', async () => {
+    await supabase.auth.signInWithPassword({ email: 'admin@faithconnect.church', password: 'password123' });
+
+    // Generic update_member_profile RPC rejects membership_status and record_status
+    const rejectedGenericStatus = await supabase.rpc('update_member_profile', {
+      p_profile_id: 'mem-9',
+      p_member: { first_name: 'Elena', membership_status: 'archived' }
+    });
+    expect(rejectedGenericStatus.error).toBeTruthy();
+
+    const rejectedGenericRecord = await supabase.rpc('update_member_profile', {
+      p_profile_id: 'mem-9',
+      p_member: { first_name: 'Elena', record_status: 'archived' }
+    });
+    expect(rejectedGenericRecord.error).toBeTruthy();
+
+    // Register member with portal invite, ministry record, transfer record, and role assignment
+    const created = await registerUnifiedMember({
+      first_name: 'Miriam',
+      last_name: 'Conteh',
+      branch_id: 'branch-1',
+      membership_date: '2025-02-14',
+      email: 'miriam.conteh@example.org',
+      phone: '+23277000999',
+      enable_portal_access: true
+    });
+    expect((created.profile as any).record_status).toBe('active');
+
+    const dbBeforeLifecycle = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
+    dbBeforeLifecycle.ministry_members = [
+      ...(dbBeforeLifecycle.ministry_members || []),
+      {
+        id: 'mm-miriam-1',
+        ministry_id: 'min-1',
+        profile_id: created.profile.id,
+        branch_id: 'branch-1',
+        status: 'active',
+        role_title: 'Member',
+        is_leader: false
+      }
+    ];
+    dbBeforeLifecycle.member_transfers = [
+      ...(dbBeforeLifecycle.member_transfers || []),
+      {
+        id: 'tr-miriam-1',
+        member_id: created.profile.id,
+        from_branch_id: 'branch-2',
+        to_branch_id: 'branch-1',
+        status: 'approved',
+        requested_at: '2025-02-14T10:00:00.000Z'
+      }
+    ];
+    const memberRole = dbBeforeLifecycle.roles.find((r: any) => r.name === 'member');
+    dbBeforeLifecycle.profile_role_assignments = [
+      ...(dbBeforeLifecycle.profile_role_assignments || []),
+      {
+        id: 'pra-miriam-1',
+        profile_id: created.profile.id,
+        role_id: memberRole.id,
+        scope_type: 'church',
+        branch_id: null,
+        is_active: true,
+        assigned_at: '2025-02-14T10:00:00.000Z'
+      }
+    ];
+    memoryStorage.setItem('faithconnect_db_v2', JSON.stringify(dbBeforeLifecycle));
+
+    // Reject invalid lifecycle transitions & inputs
+    await expect(updateMembershipStatus(created.profile.id, 'transferred', { reason: 'Move' }))
+      .rejects.toThrow('approved member transfer workflow');
+    await expect(updateMembershipStatus(created.profile.id, 'active'))
+      .rejects.toThrow('already in the active');
+    await expect(updateMembershipStatus(created.profile.id, 'suspended'))
+      .rejects.toThrow('reason is required');
+    await expect(updateMembershipStatus(created.profile.id, 'archived'))
+      .rejects.toThrow('reason is required');
+    await expect(updateMembershipStatus(created.profile.id, 'inactive', { effectiveDate: '2099-01-01' }))
+      .rejects.toThrow('cannot be in the future');
+
+    // Archive requires reason, sets record_status='archived', preserves portal & dependent history
+    const archived = await updateMembershipStatus(created.profile.id, 'archived', {
+      reason: 'Duplicate profile cleanup',
+      effectiveDate: '2026-12-01'
+    });
+    expect(archived.membership_status).toBe('archived');
+    expect((archived as any).record_status).toBe('archived');
+    expect(archived.auth_user_id).toBe(created.profile.auth_user_id);
+    expect(archived.portal_access_status).toBe('invited');
+
+    const dbAfterArchive = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
+    expect(dbAfterArchive.ministry_members.some((m: any) => m.id === 'mm-miriam-1')).toBe(true);
+    expect(dbAfterArchive.member_transfers.some((t: any) => t.id === 'tr-miriam-1')).toBe(true);
+    expect(dbAfterArchive.profile_role_assignments.some((r: any) => r.id === 'pra-miriam-1')).toBe(true);
+
+    // Direct archived -> suspended is blocked; restoring without reason is blocked
+    await expect(updateMembershipStatus(created.profile.id, 'suspended', { reason: 'Skip restore' }))
+      .rejects.toThrow('restored to active or inactive');
+    await expect(updateMembershipStatus(created.profile.id, 'active'))
+      .rejects.toThrow('reason is required');
+
+    // Reusing the archived member's email succeeds, then restoring the archived profile is blocked by collision
+    const replacement = await registerUnifiedMember({
+      first_name: 'Replacement',
+      last_name: 'Contact',
+      branch_id: 'branch-1',
+      membership_date: '2026-12-02',
+      email: 'miriam.conteh@example.org'
+    });
+    await expect(updateMembershipStatus(created.profile.id, 'active', {
+      reason: 'Attempt conflicting restore'
+    })).rejects.toThrow('already registered');
+
+    // Once replacement is archived, original archived record restores cleanly
+    await updateMembershipStatus(replacement.profile.id, 'archived', {
+      reason: 'Reverting temporary duplicate'
+    });
+    const restored = await updateMembershipStatus(created.profile.id, 'active', {
+      reason: 'Confirmed primary directory record',
+      effectiveDate: '2026-12-04'
+    });
+    expect(restored.membership_status).toBe('active');
+    expect((restored as any).record_status).toBe('active');
+
+    // Update profile fields + status together via updateUnifiedMember routes through both RPCs cleanly
+    const dualEdited = await updateUnifiedMember(created.profile.id, {
+      first_name: 'Miriam',
+      last_name: 'Conteh-Sesay',
+      membership_status: 'inactive',
+      membership_status_reason: 'Sabbatical leave',
+      membership_status_effective_date: '2026-12-05'
+    });
+    expect(dualEdited.profile.last_name).toBe('Conteh-Sesay');
+    expect(dualEdited.profile.membership_status).toBe('inactive');
+
+    // Suspending portal access leaves membership status untouched
+    await updatePortalAccountStatus(created.profile.id, 'suspended');
+    const afterPortalSuspend = (await getMembersPage({ search: 'Miriam' })).items
+      .find(p => p.id === created.profile.id);
+    expect(afterPortalSuspend?.portal_access_status).toBe('suspended');
+    expect(afterPortalSuspend?.membership_status).toBe('inactive');
+
+    // Hard delete on profiles is blocked, and audit_logs writes/deletes are blocked from client queries
+    const hardDeleteAttempt = await supabase.from('profiles').delete().eq('id', created.profile.id);
+    expect(hardDeleteAttempt.error).toBeTruthy();
+    expect(hardDeleteAttempt.error?.message).toContain('cannot be deleted');
+
+    const auditTamperUpdate = await supabase.from('audit_logs').update({ action: 'tampered' }).eq('entity_id', created.profile.id);
+    expect(auditTamperUpdate.error).toBeTruthy();
+    const auditTamperDelete = await supabase.from('audit_logs').delete().eq('entity_id', created.profile.id);
+    expect(auditTamperDelete.error).toBeTruthy();
+
+    // Immutable audit trail captured all lifecycle and profile mutations
+    const auditDb = JSON.parse(memoryStorage.getItem('faithconnect_db_v2') || '{}');
+    const miriamAudits = (auditDb.audit_logs || []).filter((a: any) => a.entity_id === created.profile.id);
+    const actions = miriamAudits.map((a: any) => a.action);
+    expect(actions).toContain('member.profile.created');
+    expect(actions).toContain('member.profile.updated');
+    expect(actions).toContain('member.membership_status.archived');
+    expect(actions).toContain('member.membership_status.restored');
+    expect(actions).toContain('member.membership_status.updated');
+    const archiveAudit = miriamAudits.find((a: any) => a.action === 'member.membership_status.archived');
+    expect(archiveAudit.details.previous_status).toBe('active');
+    expect(archiveAudit.details.new_status).toBe('archived');
+    expect(archiveAudit.details.new_record_status).toBe('archived');
+    expect(archiveAudit.details.reason).toBe('Duplicate profile cleanup');
+
+    // Plain member cannot perform membership lifecycle transitions
+    await supabase.auth.signOut();
+    await supabase.auth.signInWithPassword({ email: 'member@faithconnect.church', password: 'password123' });
+    await expect(updateMembershipStatus(created.profile.id, 'active', { reason: 'Self reinstate' }))
+      .rejects.toThrow('permission to manage membership lifecycle');
   });
 });

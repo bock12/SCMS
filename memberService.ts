@@ -7,7 +7,7 @@ import {
   mapProfileInputToCanonicalUpdate,
   mapSelfProfileInputToCanonicalUpdate
 } from './memberProfileMapper';
-import { supabase } from './supabaseClient';
+import { supabase, recordMockMemberAuditLog } from './supabaseClient';
 import { supabaseDataClient, supabaseMemberIntegrationEnabled, supabaseAuthEnabled } from './supabaseIntegration';
 
 function createUuid(): string {
@@ -676,6 +676,17 @@ export async function registerUnifiedMember(
 
     if (insertError) throw insertError;
     savedRow = Array.isArray(inserted) ? inserted[0] : inserted;
+    recordMockMemberAuditLog({
+      action: 'member.profile.created',
+      entityId: savedRow.id,
+      branchId: savedRow.branch_id ?? null,
+      details: {
+        membership_status: savedRow.membership_status,
+        record_status: savedRow.record_status,
+        membership_date: savedRow.membership_date,
+        portal_access_status: savedRow.portal_access_status
+      }
+    });
   }
 
   const savedProfile = toDirectoryProfile(savedRow);
@@ -712,6 +723,50 @@ export async function registerUnifiedMember(
   };
 }
 
+export interface MembershipStatusChangeOptions {
+  reason?: string;
+  effectiveDate?: string;
+}
+
+function validateMembershipTransitionRequest(
+  currentStatus: MembershipStatus,
+  nextStatus: MembershipStatus,
+  options?: MembershipStatusChangeOptions
+): { reason: string | null; effectiveDate: string } {
+  validateMemberAttributes({ membership_status: nextStatus });
+  if (nextStatus === 'transferred') {
+    throw new Error('Member transfers must use the approved member transfer workflow.');
+  }
+  const reason = options?.reason?.trim() || null;
+  if (reason && reason.length > 500) {
+    throw new Error('Membership status reason must not exceed 500 characters.');
+  }
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const effectiveDate = options?.effectiveDate?.trim() || todayIso;
+  if (!isValidIsoDate(effectiveDate) || effectiveDate > todayIso) {
+    throw new Error('Effective date cannot be in the future.');
+  }
+  if (currentStatus === nextStatus) {
+    throw new Error(`Member is already in the ${nextStatus} membership status.`);
+  }
+  if (currentStatus === 'archived') {
+    if (nextStatus !== 'active' && nextStatus !== 'inactive') {
+      throw new Error('Archived membership records must be restored to active or inactive before other transitions.');
+    }
+    if (!reason) {
+      throw new Error('A reason is required when restoring an archived membership record.');
+    }
+  } else if (currentStatus === 'transferred') {
+    if (nextStatus !== 'active' && nextStatus !== 'inactive' && nextStatus !== 'archived') {
+      throw new Error('Transferred members must be restored to active or inactive before suspension.');
+    }
+  }
+  if ((nextStatus === 'suspended' || nextStatus === 'archived') && !reason) {
+    throw new Error('A reason is required when suspending or archiving a membership record.');
+  }
+  return { reason, effectiveDate };
+}
+
 export interface UnifiedMemberUpdateInput {
   first_name: string;
   last_name: string;
@@ -721,6 +776,8 @@ export interface UnifiedMemberUpdateInput {
   phone?: string;
   avatar_url?: string;
   membership_status?: MembershipStatus;
+  membership_status_reason?: string;
+  membership_status_effective_date?: string;
   membership_date?: string;
   is_baptized?: boolean;
   baptism_date?: string;
@@ -736,7 +793,9 @@ export interface UnifiedMemberUpdateInput {
 
 /**
  * Single unified update for a person in `profiles`.
- * Keeps membership lifecycle and portal-account lifecycle independent unless explicitly requested.
+ * Routes profile field edits through `update_member_profile` and routes any
+ * explicit membership lifecycle transition through `update_member_membership_status`.
+ * Keeps membership lifecycle and portal-account lifecycle independent.
  */
 export async function updateUnifiedMember(
   personId: string,
@@ -792,6 +851,20 @@ export async function updateUnifiedMember(
     throw new Error('A valid email address is required when Portal Access is enabled.');
   }
 
+  const shouldTransitionMembership =
+    input.membership_status !== undefined &&
+    input.membership_status !== (current.membership_status || 'active');
+  if (shouldTransitionMembership) {
+    validateMembershipTransitionRequest(
+      current.membership_status || 'active',
+      input.membership_status!,
+      {
+        reason: input.membership_status_reason,
+        effectiveDate: input.membership_status_effective_date
+      }
+    );
+  }
+
   if (!(supabaseMemberIntegrationEnabled && supabaseAuthEnabled) && input.branch_id) {
     const { data: branch, error: branchError } = await supabase
       .from('church_branches')
@@ -821,7 +894,6 @@ export async function updateUnifiedMember(
     ...(input.branch_id !== undefined ? { branch_id: input.branch_id } : {}),
     ...(input.gender !== undefined ? { gender: input.gender } : {}),
     ...(input.avatar_url !== undefined ? { avatar_url: input.avatar_url } : {}),
-    ...(input.membership_status !== undefined ? { membership_status: input.membership_status } : {}),
     ...(input.membership_date !== undefined ? { membership_date: input.membership_date } : {}),
     ...(input.is_baptized !== undefined ? { is_baptized: input.is_baptized } : {}),
     ...(input.is_baptized !== undefined ? {
@@ -847,6 +919,19 @@ export async function updateUnifiedMember(
     });
     if (error) throw error;
 
+    let savedProfile: Profile = {
+      ...unwrapRpcProfile(data),
+      primary_role: current.primary_role || 'member'
+    };
+
+    if (shouldTransitionMembership) {
+      const transitioned = await updateMembershipStatus(personId, input.membership_status!, {
+        reason: input.membership_status_reason,
+        effectiveDate: input.membership_status_effective_date
+      });
+      savedProfile = { ...transitioned, primary_role: current.primary_role || 'member' };
+    }
+
     let portalAction: LivePortalAction | undefined;
     const portalCurrentlyEnabled = Boolean(current.auth_user_id);
     if (input.enable_portal_access === true && !portalCurrentlyEnabled) {
@@ -866,10 +951,6 @@ export async function updateUnifiedMember(
     }
 
     try {
-      const savedProfile = {
-        ...unwrapRpcProfile(data),
-        primary_role: current.primary_role || 'member'
-      };
       if (!portalAction) return { profile: savedProfile };
       const portalResult = await invokeLivePortalAction(
         personId,
@@ -914,6 +995,22 @@ export async function updateUnifiedMember(
       .update(updates)
       .eq('id', personId);
     if (updateError) throw updateError;
+    const changedFields = Object.keys(updates).filter(
+      key => ((existing as any)[key] ?? null) !== ((updates as any)[key] ?? null)
+    );
+    recordMockMemberAuditLog({
+      action: 'member.profile.updated',
+      entityId: personId,
+      branchId: updates.branch_id ?? current.branch_id ?? null,
+      details: { changed_fields: changedFields }
+    });
+  }
+
+  if (shouldTransitionMembership) {
+    await updateMembershipStatus(personId, input.membership_status!, {
+      reason: input.membership_status_reason,
+      effectiveDate: input.membership_status_effective_date
+    });
   }
 
   let portalInvite: PortalInvitationInfo | undefined;
@@ -961,37 +1058,102 @@ export async function updateUnifiedMember(
   };
 }
 
-/** Updates church membership status without altering portal account status or login credentials. */
+/**
+ * Transitions church membership status (`active | inactive | suspended | archived`)
+ * via the dedicated `update_member_membership_status` RPC, synchronizing `record_status`,
+ * enforcing allowed transitions/reasons, writing immutable audit logs, and leaving portal
+ * login state and role assignments untouched.
+ */
 export async function updateMembershipStatus(
   personId: string,
-  membershipStatus: MembershipStatus
+  membershipStatus: MembershipStatus,
+  options?: MembershipStatusChangeOptions
 ): Promise<Profile> {
+  if (!personId.trim()) throw new Error('A member ID is required.');
   validateMemberAttributes({ membership_status: membershipStatus });
+  if (membershipStatus === 'transferred') {
+    throw new Error('Member transfers must use the approved member transfer workflow.');
+  }
+  const reasonTrimmed = options?.reason?.trim() || null;
+  const effectiveDateTrimmed = options?.effectiveDate?.trim() || null;
+  if (effectiveDateTrimmed) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (!isValidIsoDate(effectiveDateTrimmed) || effectiveDateTrimmed > todayIso) {
+      throw new Error('Effective date cannot be in the future.');
+    }
+  }
+
+  const rpcArgs = {
+    p_profile_id: personId,
+    p_membership_status: membershipStatus,
+    p_reason: reasonTrimmed,
+    p_effective_date: effectiveDateTrimmed
+  };
+
   if (supabaseMemberIntegrationEnabled && supabaseAuthEnabled) {
     const client = requireLiveMemberWriteClient();
-    const { data, error } = await (client as any).rpc('update_member_profile', {
-      p_profile_id: personId,
-      p_member: { membership_status: membershipStatus }
-    });
+    const { data, error } = await (client as any).rpc('update_member_membership_status', rpcArgs);
     if (error) throw error;
     return unwrapRpcProfile(data);
   }
   const { data: sessionData } = await supabase.auth.getSession();
   if (sessionData?.session?.user?.id) {
-    const { data, error } = await supabase.rpc('update_member_profile', {
-      p_profile_id: personId,
-      p_member: { membership_status: membershipStatus }
-    });
+    const { data, error } = await supabase.rpc('update_member_membership_status', rpcArgs);
     if (error) throw error;
     return unwrapRpcProfile(data);
   }
+
+  // Unauthenticated unit-test fallback with full parity against SQL rules
+  const { data: existing, error: lookupError } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', personId)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (!existing) throw new Error('Member directory record not found.');
+
+  const currentStatus = (existing.membership_status || 'active') as MembershipStatus;
+  const previousRecordStatus = (existing.record_status || (currentStatus === 'archived' ? 'archived' : 'active')) as 'active' | 'archived';
+  const { reason, effectiveDate } = validateMembershipTransitionRequest(currentStatus, membershipStatus, options);
+  if (currentStatus === 'archived') {
+    await assertUniqueContactDetails(existing.email || '', existing.phone || '', personId);
+  }
+  const nextRecordStatus = membershipStatus === 'archived' ? 'archived' : 'active';
+  const nowIso = new Date().toISOString();
+
   const { data, error } = await supabase
     .from('profiles')
-    .update({ membership_status: membershipStatus })
+    .update({
+      membership_status: membershipStatus,
+      record_status: nextRecordStatus,
+      updated_at: nowIso
+    })
     .eq('id', personId)
     .select('*')
     .single();
   if (error) throw error;
+
+  const auditAction =
+    membershipStatus === 'archived'
+      ? 'member.membership_status.archived'
+      : currentStatus === 'archived'
+      ? 'member.membership_status.restored'
+      : 'member.membership_status.updated';
+  recordMockMemberAuditLog({
+    action: auditAction,
+    entityId: personId,
+    branchId: existing.branch_id ?? null,
+    details: {
+      previous_status: currentStatus,
+      new_status: membershipStatus,
+      previous_record_status: previousRecordStatus,
+      new_record_status: nextRecordStatus,
+      reason,
+      effective_date: effectiveDate,
+      portal_access_status_preserved: existing.portal_access_status || 'not_invited'
+    }
+  });
+
   return toDirectoryProfile(data);
 }
 

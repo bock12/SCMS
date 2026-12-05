@@ -837,15 +837,41 @@ function sanitizeProfileRecord(rawProfile: any): Profile {
   } = rawProfile || {};
 
   const isCanonicalProfile = 'portal_access_status' in rest || 'record_status' in rest;
+  const membershipStatus = rest.membership_status || 'active';
   return {
     ...rest,
     email: (rest.email || '').trim().toLowerCase(),
     phone: rest.phone || '',
     auth_user_id: rest.auth_user_id !== undefined ? (rest.auth_user_id || null) : null,
     ...(!isCanonicalProfile ? { status: rest.status || 'active' } : {}),
-    membership_status: rest.membership_status || 'active',
+    membership_status: membershipStatus,
+    record_status: membershipStatus === 'archived' ? 'archived' : 'active',
     membership_date: rest.membership_date || (rest.created_at ? String(rest.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10))
   } as Profile;
+}
+
+export function recordMockMemberAuditLog(params: {
+  actorProfileId?: string | null;
+  action: string;
+  entityId: string;
+  branchId?: string | null;
+  details: Record<string, any>;
+}): void {
+  localDb = loadLocalDatabase();
+  localDb.audit_logs = [
+    ...(localDb.audit_logs || []),
+    {
+      id: createMockUuid(),
+      actor_profile_id: params.actorProfileId ?? null,
+      action: params.action,
+      entity_type: 'member_profile',
+      entity_id: params.entityId,
+      branch_id: params.branchId ?? null,
+      details: params.details,
+      created_at: new Date().toISOString()
+    }
+  ];
+  saveLocalDatabase(localDb);
 }
 
 function getStoredUsersRaw(): Record<string, { id: string; email: string; password?: string; setup_token?: string; user_metadata?: any }> {
@@ -1580,6 +1606,22 @@ class LocalQueryBuilder {
       resolve({
         data: null,
         error: { code: '42501', message: 'Use submit_stream_join_request / review_stream_join_request / enter_stream_stage / cancel_stream_join_request RPCs.' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'audit_logs' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Audit log records are append-only.' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'profiles' && this.pendingDelete) {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Church member records cannot be deleted. Archive the membership record instead.' }
       });
       return;
     }
@@ -6864,8 +6906,8 @@ export const supabase = {
         return { data: null, error: { code: '22023', message: 'Invalid gender value.' } };
       }
       const membershipStatus = payload.membership_status || 'active';
-      if (!['active', 'inactive', 'suspended', 'transferred', 'archived'].includes(membershipStatus)) {
-        return { data: null, error: { code: '22023', message: 'Invalid membership status.' } };
+      if (!['active', 'inactive', 'suspended', 'archived'].includes(membershipStatus)) {
+        return { data: null, error: { code: '22023', message: 'Invalid membership status. Transfers must use the member transfer workflow.' } };
       }
       if (payload.marital_status != null && !['Single', 'Married', 'Widowed', 'Divorced'].includes(payload.marital_status)) {
         return { data: null, error: { code: '22023', message: 'Invalid marital status.' } };
@@ -6887,6 +6929,7 @@ export const supabase = {
       if (contactErr) return { data: null, error: contactErr };
 
       const nowIso = new Date().toISOString();
+      const recordStatus = membershipStatus === 'archived' ? 'archived' : 'active';
       const created = sanitizeProfileRecord({
         id: createMockUuid(),
         auth_user_id: null,
@@ -6907,11 +6950,29 @@ export const supabase = {
         date_of_birth: payload.date_of_birth ?? null,
         marital_status: payload.marital_status ?? null,
         marriage_date: payload.marital_status === 'Married' ? (payload.marriage_date ?? null) : null,
-        record_status: 'active',
+        record_status: recordStatus,
         created_at: nowIso,
         updated_at: nowIso
       });
       localDb.profiles = [...(localDb.profiles || []), created];
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor?.id || null,
+          action: 'member.profile.created',
+          entity_type: 'member_profile',
+          entity_id: created.id,
+          branch_id: created.branch_id ?? null,
+          details: {
+            membership_status: created.membership_status,
+            record_status: recordStatus,
+            membership_date: created.membership_date,
+            portal_access_status: created.portal_access_status
+          },
+          created_at: nowIso
+        }
+      ];
       saveLocalDatabase(localDb);
       return { data: created, error: null };
     }
@@ -6924,7 +6985,7 @@ export const supabase = {
       }
       const allowedUpdateKeys = new Set([
         'first_name', 'last_name', 'branch_id', 'email', 'phone', 'gender', 'avatar_url',
-        'membership_date', 'membership_status', 'is_baptized', 'baptism_date',
+        'membership_date', 'is_baptized', 'baptism_date',
         'baptized_by_profile_id', 'baptized_by_name_snapshot', 'date_of_birth',
         'marital_status', 'marriage_date'
       ]);
@@ -6971,12 +7032,6 @@ export const supabase = {
       if (candidate.gender != null && !['male', 'female', 'other'].includes(candidate.gender)) {
         return { data: null, error: { code: '22023', message: 'Invalid gender value.' } };
       }
-      if (!['active', 'inactive', 'suspended', 'transferred', 'archived'].includes(candidate.membership_status || 'active')) {
-        return { data: null, error: { code: '22023', message: 'Invalid membership status.' } };
-      }
-      if (candidate.membership_status === 'transferred' && existing.membership_status !== 'transferred') {
-        return { data: null, error: { code: '42501', message: 'Member transfers must use the approved member transfer workflow.' } };
-      }
       if (candidate.marital_status != null && !['Single', 'Married', 'Widowed', 'Divorced'].includes(candidate.marital_status)) {
         return { data: null, error: { code: '22023', message: 'Invalid marital status.' } };
       }
@@ -6996,11 +7051,136 @@ export const supabase = {
       const contactErr = assertMockUniqueContacts(candidate.email, candidate.phone, profileId);
       if (contactErr) return { data: null, error: contactErr };
 
+      const nowIso = new Date().toISOString();
       const updated = sanitizeProfileRecord({
         ...candidate,
-        updated_at: new Date().toISOString()
+        updated_at: nowIso
       });
+      const trackedFields = [
+        'branch_id', 'first_name', 'last_name', 'email', 'phone', 'gender',
+        'avatar_url', 'membership_date', 'is_baptized', 'baptism_date',
+        'baptized_by_name_snapshot', 'date_of_birth', 'marital_status', 'marriage_date'
+      ];
+      const changedFields: string[] = [];
+      const changes: Record<string, any> = {};
+      for (const field of trackedFields) {
+        const beforeVal = existing[field] ?? null;
+        const afterVal = (updated as any)[field] ?? null;
+        if (beforeVal !== afterVal) {
+          changedFields.push(field);
+          changes[field] = field === 'avatar_url'
+            ? { changed: true }
+            : { before: beforeVal, after: afterVal };
+        }
+      }
       localDb.profiles = (localDb.profiles || []).map((p: any) => (p.id === profileId ? updated : p));
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor?.id || null,
+          action: 'member.profile.updated',
+          entity_type: 'member_profile',
+          entity_id: updated.id,
+          branch_id: updated.branch_id ?? null,
+          details: { changed_fields: changedFields, changes },
+          created_at: nowIso
+        }
+      ];
+      saveLocalDatabase(localDb);
+      return { data: updated, error: null };
+    }
+
+    if (functionName === 'update_member_membership_status') {
+      const profileId = args.p_profile_id;
+      const nextStatusRaw = args.p_membership_status;
+      const reasonRaw = args.p_reason;
+      const effectiveDateRaw = args.p_effective_date;
+      if (!profileId) {
+        return { data: null, error: { code: '22023', message: 'A member ID is required.' } };
+      }
+      const nextStatus = String(nextStatusRaw || '').trim().toLowerCase();
+      if (!['active', 'inactive', 'suspended', 'transferred', 'archived'].includes(nextStatus)) {
+        return { data: null, error: { code: '22023', message: 'Invalid membership status.' } };
+      }
+      if (nextStatus === 'transferred') {
+        return { data: null, error: { code: '42501', message: 'Member transfers must use the approved member transfer workflow.' } };
+      }
+      const reason = reasonRaw ? String(reasonRaw).trim() || null : null;
+      if (reason && reason.length > 500) {
+        return { data: null, error: { code: '22023', message: 'Membership status reason must not exceed 500 characters.' } };
+      }
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const effectiveDate = effectiveDateRaw ? String(effectiveDateRaw).trim() : todayIso;
+      if (!isMockIsoDate(effectiveDate) || effectiveDate > todayIso) {
+        return { data: null, error: { code: '22023', message: 'Effective date cannot be in the future.' } };
+      }
+      const existing = (localDb.profiles || []).find((p: any) => p.id === profileId);
+      if (!existing) {
+        return { data: null, error: { code: '23503', message: 'Member directory record not found.' } };
+      }
+      if (!actorHasProfilePermission('manage_members', existing.branch_id ?? null)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to manage membership lifecycle in this branch.' } };
+      }
+      const previousStatus = existing.membership_status || 'active';
+      const previousRecordStatus = existing.record_status || (previousStatus === 'archived' ? 'archived' : 'active');
+      if (previousStatus === nextStatus) {
+        return { data: null, error: { code: '22023', message: `Member is already in the ${nextStatus} membership status.` } };
+      }
+      if (previousStatus === 'archived') {
+        if (nextStatus !== 'active' && nextStatus !== 'inactive') {
+          return { data: null, error: { code: '22023', message: 'Archived membership records must be restored to active or inactive before other transitions.' } };
+        }
+        if (!reason) {
+          return { data: null, error: { code: '22023', message: 'A reason is required when restoring an archived membership record.' } };
+        }
+        const restoreContactErr = assertMockUniqueContacts(existing.email || null, existing.phone || null, profileId);
+        if (restoreContactErr) return { data: null, error: restoreContactErr };
+      } else if (previousStatus === 'transferred') {
+        if (!['active', 'inactive', 'archived'].includes(nextStatus)) {
+          return { data: null, error: { code: '22023', message: 'Transferred members must be restored to active or inactive before suspension.' } };
+        }
+      }
+      if ((nextStatus === 'suspended' || nextStatus === 'archived') && !reason) {
+        return { data: null, error: { code: '22023', message: 'A reason is required when suspending or archiving a membership record.' } };
+      }
+
+      const nextRecordStatus = nextStatus === 'archived' ? 'archived' : 'active';
+      const nowIso = new Date().toISOString();
+      const updated = sanitizeProfileRecord({
+        ...existing,
+        membership_status: nextStatus,
+        record_status: nextRecordStatus,
+        updated_at: nowIso
+      });
+      const auditAction =
+        nextStatus === 'archived'
+          ? 'member.membership_status.archived'
+          : previousStatus === 'archived'
+          ? 'member.membership_status.restored'
+          : 'member.membership_status.updated';
+      localDb.profiles = (localDb.profiles || []).map((p: any) => (p.id === profileId ? updated : p));
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor?.id || null,
+          action: auditAction,
+          entity_type: 'member_profile',
+          entity_id: updated.id,
+          branch_id: updated.branch_id ?? null,
+          details: {
+            previous_status: previousStatus,
+            new_status: updated.membership_status,
+            previous_record_status: previousRecordStatus,
+            new_record_status: nextRecordStatus,
+            reason,
+            effective_date: effectiveDate,
+            portal_access_status_preserved: updated.portal_access_status
+          },
+          created_at: nowIso
+        }
+      ];
       saveLocalDatabase(localDb);
       return { data: updated, error: null };
     }

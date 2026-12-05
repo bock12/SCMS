@@ -820,6 +820,12 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
   const [viewingUser, setViewingUser] = useState<Profile | null>(null);
   const [portalInviteModal, setPortalInviteModal] = useState<{ name: string; invite: PortalInvitationInfo } | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [lifecycleTarget, setLifecycleTarget] = useState<Profile | null>(null);
+  const [lifecycleNextStatus, setLifecycleNextStatus] = useState<MembershipStatus>('archived');
+  const [lifecycleReason, setLifecycleReason] = useState('');
+  const [lifecycleEffectiveDate, setLifecycleEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [lifecycleError, setLifecycleError] = useState<string | null>(null);
+  const [lifecycleSaving, setLifecycleSaving] = useState(false);
 
   // Form Fields State
   const [formFirstName, setFormFirstName] = useState('');
@@ -830,6 +836,8 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
   const [formBranchId, setFormBranchId] = useState('');
   const [formMembershipDate, setFormMembershipDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [formMembershipStatus, setFormMembershipStatus] = useState<MembershipStatus>('active');
+  const [formMembershipReason, setFormMembershipReason] = useState('');
+  const [formMembershipEffectiveDate, setFormMembershipEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [formStatus, setFormStatus] = useState<PortalAccountStatus>('active');
   const [formAvatar, setFormAvatar] = useState('');
   const [formIsBaptized, setFormIsBaptized] = useState(false);
@@ -942,6 +950,8 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     setFormBranchId(activeBranches[0]?.id || '');
     setFormMembershipDate(new Date().toISOString().slice(0, 10));
     setFormMembershipStatus('active');
+    setFormMembershipReason('');
+    setFormMembershipEffectiveDate(new Date().toISOString().slice(0, 10));
     setFormStatus('active');
     setFormAvatar('');
     setFormIsBaptized(false);
@@ -989,6 +999,8 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     setFormBranchId(user.branch_id || '');
     setFormMembershipDate(user.membership_date || (user.created_at ? user.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10)));
     setFormMembershipStatus(user.membership_status || 'active');
+    setFormMembershipReason('');
+    setFormMembershipEffectiveDate(new Date().toISOString().slice(0, 10));
     setFormStatus(user.portal_access_status === 'suspended' || user.status === 'suspended' ? 'suspended' : 'active');
     setFormAvatar(user.avatar_url || '');
     setFormIsBaptized(Boolean(user.is_baptized));
@@ -1055,6 +1067,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     setFormError(null);
     setSaving(true);
     try {
+      const statusChanged = formMembershipStatus !== (editingUser.membership_status || 'active');
       const result = await updateUnifiedMember(editingUser.id, {
         first_name: formFirstName,
         last_name: formLastName,
@@ -1064,6 +1077,10 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
         phone: formPhone,
         avatar_url: formAvatar || editingUser.avatar_url,
         membership_status: formMembershipStatus,
+        ...(statusChanged ? {
+          membership_status_reason: formMembershipReason.trim() || undefined,
+          membership_status_effective_date: formMembershipEffectiveDate || undefined
+        } : {}),
         membership_date: formMembershipDate,
         portal_status: hasPortalAccess(editingUser) ? formStatus : undefined,
         is_baptized: formIsBaptized,
@@ -1104,15 +1121,30 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     }
   };
 
-  const handleSoftDelete = async (user: Profile) => {
-    setLoadError(null);
+  const openLifecycleModal = (user: Profile, nextStatus: MembershipStatus) => {
+    setLifecycleTarget(user);
+    setLifecycleNextStatus(nextStatus);
+    setLifecycleReason('');
+    setLifecycleEffectiveDate(new Date().toISOString().slice(0, 10));
+    setLifecycleError(null);
+  };
+
+  const handleConfirmLifecycleTransition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lifecycleTarget) return;
+    setLifecycleError(null);
+    setLifecycleSaving(true);
     try {
-      const isArchived = (user.status || 'active') === 'archived';
-      const newStatus: PortalAccountStatus = isArchived ? 'active' : 'archived';
-      await updatePortalAccountStatus(user.id, newStatus);
+      await updateMembershipStatus(lifecycleTarget.id, lifecycleNextStatus, {
+        reason: lifecycleReason.trim() || undefined,
+        effectiveDate: lifecycleEffectiveDate || undefined
+      });
+      setLifecycleTarget(null);
       await fetchUsers(page);
     } catch (err: any) {
-      setLoadError(err?.message || 'Unable to update member portal archive status.');
+      setLifecycleError(err?.message || 'Unable to update church membership status.');
+    } finally {
+      setLifecycleSaving(false);
     }
   };
 
@@ -1167,7 +1199,8 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
       {userList.map((user) => {
         const isSuspended = user.portal_access_status === 'suspended' || user.status === 'suspended';
-        const isArchived = user.membership_status === 'archived' || user.status === 'archived';
+        const membershipStatus = user.membership_status || 'active';
+        const isArchived = membershipStatus === 'archived';
         const isBaptized = Boolean(user.is_baptized);
         const bDate = user.baptism_date;
         const hasLogin = hasPortalAccess(user);
@@ -1197,14 +1230,20 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                       <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-indigo-50 text-indigo-700 border border-indigo-100">
                         {getAssignedRoleNames(user.id).join(', ') || 'No system role assigned'}
                       </span>
-                      {isSuspended && (
-                        <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-rose-100 text-rose-700">
-                          Suspended
+                      {membershipStatus !== 'active' && (
+                        <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
+                          membershipStatus === 'suspended'
+                            ? 'bg-rose-100 text-rose-700'
+                            : membershipStatus === 'transferred'
+                              ? 'bg-sky-100 text-sky-700'
+                              : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          Membership: {membershipStatus}
                         </span>
                       )}
-                      {isArchived && (
-                        <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-amber-100 text-amber-800">
-                          Archived
+                      {hasLogin && isSuspended && (
+                        <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-rose-100 text-rose-700">
+                          Portal Suspended
                         </span>
                       )}
                     </div>
@@ -1285,13 +1324,24 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                   <button
                     type="button"
                     onClick={() => handleToggleSuspend(user)}
+                    title={isSuspended ? 'Restore Portal Login' : 'Suspend Portal Login'}
                     className={`flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 font-bold rounded-lg text-xs transition-colors cursor-pointer text-center ${
                       isSuspended ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
                     }`}
                   >
-                    {isSuspended ? 'Unsuspend' : 'Suspend'}
+                    {isSuspended ? 'Restore Login' : 'Suspend Login'}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => openLifecycleModal(user, isArchived ? 'active' : 'archived')}
+                  title={isArchived ? 'Restore Membership Record' : 'Archive Membership Record'}
+                  className={`flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 font-bold rounded-lg text-xs transition-colors cursor-pointer text-center ${
+                    isArchived ? 'bg-amber-100 text-amber-900 hover:bg-amber-200' : 'bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-800'
+                  }`}
+                >
+                  {isArchived ? 'Restore' : 'Archive'}
+                </button>
               </div>
             </div>
           </div>
@@ -1740,7 +1790,8 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                 <tbody className="divide-y divide-slate-100">
                   {filteredUsers.map((user) => {
                     const isSuspended = user.portal_access_status === 'suspended' || user.status === 'suspended';
-                    const isArchived = user.membership_status === 'archived' || user.status === 'archived';
+                    const membershipStatus = user.membership_status || 'active';
+                    const isArchived = membershipStatus === 'archived';
                     const isBaptized = Boolean(user.is_baptized);
                     const bDate = user.baptism_date;
                     const hasLogin = hasPortalAccess(user);
@@ -1765,9 +1816,9 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                             <div>
                               <div className="font-extrabold text-slate-900 text-sm flex items-center gap-1.5">
                                 {user.first_name} {user.last_name}
-                                {isSuspended && (
+                                {hasLogin && isSuspended && (
                                   <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-rose-100 text-rose-700">
-                                    Suspended
+                                    Portal Suspended
                                   </span>
                                 )}
                                 {isArchived && (
@@ -1777,7 +1828,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                                 )}
                               </div>
                               <span className="text-[10px] text-indigo-600 font-bold uppercase tracking-wide">
-                                Membership: {(user.membership_status || 'active').toUpperCase()}
+                                Membership: {membershipStatus.toUpperCase()}
                               </span>
                             </div>
                           </div>
@@ -1849,23 +1900,25 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                               <Edit size={16} />
                             </button>
 
-                            <button
-                              type="button"
-                              onClick={() => handleToggleSuspend(user)}
-                              title={isSuspended ? "Reactivate Member" : "Suspend Member"}
-                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                isSuspended ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100' : 'text-slate-400 hover:text-rose-600 hover:bg-slate-100'
-                              }`}
-                            >
-                              <ShieldAlert size={16} />
-                            </button>
+                            {hasLogin && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSuspend(user)}
+                                title={isSuspended ? "Restore Portal Login" : "Suspend Portal Login"}
+                                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                  isSuspended ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100' : 'text-slate-400 hover:text-rose-600 hover:bg-slate-100'
+                                }`}
+                              >
+                                <ShieldAlert size={16} />
+                              </button>
+                            )}
 
                             <button
                               type="button"
-                              onClick={() => handleSoftDelete(user)}
-                              title={isArchived ? "Restore Member" : "Soft Delete Member"}
+                              onClick={() => openLifecycleModal(user, isArchived ? 'active' : 'archived')}
+                              title={isArchived ? "Restore Membership Record" : "Archive Membership Record"}
                               className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                isArchived ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-slate-400 hover:text-rose-600 hover:bg-slate-100'
+                                isArchived ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-slate-400 hover:text-amber-700 hover:bg-slate-100'
                               }`}
                             >
                               <Trash2 size={16} />
@@ -2089,12 +2142,46 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                     >
                       <option value="active">Active Member</option>
                       <option value="inactive">Inactive</option>
-                      <option value="suspended">Suspended</option>
-                      <option value="transferred">Transferred</option>
+                      <option value="suspended" disabled={Boolean(editingUser && editingUser.membership_status === 'archived')}>
+                        Suspended{editingUser?.membership_status === 'archived' ? ' (Restore first)' : ''}
+                      </option>
+                      <option value="transferred" disabled={!editingUser || editingUser.membership_status !== 'transferred'}>
+                        Transferred (use Transfer workflow)
+                      </option>
                       <option value="archived">Archived</option>
                     </select>
                   </div>
                 </div>
+                {editingUser && formMembershipStatus !== (editingUser.membership_status || 'active') && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-emerald-200/70">
+                    <div>
+                      <label className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider block mb-1">
+                        Status Change Reason {formMembershipStatus === 'suspended' || formMembershipStatus === 'archived' || editingUser.membership_status === 'archived' ? '*' : '(Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        required={formMembershipStatus === 'suspended' || formMembershipStatus === 'archived' || editingUser.membership_status === 'archived'}
+                        maxLength={500}
+                        placeholder="Record reason for membership status change"
+                        value={formMembershipReason}
+                        onChange={(e) => setFormMembershipReason(e.target.value)}
+                        className="w-full min-h-[40px] sm:min-h-0 p-2.5 bg-white border border-emerald-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider block mb-1">
+                        Effective Date
+                      </label>
+                      <input
+                        type="date"
+                        max={new Date().toISOString().slice(0, 10)}
+                        value={formMembershipEffectiveDate}
+                        onChange={(e) => setFormMembershipEffectiveDate(e.target.value)}
+                        className="w-full min-h-[40px] sm:min-h-0 p-2.5 bg-white border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Avatar Selection & Photo Upload Section */}
@@ -2286,7 +2373,7 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                       >
                         <option value="active">Active</option>
                         <option value="suspended">Suspended</option>
-                        <option value="archived">Archived</option>
+                        <option value="archived">Revoke Portal Login</option>
                       </select>
                     </div>
                   </div>
@@ -2487,6 +2574,96 @@ const UsersTab = ({ canManageRoles }: { canManageRoles: boolean }) => {
                 Done
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- MEMBERSHIP ARCHIVE / RESTORE MODAL --- */}
+      {lifecycleTarget && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-6 pt-6 sm:pt-20 pb-8 sm:pb-10 z-[105] overflow-y-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 max-w-md w-full p-4 sm:p-6 shadow-2xl space-y-4 my-auto">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-slate-900">
+                  {lifecycleNextStatus === 'archived' ? 'Archive Membership Record' : 'Restore Membership Record'}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {lifecycleTarget.first_name} {lifecycleTarget.last_name} · Historical transfers and portal history remain intact.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={lifecycleSaving}
+                aria-label="Close lifecycle dialog"
+                onClick={() => setLifecycleTarget(null)}
+                className="min-w-[36px] min-h-[36px] p-1.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 cursor-pointer flex items-center justify-center shrink-0"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmLifecycleTransition} className="space-y-3.5 text-xs">
+              {lifecycleError && (
+                <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl font-semibold flex items-start gap-2">
+                  <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                  <span>{lifecycleError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="text-[10px] font-extrabold uppercase text-slate-500 tracking-wider block mb-1">
+                  Reason *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  maxLength={500}
+                  value={lifecycleReason}
+                  onChange={(e) => setLifecycleReason(e.target.value)}
+                  placeholder={lifecycleNextStatus === 'archived'
+                    ? 'e.g. Relocated, merged duplicate directory record, or requested removal'
+                    : 'e.g. Returned to active congregation'}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-extrabold uppercase text-slate-500 tracking-wider block mb-1">
+                  Effective Date
+                </label>
+                <input
+                  type="date"
+                  max={new Date().toISOString().slice(0, 10)}
+                  value={lifecycleEffectiveDate}
+                  onChange={(e) => setLifecycleEffectiveDate(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={lifecycleSaving}
+                  onClick={() => setLifecycleTarget(null)}
+                  className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={lifecycleSaving}
+                  className={`w-full sm:w-auto min-h-[42px] sm:min-h-0 px-5 py-2 text-white font-black rounded-xl cursor-pointer disabled:opacity-60 ${
+                    lifecycleNextStatus === 'archived' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                >
+                  {lifecycleSaving
+                    ? 'Saving...'
+                    : lifecycleNextStatus === 'archived'
+                      ? 'Archive Record'
+                      : 'Restore Active Membership'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

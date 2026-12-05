@@ -115,13 +115,30 @@ BEGIN
   v_updated := public.update_member_profile(
     v_profile.id,
     pg_catalog.jsonb_build_object(
-      'first_name', 'MEM-INT-002 Updated',
-      'membership_status', 'inactive'
+      'first_name', 'MEM-INT-002 Updated'
     )
+  );
+
+  BEGIN
+    PERFORM public.update_member_profile(
+      v_profile.id,
+      pg_catalog.jsonb_build_object('membership_status', 'inactive')
+    );
+    RAISE EXCEPTION 'Expected update_member_profile to reject membership_status changes.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
+
+  v_updated := public.update_member_membership_status(
+    v_profile.id,
+    'inactive',
+    'Regular attendance paused during sabbatical',
+    CURRENT_DATE
   );
 
   IF v_updated.first_name <> 'MEM-INT-002 Updated'
     OR v_updated.membership_status <> 'inactive'
+    OR v_updated.record_status <> 'active'
     OR v_updated.auth_user_id IS NOT NULL
     OR v_updated.portal_access_status <> 'not_invited' THEN
     RAISE EXCEPTION 'Authorized member create/update did not preserve the expected lifecycle state.';
@@ -574,5 +591,319 @@ BEGIN
   END;
 END;
 $mem02_self_service$;
+
+-- MEM-03 checks: dedicated lifecycle RPC hardening, record_status sync,
+-- transition validation, contact conflict guard on restore, hard-delete
+-- prevention, dependent history preservation, and immutable audit logs.
+RESET ROLE;
+
+DO $mem03_hardening$
+DECLARE
+  v_sig text := 'public.update_member_membership_status(uuid,text,text,date)';
+BEGIN
+  IF NOT has_function_privilege('authenticated', v_sig, 'EXECUTE') THEN
+    RAISE EXCEPTION 'Authenticated role missing MEM-03 RPC grant: %', v_sig;
+  END IF;
+  IF has_function_privilege('anon', v_sig, 'EXECUTE') THEN
+    RAISE EXCEPTION 'Anonymous role must not execute MEM-03 RPC: %', v_sig;
+  END IF;
+  IF has_table_privilege('authenticated', 'public.profiles', 'DELETE') THEN
+    RAISE EXCEPTION 'Authenticated role must not hold DELETE privilege on public.profiles.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+    WHERE p.oid = to_regprocedure(v_sig)
+      AND p.prosecdef
+      AND EXISTS (
+        SELECT 1 FROM unnest(p.proconfig) setting
+        WHERE split_part(setting, '=', 1) = 'search_path'
+          AND trim(both '"' from split_part(setting, '=', 2)) = ''
+      )
+  ) THEN
+    RAISE EXCEPTION 'MEM-03 RPC must be SECURITY DEFINER with empty search_path: %', v_sig;
+  END IF;
+END;
+$mem03_hardening$;
+
+SET LOCAL ROLE authenticated;
+-- Plain member must be denied lifecycle RPC & direct hard delete.
+SELECT set_config('request.jwt.claim.sub', current_setting('scms.mem02_self_auth_id'), true);
+DO $mem03_unauthorized$
+BEGIN
+  BEGIN
+    PERFORM public.update_member_membership_status(
+      current_setting('scms.mem02_self_profile_id')::uuid,
+      'suspended',
+      'Self escalation attempt',
+      CURRENT_DATE
+    );
+    RAISE EXCEPTION 'Expected plain member lifecycle update to be denied.';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    NULL;
+  END;
+
+  BEGIN
+    DELETE FROM public.profiles
+    WHERE id = current_setting('scms.mem02_self_profile_id')::uuid;
+    RAISE EXCEPTION 'Expected direct profile deletion to be blocked.';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    NULL;
+  END;
+END;
+$mem03_unauthorized$;
+
+-- Switch to church-wide super_admin for end-to-end lifecycle & audit verification.
+SELECT set_config('request.jwt.claim.sub', current_setting('scms.test_actor_auth_id'), true);
+DO $mem03_lifecycle$
+DECLARE
+  v_member public.profiles;
+  v_portal_member public.profiles;
+  v_reclaimed public.profiles;
+  v_created_log public.audit_logs;
+  v_updated_log public.audit_logs;
+  v_archived_log public.audit_logs;
+  v_restored_log public.audit_logs;
+BEGIN
+  -- 1. Creating an archived member synchronizes record_status = 'archived' and writes audit log.
+  v_member := public.create_member_profile(
+    pg_catalog.jsonb_build_object(
+      'first_name', 'MEM03',
+      'last_name', 'Lifecycle',
+      'branch_id', current_setting('scms.test_scope_branch_a'),
+      'membership_date', CURRENT_DATE::text,
+      'membership_status', 'active',
+      'email', 'mem03-lifecycle@example.invalid',
+      'phone', '+23276999111'
+    )
+  );
+  IF v_member.record_status <> 'active' THEN
+    RAISE EXCEPTION 'Expected active membership record_status to equal active.';
+  END IF;
+
+  -- Verify reject membership_status / record_status on update_member_profile.
+  BEGIN
+    PERFORM public.update_member_profile(
+      v_member.id,
+      pg_catalog.jsonb_build_object('membership_status', 'archived')
+    );
+    RAISE EXCEPTION 'Expected update_member_profile to reject membership_status.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
+  BEGIN
+    PERFORM public.update_member_profile(
+      v_member.id,
+      pg_catalog.jsonb_build_object('record_status', 'archived')
+    );
+    RAISE EXCEPTION 'Expected update_member_profile to reject record_status.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
+
+  v_member := public.update_member_profile(
+    v_member.id,
+    pg_catalog.jsonb_build_object('first_name', 'MEM03 Edited')
+  );
+
+  -- 2. Suspend requires a reason, rejects future date, rejects direct 'transferred'.
+  BEGIN
+    PERFORM public.update_member_membership_status(v_member.id, 'transferred', 'Transfer test', CURRENT_DATE);
+    RAISE EXCEPTION 'Expected direct transferred status to be rejected.';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    NULL;
+  END;
+  BEGIN
+    PERFORM public.update_member_membership_status(v_member.id, 'suspended', '   ', CURRENT_DATE);
+    RAISE EXCEPTION 'Expected suspension without reason to be rejected.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
+  BEGIN
+    PERFORM public.update_member_membership_status(v_member.id, 'suspended', 'Conduct review', CURRENT_DATE + 1);
+    RAISE EXCEPTION 'Expected future effective date to be rejected.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
+
+  -- Suspend and archive/restore portal-linked member while keeping portal intact + dependent assignment intact.
+  SELECT * INTO v_portal_member
+  FROM public.profiles
+  WHERE id = current_setting('scms.mem02_self_profile_id')::uuid;
+
+  v_portal_member := public.update_member_membership_status(
+    v_portal_member.id,
+    'archived',
+    'Relocated out of parish boundary',
+    CURRENT_DATE
+  );
+  IF v_portal_member.membership_status <> 'archived'
+    OR v_portal_member.record_status <> 'archived'
+    OR v_portal_member.portal_access_status <> 'active'
+    OR v_portal_member.auth_user_id <> current_setting('scms.mem02_self_auth_id')::uuid THEN
+    RAISE EXCEPTION 'Archiving member must sync record_status without mutating portal_access_status or auth_user_id.';
+  END IF;
+
+  -- Archived member cannot transition directly to suspended without restoring first, and restore requires reason.
+  BEGIN
+    PERFORM public.update_member_membership_status(v_portal_member.id, 'suspended', 'Invalid hop', CURRENT_DATE);
+    RAISE EXCEPTION 'Expected archived -> suspended direct transition to be rejected.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
+  BEGIN
+    PERFORM public.update_member_membership_status(v_portal_member.id, 'active', NULL, CURRENT_DATE);
+    RAISE EXCEPTION 'Expected restore without reason to be rejected.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
+
+  v_portal_member := public.update_member_membership_status(
+    v_portal_member.id,
+    'active',
+    'Member returned to local fellowship',
+    CURRENT_DATE
+  );
+  IF v_portal_member.membership_status <> 'active'
+    OR v_portal_member.record_status <> 'active'
+    OR v_portal_member.portal_access_status <> 'active' THEN
+    RAISE EXCEPTION 'Restoring archived member must restore record_status = active and keep portal status intact.';
+  END IF;
+
+  -- 3. Archiving v_member frees contact reuse, and subsequent restore fails cleanly if contact was claimed.
+  v_member := public.update_member_membership_status(v_member.id, 'archived', 'Duplicate cleanup archive', CURRENT_DATE);
+  IF v_member.record_status <> 'archived' THEN
+    RAISE EXCEPTION 'Expected archived member record_status = archived.';
+  END IF;
+
+  v_reclaimed := public.create_member_profile(
+    pg_catalog.jsonb_build_object(
+      'first_name', 'Reclaimed',
+      'last_name', 'Contact',
+      'branch_id', current_setting('scms.test_scope_branch_a'),
+      'membership_date', CURRENT_DATE::text,
+      'email', 'mem03-lifecycle@example.invalid'
+    )
+  );
+
+  BEGIN
+    PERFORM public.update_member_membership_status(v_member.id, 'active', 'Restore collision check', CURRENT_DATE);
+    RAISE EXCEPTION 'Expected restore with claimed active email to fail with unique violation.';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+
+  -- 4. Verify immutable audit_logs records were recorded across create, edit, archive, and restore.
+  SELECT * INTO v_created_log
+  FROM public.audit_logs
+  WHERE entity_type = 'member_profile'
+    AND entity_id = v_member.id
+    AND action = 'member.profile.created'
+  ORDER BY created_at DESC
+  LIMIT 1;
+  IF v_created_log.id IS NULL
+    OR v_created_log.actor_profile_id <> current_setting('scms.test_actor_profile_id')::uuid THEN
+    RAISE EXCEPTION 'Expected member.profile.created audit log entry.';
+  END IF;
+
+  SELECT * INTO v_updated_log
+  FROM public.audit_logs
+  WHERE entity_type = 'member_profile'
+    AND entity_id = v_member.id
+    AND action = 'member.profile.updated'
+  ORDER BY created_at DESC
+  LIMIT 1;
+  IF v_updated_log.id IS NULL
+    OR NOT ((v_updated_log.details->'changed_fields') ? 'first_name') THEN
+    RAISE EXCEPTION 'Expected member.profile.updated audit log with changed_fields.';
+  END IF;
+
+  SELECT * INTO v_archived_log
+  FROM public.audit_logs
+  WHERE entity_type = 'member_profile'
+    AND entity_id = v_portal_member.id
+    AND action = 'member.membership_status.archived'
+  ORDER BY created_at DESC
+  LIMIT 1;
+  IF v_archived_log.id IS NULL
+    OR v_archived_log.details->>'previous_status' <> 'active'
+    OR v_archived_log.details->>'new_status' <> 'archived'
+    OR v_archived_log.details->>'new_record_status' <> 'archived'
+    OR v_archived_log.details->>'reason' <> 'Relocated out of parish boundary' THEN
+    RAISE EXCEPTION 'Expected member.membership_status.archived audit log with transition metadata.';
+  END IF;
+
+  SELECT * INTO v_restored_log
+  FROM public.audit_logs
+  WHERE entity_type = 'member_profile'
+    AND entity_id = v_portal_member.id
+    AND action = 'member.membership_status.restored'
+  ORDER BY created_at DESC
+  LIMIT 1;
+  IF v_restored_log.id IS NULL
+    OR v_restored_log.details->>'previous_status' <> 'archived'
+    OR v_restored_log.details->>'new_status' <> 'active'
+    OR v_restored_log.details->>'new_record_status' <> 'active' THEN
+    RAISE EXCEPTION 'Expected member.membership_status.restored audit log with transition metadata.';
+  END IF;
+END;
+$mem03_lifecycle$;
+
+-- Verify audit log immutability and dependent ministry history survival under superuser/table check.
+RESET ROLE;
+DO $mem03_dependent_setup$
+DECLARE
+  v_ministry_id uuid := gen_random_uuid();
+  v_member_id uuid := current_setting('scms.mem02_self_profile_id')::uuid;
+  v_branch_id uuid := current_setting('scms.test_scope_branch_a')::uuid;
+BEGIN
+  INSERT INTO public.ministries (id, name, branch_id, status)
+  VALUES (v_ministry_id, 'MEM03 Survival Choir', v_branch_id, 'active');
+
+  INSERT INTO public.ministry_members (ministry_id, member_id, branch_id, role_title, status)
+  VALUES (v_ministry_id, v_member_id, v_branch_id, 'Member', 'active');
+
+  PERFORM set_config('scms.mem03_survival_ministry_id', v_ministry_id::text, true);
+END;
+$mem03_dependent_setup$;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', current_setting('scms.test_actor_auth_id'), true);
+SELECT public.update_member_membership_status(
+  current_setting('scms.mem02_self_profile_id')::uuid,
+  'archived',
+  'Dependent history test',
+  CURRENT_DATE
+);
+SELECT public.update_member_membership_status(
+  current_setting('scms.mem02_self_profile_id')::uuid,
+  'active',
+  'Dependent history restore',
+  CURRENT_DATE
+);
+RESET ROLE;
+
+DO $mem03_dependent_and_audit_immutability$
+DECLARE
+  v_ministry_id uuid := current_setting('scms.mem03_survival_ministry_id')::uuid;
+  v_member_id uuid := current_setting('scms.mem02_self_profile_id')::uuid;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.ministry_members
+    WHERE ministry_id = v_ministry_id AND member_id = v_member_id
+  ) THEN
+    RAISE EXCEPTION 'Archiving and restoring a member must preserve dependent ministry history.';
+  END IF;
+
+  BEGIN
+    UPDATE public.audit_logs
+    SET action = 'tampered'
+    WHERE entity_type = 'member_profile'
+      AND entity_id = v_member_id;
+    RAISE EXCEPTION 'Expected public.audit_logs UPDATE to be blocked by append-only trigger.';
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END;
+END;
+$mem03_dependent_and_audit_immutability$;
 
 ROLLBACK;

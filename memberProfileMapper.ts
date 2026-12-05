@@ -51,6 +51,7 @@ export function mapCanonicalProfileToProfile(row: CanonicalProfileRow): Profile 
     status: legacyPortalStatus(portalAccessStatus),
     portal_access_status: portalAccessStatus,
     membership_status: membershipStatus(row.membership_status),
+    record_status: row.record_status === 'archived' || row.membership_status === 'archived' ? 'archived' : 'active',
     membership_date: row.membership_date ?? undefined,
     created_at: row.created_at,
     is_baptized: row.is_baptized,
@@ -103,12 +104,12 @@ export function mapProfileInputToCanonicalInsert(input: {
     marital_status: input.marital_status ?? null,
     marriage_date: input.marriage_date ?? null,
     portal_access_status: 'not_invited',
-    record_status: 'active',
+    record_status: input.membership_status === 'archived' ? 'archived' : 'active',
     auth_user_id: null
   };
 }
 
-/** Whitelist of editable person/membership fields; auth and role fields are excluded. */
+/** Whitelist of editable person/directory fields; membership lifecycle, auth, and role fields are excluded. */
 export function mapProfileInputToCanonicalUpdate(input: Partial<{
   first_name: string;
   last_name: string;
@@ -118,7 +119,6 @@ export function mapProfileInputToCanonicalUpdate(input: Partial<{
   gender: string | null;
   avatar_url: string | null;
   membership_date: string | null;
-  membership_status: string;
   is_baptized: boolean;
   baptism_date: string | null;
   baptized_by_profile_id: string | null;
@@ -136,7 +136,6 @@ export function mapProfileInputToCanonicalUpdate(input: Partial<{
   if (input.gender !== undefined) update.gender = input.gender;
   if (input.avatar_url !== undefined) update.avatar_url = input.avatar_url;
   if (input.membership_date !== undefined) update.membership_date = input.membership_date;
-  if (input.membership_status !== undefined) update.membership_status = input.membership_status;
   if (input.is_baptized !== undefined) update.is_baptized = input.is_baptized;
   if (input.baptism_date !== undefined) update.baptism_date = input.baptism_date;
   if (input.baptized_by_profile_id !== undefined) update.baptized_by_profile_id = input.baptized_by_profile_id;

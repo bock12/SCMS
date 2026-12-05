@@ -220,7 +220,9 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
 
     // Reactivate portal, then suspend church membership -> roster updates blocked, removal still allowed
     await updatePortalAccountStatus(created.profile.id, 'active');
-    await updateMembershipStatus(created.profile.id, 'suspended');
+    await updateMembershipStatus(created.profile.id, 'suspended', {
+      reason: 'Under branch disciplinary review'
+    });
 
     await expect(
       updateMinistryMember(assignment.id, { role_title: 'Audio Lead' })

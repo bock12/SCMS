@@ -1961,6 +1961,8 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
   // Section 2: Church Membership Information
   const [formBranchId, setFormBranchId] = useState('');
   const [formMembershipStatus, setFormMembershipStatus] = useState<MembershipStatus>('active');
+  const [formMembershipReason, setFormMembershipReason] = useState('');
+  const [formMembershipEffectiveDate, setFormMembershipEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [formMembershipDate, setFormMembershipDate] = useState(new Date().toISOString().slice(0, 10));
   const [formIsBaptized, setFormIsBaptized] = useState(false);
   const [formBaptismDate, setFormBaptismDate] = useState('');
@@ -1969,6 +1971,14 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
   // Section 3: Portal Account (Optional)
   const [formEnablePortal, setFormEnablePortal] = useState(false);
   const [formPortalStatus, setFormPortalStatus] = useState<PortalAccountStatus>('active');
+
+  // Membership Archive / Restore Modal
+  const [lifecycleTarget, setLifecycleTarget] = useState<Profile | null>(null);
+  const [lifecycleNextStatus, setLifecycleNextStatus] = useState<MembershipStatus>('archived');
+  const [lifecycleReason, setLifecycleReason] = useState('');
+  const [lifecycleEffectiveDate, setLifecycleEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [lifecycleError, setLifecycleError] = useState('');
+  const [lifecycleSaving, setLifecycleSaving] = useState(false);
 
   // Portal Invitation / Activation Modal (No plaintext password stored on profile)
   const [portalInviteModal, setPortalInviteModal] = useState<{
@@ -2107,6 +2117,8 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
       : '';
     setFormBranchId(activeActorBranch || activeBranches[0]?.id || '');
     setFormMembershipStatus('active');
+    setFormMembershipReason('');
+    setFormMembershipEffectiveDate(new Date().toISOString().slice(0, 10));
     setFormMembershipDate(new Date().toISOString().slice(0, 10));
     setFormIsBaptized(false);
     setFormBaptismDate('');
@@ -2132,6 +2144,8 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
     setFormBranchId(p.branch_id || '');
     setFormMembershipStatus(p.membership_status || 'active');
+    setFormMembershipReason('');
+    setFormMembershipEffectiveDate(new Date().toISOString().slice(0, 10));
     setFormMembershipDate(p.membership_date || (p.created_at ? p.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10)));
     setFormIsBaptized(Boolean(p.is_baptized));
     setFormBaptismDate(p.baptism_date || '');
@@ -2181,6 +2195,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
           });
         }
       } else if (memberModalMode === 'edit' && editingPerson) {
+        const statusChanged = formMembershipStatus !== (editingPerson.membership_status || 'active');
         const result = await updateUnifiedMember(editingPerson.id, {
           first_name: formFirstName,
           last_name: formLastName,
@@ -2190,6 +2205,10 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
           phone: formPhone,
           avatar_url: formAvatar || editingPerson.avatar_url,
           membership_status: formMembershipStatus,
+          ...(statusChanged ? {
+            membership_status_reason: formMembershipReason.trim() || undefined,
+            membership_status_effective_date: formMembershipEffectiveDate || undefined
+          } : {}),
           membership_date: formMembershipDate,
           is_baptized: formIsBaptized,
           baptism_date: formIsBaptized ? formBaptismDate : undefined,
@@ -2238,20 +2257,38 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
     }
   };
 
-  const handleToggleArchiveMembership = async (person: Profile) => {
-    const currentMembership = person.membership_status || 'active';
-    const nextMembership: MembershipStatus = currentMembership === 'archived' ? 'active' : 'archived';
+  const openLifecycleModal = (person: Profile, nextStatus: MembershipStatus) => {
+    setLifecycleTarget(person);
+    setLifecycleNextStatus(nextStatus);
+    setLifecycleReason('');
+    setLifecycleEffectiveDate(new Date().toISOString().slice(0, 10));
+    setLifecycleError('');
+  };
+
+  const handleConfirmLifecycleTransition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lifecycleTarget) return;
+    setLifecycleError('');
+    setLifecycleSaving(true);
     try {
-      await updateMembershipStatus(person.id, nextMembership);
+      await updateMembershipStatus(lifecycleTarget.id, lifecycleNextStatus, {
+        reason: lifecycleReason.trim() || undefined,
+        effectiveDate: lifecycleEffectiveDate || undefined
+      });
+      const targetName = `${lifecycleTarget.first_name} ${lifecycleTarget.last_name}`;
+      const nextStatus = lifecycleNextStatus;
+      setLifecycleTarget(null);
       await loadDirectoryPage(page);
       showToast(
         'success',
-        nextMembership === 'archived'
-          ? `Archived ${person.first_name} ${person.last_name}'s membership record.`
-          : `Restored ${person.first_name} ${person.last_name} to active church membership.`
+        nextStatus === 'archived'
+          ? `Archived ${targetName}'s membership record.`
+          : `Restored ${targetName} to ${nextStatus} church membership.`
       );
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : 'Unable to update membership status.');
+      setLifecycleError(error instanceof Error ? error.message : 'Unable to update membership status.');
+    } finally {
+      setLifecycleSaving(false);
     }
   };
 
@@ -2631,8 +2668,8 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                         <button
                           type="button"
                           onClick={() => handleTogglePortalSuspend(person)}
-                          title={isPortalSuspended ? 'Restore Portal Access' : 'Suspend Portal Access'}
-                          aria-label={isPortalSuspended ? 'Restore Portal Access' : 'Suspend Portal Access'}
+                          title={isPortalSuspended ? 'Restore Portal Login' : 'Suspend Portal Login'}
+                          aria-label={isPortalSuspended ? 'Restore Portal Login' : 'Suspend Portal Login'}
                           className={`min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center ${
                             isPortalSuspended ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600'
                           }`}
@@ -2643,7 +2680,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
                       <button
                         type="button"
-                        onClick={() => handleToggleArchiveMembership(person)}
+                        onClick={() => openLifecycleModal(person, isMembershipArchived ? 'active' : 'archived')}
                         title={isMembershipArchived ? 'Restore Membership Record' : 'Archive Membership Record'}
                         aria-label={isMembershipArchived ? 'Restore Membership Record' : 'Archive Membership Record'}
                         className={`min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center ${
@@ -3070,7 +3107,9 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                     <select value={formMembershipStatus} onChange={e => setFormMembershipStatus(e.target.value as MembershipStatus)} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none font-semibold">
                       <option value="active">Active</option>
                       <option value="inactive">Inactive</option>
-                      <option value="suspended">Suspended</option>
+                      <option value="suspended" disabled={memberModalMode === 'edit' && editingPerson?.membership_status === 'archived'}>
+                        Suspended{memberModalMode === 'edit' && editingPerson?.membership_status === 'archived' ? ' (Restore first)' : ''}
+                      </option>
                       <option value="transferred" disabled={memberModalMode === 'add' || editingPerson?.membership_status !== 'transferred'}>Transferred (use Transfer workflow)</option>
                       <option value="archived">Archived</option>
                     </select>
@@ -3080,6 +3119,35 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                     <input type="date" required value={formMembershipDate} onChange={e => setFormMembershipDate(e.target.value)} className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none" />
                   </div>
                 </div>
+
+                {memberModalMode === 'edit' && editingPerson && formMembershipStatus !== (editingPerson.membership_status || 'active') && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-amber-200/70">
+                    <div>
+                      <label className="font-bold text-slate-600 uppercase block mb-1">
+                        Status Change Reason {formMembershipStatus === 'suspended' || formMembershipStatus === 'archived' || editingPerson.membership_status === 'archived' ? '*' : '(Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        required={formMembershipStatus === 'suspended' || formMembershipStatus === 'archived' || editingPerson.membership_status === 'archived'}
+                        maxLength={500}
+                        value={formMembershipReason}
+                        onChange={e => setFormMembershipReason(e.target.value)}
+                        placeholder="Reason recorded to audit trail"
+                        className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-600 uppercase block mb-1">Effective Date</label>
+                      <input
+                        type="date"
+                        max={new Date().toISOString().slice(0, 10)}
+                        value={formMembershipEffectiveDate}
+                        onChange={e => setFormMembershipEffectiveDate(e.target.value)}
+                        className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-white border border-amber-200 rounded-xl outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <p className="text-[11px] text-slate-500">
                   Ministry and department appointments are managed separately in the Ministries workspace.
@@ -3169,6 +3237,92 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-indigo-600 disabled:opacity-50 text-white font-bold rounded-xl hover:bg-indigo-700 cursor-pointer text-center"
                 >
                   {formSaving ? 'Saving…' : memberModalMode === 'add' ? 'Save Member' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* --- Archive / Restore Membership Confirmation Modal --- */}
+      {lifecycleTarget && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[105] flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4 my-auto">
+            <div className="flex justify-between items-start gap-3 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="font-extrabold text-slate-900 text-base sm:text-lg">
+                  {lifecycleNextStatus === 'archived' ? 'Archive Membership Record' : 'Restore Membership Record'}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {lifecycleTarget.first_name} {lifecycleTarget.last_name} · Dependent history and portal status remain separate.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={lifecycleSaving}
+                aria-label="Close lifecycle dialog"
+                onClick={() => setLifecycleTarget(null)}
+                className="min-w-[36px] min-h-[36px] p-1.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 cursor-pointer flex items-center justify-center shrink-0"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmLifecycleTransition} className="space-y-3.5 text-xs">
+              {lifecycleError && (
+                <div role="alert" className="p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-semibold flex items-start gap-2">
+                  <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                  <span>{lifecycleError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="font-bold text-slate-600 uppercase block mb-1">Reason *</label>
+                <textarea
+                  required
+                  rows={3}
+                  maxLength={500}
+                  value={lifecycleReason}
+                  onChange={(e) => setLifecycleReason(e.target.value)}
+                  placeholder={lifecycleNextStatus === 'archived'
+                    ? 'e.g. Merged duplicate directory entry or member moved away'
+                    : 'e.g. Member returned to active congregation'}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-600 uppercase block mb-1">Effective Date</label>
+                <input
+                  type="date"
+                  max={new Date().toISOString().slice(0, 10)}
+                  value={lifecycleEffectiveDate}
+                  onChange={(e) => setLifecycleEffectiveDate(e.target.value)}
+                  className="w-full min-h-[42px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={lifecycleSaving}
+                  onClick={() => setLifecycleTarget(null)}
+                  className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-4 py-2 font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={lifecycleSaving}
+                  className={`w-full sm:w-auto min-h-[42px] sm:min-h-0 px-5 py-2 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50 ${
+                    lifecycleNextStatus === 'archived' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                >
+                  {lifecycleSaving
+                    ? 'Saving…'
+                    : lifecycleNextStatus === 'archived'
+                      ? 'Archive Membership'
+                      : 'Restore Active Membership'}
                 </button>
               </div>
             </form>
