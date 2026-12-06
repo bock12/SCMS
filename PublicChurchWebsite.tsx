@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { supabase } from './supabaseClient';
+import type { ChurchBranch, ChurchEvent, District, Ministry } from './types';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, Menu, X, MapPin, CalendarDays, BookOpen, HeartHandshake, Church, PlayCircle, Mail, Phone, Clock3, Cross, Facebook, Youtube, Instagram, ChevronRight } from 'lucide-react';
 
@@ -120,7 +122,75 @@ const draftContent = {
   ]
 } as const;
 
-function ContentPage({ path }: { path: string }) {
+
+type PublicChurchData = { districts: District[]; branches: ChurchBranch[]; events: ChurchEvent[]; ministries: Ministry[]; loading: boolean; error: string | null };
+
+function usePublicChurchData(): PublicChurchData {
+  const [districts, setDistricts] = useState<District[]>([]);
+  const [branches, setBranches] = useState<ChurchBranch[]>([]);
+  const [events, setEvents] = useState<ChurchEvent[]>([]);
+  const [ministries, setMinistries] = useState<Ministry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [districtResult, branchResult, eventResult, ministryResult] = await Promise.all([
+          supabase.from('districts').select('*').order('name', { ascending: true }),
+          supabase.from('church_branches').select('*').order('name', { ascending: true }),
+          supabase.from('events').select('*').order('start_time', { ascending: true }),
+          supabase.from('ministries').select('*').order('name', { ascending: true })
+        ]);
+        const failed = [districtResult, branchResult, eventResult, ministryResult].find(result => result.error);
+        if (failed?.error) throw new Error(failed.error.message || 'Unable to load church information.');
+        if (!active) return;
+        const now = Date.now();
+        setDistricts(((districtResult.data || []) as District[]).filter(row => !row.status || row.status === 'active'));
+        setBranches(((branchResult.data || []) as ChurchBranch[]).filter(row => !row.status || row.status === 'active'));
+        setEvents(((eventResult.data || []) as ChurchEvent[]).filter(row => ['upcoming', 'ongoing'].includes(row.status) && new Date(row.end_time || row.start_time).getTime() >= now));
+        setMinistries(((ministryResult.data || []) as Ministry[]).filter(row => !row.status || row.status === 'active'));
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load church information.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, []);
+
+  return { districts, branches, events, ministries, loading, error };
+}
+
+function PublicDataNotice({ loading, error }: { loading: boolean; error: string | null }) {
+  if (loading) return <div className="fhbc-data-notice">Loading church information…</div>;
+  if (error) return <div className="fhbc-data-notice fhbc-data-error">Some church information is temporarily unavailable. Please try again later.</div>;
+  return null;
+}
+
+function publicDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Date to be confirmed' : new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+}
+function publicTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date);
+}
+function publicBranchAddress(branch: ChurchBranch): string {
+  return [branch.address, branch.city, branch.state, branch.country].filter(Boolean).join(', ');
+}
+function publicBranchDirections(branch: ChurchBranch): string {
+  const query = typeof branch.latitude === 'number' && typeof branch.longitude === 'number'
+    ? `${branch.latitude},${branch.longitude}`
+    : publicBranchAddress(branch);
+  return query ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}` : '';
+}
+
+function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
   const title = pageTitles[path] || 'Faith Healing Bible Church';
   const copy: Record<string,string> = {
     '/about': 'Learn about our church, its story, vision, mission and the beliefs that guide our fellowship. Official church history and statements will be added by church leadership.',
@@ -137,11 +207,12 @@ function ContentPage({ path }: { path: string }) {
     '/locations': <MapPin/>, '/ministries': <HeartHandshake/>, '/events': <CalendarDays/>,
     '/media': <PlayCircle/>, '/leadership': <Church/>, '/give': <HeartHandshake/>
   };
-  return <main className="fhbc-inner-page"><section className="fhbc-page-hero"><div className="fhbc-container"><span className="fhbc-eyebrow fhbc-eyebrow-light">FAITH HEALING BIBLE CHURCH</span><h1>{title}</h1><p>{copy[path]}</p><div className="fhbc-breadcrumb"><Link to="/">Home</Link><ChevronRight size={14}/><span>{title}</span></div></div></section><section className="fhbc-container fhbc-page-content">{path === '/locations' ? <><SectionHeading eyebrow="ONE CHURCH • UNITED IN FAITH" title="Districts & Branches" text="Our districts bring together the local branches of one church family. Branch addresses, GPS directions and service times will be displayed when verified and approved for publication."/><EmptyPublicState title="Branch directory is being prepared" text="Location information will appear here after it has been reviewed and published by church administration."/></> : path === '/events' ? <><SectionHeading eyebrow="CHURCH LIFE" title="Upcoming events" text="Find opportunities to worship, learn and fellowship across the church."/><EmptyPublicState title="No public events to display yet" text="Events will appear here when an authorised administrator publishes them for the church website."/></> : path === '/ministries' ? <><SectionHeading eyebrow="GROW & SERVE" title="Find a place to belong" text="Ministries and departments help our church family grow in faith and serve together."/><EmptyPublicState title="Ministry information coming soon" text="Approved ministry and department descriptions will be published here."/></> : path === '/leadership' ? <><SectionHeading eyebrow="SERVING THE CHURCH" title="Leadership & service" text="Faith Healing Bible Church is served through spiritual leadership and teams working together across the church, districts, branches and ministries."/><span className="fhbc-draft-label">Proposed leadership structure · names and appointments will be added after confirmation</span><div className="fhbc-leadership-grid">{draftContent.leadership.map(([title,description],index) => <article key={title}><span className="fhbc-leader-number">0{index+1}</span><div><h3>{title}</h3><p>{description}</p></div></article>)}</div></> : path === '/media' ? <><SectionHeading eyebrow="MESSAGES & RESOURCES" title="Watch, listen and grow" text="Sermons and church media will be added here as publishing arrangements are established."/><EmptyPublicState title="Media library coming soon" text="Published sermons, audio messages and videos will appear here."/></> : path === '/news' ? <><SectionHeading eyebrow="STAY INFORMED" title="Church news & announcements" text="Updates from Faith Healing Bible Church."/><EmptyPublicState title="No announcements published yet" text="Official announcements will appear here once approved for public sharing."/></> : path === '/about' ? <div className="fhbc-about-grid"><div><SectionHeading eyebrow="WHO WE ARE" title="A church rooted in faith" text={copy[path]}/><p className="fhbc-placeholder-note">The church's official history, vision, mission, beliefs and core values are awaiting content from church leadership.</p></div><div className="fhbc-about-symbol"><Cross size={58}/><span>FAITH HEALING<br/>BIBLE CHURCH</span></div></div> : path === '/contact' ? <div className="fhbc-contact-grid"><div><SectionHeading eyebrow="WE WOULD LOVE TO HEAR FROM YOU" title="Let's connect" text={copy[path]}/><div className="fhbc-contact-detail"><Mail/> <span>Official email address to be added</span></div><div className="fhbc-contact-detail"><Phone/> <span>Official phone number to be added</span></div></div><div className="fhbc-contact-placeholder"><h3>Contact information</h3><p>Contact form integration will be completed when an approved recipient and submission workflow are provided.</p><Link to="/auth" className="fhbc-text-link">SCMS Portal <ArrowRight size={16}/></Link></div></div> : path === '/give' ? <EmptyPublicState title="Giving channels will be published here" text="For your safety, only verified giving details approved by church leadership will be published."/> : <EmptyPublicState title="More information coming soon" text="This page is being prepared by the church."/>}</section></main>;
+  return <main className="fhbc-inner-page"><section className="fhbc-page-hero"><div className="fhbc-container"><span className="fhbc-eyebrow fhbc-eyebrow-light">FAITH HEALING BIBLE CHURCH</span><h1>{title}</h1><p>{copy[path]}</p><div className="fhbc-breadcrumb"><Link to="/">Home</Link><ChevronRight size={14}/><span>{title}</span></div></div></section><section className="fhbc-container fhbc-page-content">{path === '/locations' ? <><SectionHeading eyebrow="ONE CHURCH • UNITED IN FAITH" title="Districts & Branches" text="Our church is one family organised into districts, with each district bringing together its local branches. Choose a branch to view its address and directions."/><PublicDataNotice loading={data.loading} error={data.error}/>{!data.loading && !data.error && data.districts.map(district => { const districtBranches = data.branches.filter(branch => branch.district_id === district.id); return districtBranches.length ? <section className="fhbc-public-district" key={district.id}><div className="fhbc-public-district-heading"><div><span>DISTRICT</span><h3>{district.name}</h3><p>{[district.region, district.country].filter(Boolean).join(' · ')}</p></div><span className="fhbc-branch-count">{districtBranches.length} {districtBranches.length === 1 ? 'branch' : 'branches'}</span></div><div className="fhbc-public-branch-grid">{districtBranches.map(branch => <article className="fhbc-public-card" key={branch.id}><span className="fhbc-public-card-icon"><Church/></span><div className="fhbc-public-card-body"><div className="fhbc-branch-badges">{branch.is_main_branch && <span className="fhbc-main-branch">Main branch</span>}</div><h4>{branch.name}</h4><p>{publicBranchAddress(branch) || 'Address to be confirmed'}</p>{publicBranchDirections(branch) && <a href={publicBranchDirections(branch)} target="_blank" rel="noreferrer">Get directions <ArrowUpRight size={15}/></a>}</div></article>)}</div></section> : null; })}{!data.loading && !data.error && data.branches.length === 0 && <EmptyPublicState title="Branch information coming soon" text="Branch locations will appear here when they have been added to the church directory."/>}</> : path === '/events' ? <><SectionHeading eyebrow="CHURCH LIFE" title="Upcoming events" text="Find opportunities to worship, learn and fellowship across our districts and branches."/><PublicDataNotice loading={data.loading} error={data.error}/>{!data.loading && !data.error && data.events.length > 0 ? <div className="fhbc-public-event-grid">{data.events.slice(0, 12).map(event => { const branch = data.branches.find(item => item.id === event.branch_id); return <article className="fhbc-public-event" key={event.id}>{event.featured_image && <img src={event.featured_image} alt="" loading="lazy"/>}<div className="fhbc-public-event-content"><span className="fhbc-event-category">{event.category}</span><h3>{event.title}</h3><p>{event.description}</p><div className="fhbc-event-meta"><span><CalendarDays size={15}/>{publicDate(event.start_time)}</span>{publicTime(event.start_time) && <span><Clock3 size={15}/>{publicTime(event.start_time)}</span>}<span><MapPin size={15}/>{branch?.name || event.location || 'Location to be confirmed'}</span></div>{branch && <small>{publicBranchAddress(branch)}</small>}</div></article>; })}</div> : !data.loading && !data.error ? <EmptyPublicState title="No upcoming events listed" text="Please check back soon for church programmes and activities."/> : null}</> : path === '/ministries' ? <><SectionHeading eyebrow="GROW & SERVE" title="Find a place to belong" text="Ministries and departments help our church family grow in faith and serve together."/><PublicDataNotice loading={data.loading} error={data.error}/>{!data.loading && !data.error && data.ministries.length > 0 ? <div className="fhbc-public-ministry-grid">{data.ministries.map(ministry => { const branch = data.branches.find(item => item.id === ministry.branch_id); return <article className="fhbc-public-ministry" key={ministry.id}><span className="fhbc-ministry-icon"><HeartHandshake/></span><span className="fhbc-event-category">{ministry.category || ministry.entity_type || 'Ministry'}</span><h3>{ministry.name}</h3><p>{ministry.description || 'More information about this ministry will be added soon.'}</p>{ministry.meeting_time && <div className="fhbc-ministry-meta"><Clock3 size={14}/>{ministry.meeting_time}</div>}{branch && <div className="fhbc-ministry-meta"><MapPin size={14}/>{branch.name}</div>}</article>; })}</div> : !data.loading && !data.error ? <EmptyPublicState title="Ministry information coming soon" text="Ministry and department details will appear here as they are added to the church directory."/> : null}</> : path === '/leadership' ? <><SectionHeading eyebrow="SERVING THE CHURCH" title="Leadership & service" text="Faith Healing Bible Church is served through spiritual leadership and teams working together across the church, districts, branches and ministries."/><span className="fhbc-draft-label">Proposed leadership structure · names and appointments will be added after confirmation</span><div className="fhbc-leadership-grid">{draftContent.leadership.map(([title,description],index) => <article key={title}><span className="fhbc-leader-number">0{index+1}</span><div><h3>{title}</h3><p>{description}</p></div></article>)}</div></> : path === '/media' ? <><SectionHeading eyebrow="MESSAGES & RESOURCES" title="Watch, listen and grow" text="Sermons and church media will be added here as publishing arrangements are established."/><EmptyPublicState title="Media library coming soon" text="Published sermons, audio messages and videos will appear here."/></> : path === '/news' ? <><SectionHeading eyebrow="STAY INFORMED" title="Church news & announcements" text="Updates from Faith Healing Bible Church."/><EmptyPublicState title="No announcements published yet" text="Official announcements will appear here once approved for public sharing."/></> : path === '/about' ? <div className="fhbc-about-grid"><div><SectionHeading eyebrow="WHO WE ARE" title="A church rooted in faith" text={copy[path]}/><p className="fhbc-placeholder-note">The church's official history, vision, mission, beliefs and core values are awaiting content from church leadership.</p></div><div className="fhbc-about-symbol"><Cross size={58}/><span>FAITH HEALING<br/>BIBLE CHURCH</span></div></div> : path === '/contact' ? <div className="fhbc-contact-grid"><div><SectionHeading eyebrow="WE WOULD LOVE TO HEAR FROM YOU" title="Let's connect" text={copy[path]}/><div className="fhbc-contact-detail"><Mail/> <span>Official email address to be added</span></div><div className="fhbc-contact-detail"><Phone/> <span>Official phone number to be added</span></div></div><div className="fhbc-contact-placeholder"><h3>Contact information</h3><p>Contact form integration will be completed when an approved recipient and submission workflow are provided.</p><Link to="/auth" className="fhbc-text-link">SCMS Portal <ArrowRight size={16}/></Link></div></div> : path === '/give' ? <EmptyPublicState title="Giving channels will be published here" text="For your safety, only verified giving details approved by church leadership will be published."/> : <EmptyPublicState title="More information coming soon" text="This page is being prepared by the church."/>}</section></main>;
 }
 
 export default function PublicChurchWebsite() {
   const location = useLocation();
   const path = location.pathname;
-  return <div className="fhbc-site"><Header/>{path === '/' ? <HomePage/> : <ContentPage path={path}/>}<Footer/></div>;
+  const data = usePublicChurchData();
+  return <div className="fhbc-site"><Header/>{path === '/' ? <HomePage/> : <ContentPage path={path} data={data}/>}<Footer/></div>;
 }
