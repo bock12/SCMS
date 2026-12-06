@@ -72,7 +72,7 @@ function EmptyPublicState({ title, text }: { title: string; text: string }) {
   return <div className="fhbc-empty"><span className="fhbc-empty-icon"><Church size={25}/></span><h3>{title}</h3><p>{text}</p></div>;
 }
 
-function HomePage() {
+function HomePage({ data }: { data: PublicChurchData }) {
   return <>
     <section className="fhbc-hero">
       <div className="fhbc-hero-overlay"></div>
@@ -94,6 +94,17 @@ function HomePage() {
     <section className="fhbc-worship"><div className="fhbc-container fhbc-worship-inner"><div><span className="fhbc-eyebrow fhbc-eyebrow-light">WORSHIP WITH US</span><h2>Faith grows stronger<br/>when we grow <em>together.</em></h2><p>Join us for worship, prayer, fellowship and the teaching of God's Word. Find a church branch and explore its service information.</p><Link to="/locations" className="fhbc-button fhbc-button-light">Find a location <ArrowRight size={17}/></Link></div><div className="fhbc-worship-card"><Clock3 size={28}/><h3>Plan your visit</h3><p>Explore our districts and branches for verified service times, addresses and directions.</p><Link to="/locations">Explore locations <ChevronRight size={17}/></Link></div></div></section>
 
     <section className="fhbc-section fhbc-container"><SectionHeading eyebrow="OUR CHURCH FAMILY" title="One church, many communities" text="Discover the districts and branches that make up Faith Healing Bible Church."/><div className="fhbc-feature-grid"><article className="fhbc-feature-card"><span><MapPin/></span><h3>Our Locations</h3><p>Find a church branch, view its location and plan your visit.</p><Link to="/locations">Explore locations <ArrowRight size={16}/></Link></article><article className="fhbc-feature-card"><span><HeartHandshake/></span><h3>Ministries & Departments</h3><p>Discover opportunities to connect, participate and serve.</p><Link to="/ministries">Explore ministries <ArrowRight size={16}/></Link></article><article className="fhbc-feature-card"><span><CalendarDays/></span><h3>Events & Programmes</h3><p>Stay informed about worship services and church activities.</p><Link to="/events">View events <ArrowRight size={16}/></Link></article></div></section>
+
+
+    <section className="fhbc-section fhbc-container">
+      <div className="fhbc-home-dynamic-heading"><SectionHeading eyebrow="FIND YOUR CHURCH FAMILY" title="Our districts & branches" text="Faith Healing Bible Church is one church family serving communities through districts and local branches."/><Link to="/locations" className="fhbc-text-link">View all locations <ArrowRight size={16}/></Link></div>
+      {data.loading ? <PublicDataNotice loading={data.loading} error={null}/> : data.error ? <PublicDataNotice loading={false} error={data.error}/> : data.branches.length ? <div className="fhbc-home-branch-grid">{data.branches.slice(0,3).map(branch => <article className="fhbc-home-branch" key={branch.id}><span><Church size={19}/></span><div><small>{data.districts.find(d => d.id === branch.district_id)?.name || 'Faith Healing Bible Church'}</small><h3>{branch.name}</h3><p>{publicBranchAddress(branch) || 'Branch address to be confirmed'}</p>{publicBranchDirections(branch) && <a href={publicBranchDirections(branch)} target="_blank" rel="noreferrer">Get directions <ArrowUpRight size={14}/></a>}</div></article>)}</div> : <EmptyPublicState title="Our branches are being added" text="Visit the locations page for church branch information."/>}
+    </section>
+
+    <section className="fhbc-section fhbc-section-soft"><div className="fhbc-container">
+      <div className="fhbc-home-dynamic-heading"><SectionHeading eyebrow="WHAT'S HAPPENING" title="Upcoming events" text="Stay connected with worship, fellowship and activities across our church family."/><Link to="/events" className="fhbc-text-link">All events <ArrowRight size={16}/></Link></div>
+      {data.loading ? <PublicDataNotice loading={data.loading} error={null}/> : data.error ? <PublicDataNotice loading={false} error={data.error}/> : data.events.length ? <div className="fhbc-home-event-grid">{data.events.slice(0,3).map(event => { const branch=data.branches.find(b=>b.id===event.branch_id); return <article className="fhbc-home-event" key={event.id}>{event.featured_image ? <img src={event.featured_image} alt="" loading="lazy"/> : <div className="fhbc-home-event-placeholder"><CalendarDays size={30}/></div>}<div><span>{event.category}</span><h3>{event.title}</h3><p>{event.description}</p><small><CalendarDays size={14}/>{publicDate(event.start_time)}</small><small><MapPin size={14}/>{branch?.name || event.location || 'Location to be confirmed'}</small><Link to="/events">Event details <ArrowRight size={14}/></Link></div></article>; })}</div> : <EmptyPublicState title="No upcoming events listed" text="Please check back soon for upcoming church programmes and activities."/>}
+    </div></section>
 
     <section className="fhbc-section fhbc-section-soft"><div className="fhbc-container"><SectionHeading eyebrow="LIFE TOGETHER" title="Connect, grow and serve" text="Faith is strengthened through worship, learning, fellowship and serving one another."/><div className="fhbc-connect-grid"><Link to="/ministries" className="fhbc-connect-card"><div className="fhbc-connect-icon"><HeartHandshake/></div><div><h3>Find your community</h3><p>Explore ministries and departments.</p></div><ArrowUpRight/></Link><Link to="/events" className="fhbc-connect-card"><div className="fhbc-connect-icon"><CalendarDays/></div><div><h3>What's happening</h3><p>See upcoming church programmes.</p></div><ArrowUpRight/></Link><Link to="/media" className="fhbc-connect-card"><div className="fhbc-connect-icon"><PlayCircle/></div><div><h3>Watch and listen</h3><p>Find sermons and church media.</p></div><ArrowUpRight/></Link></div></div></section>
 
@@ -214,5 +225,5 @@ export default function PublicChurchWebsite() {
   const location = useLocation();
   const path = location.pathname;
   const data = usePublicChurchData();
-  return <div className="fhbc-site"><Header/>{path === '/' ? <HomePage/> : <ContentPage path={path} data={data}/>}<Footer/></div>;
+  return <div className="fhbc-site"><Header/>{path === '/' ? <HomePage data={data}/> : <ContentPage path={path} data={data}/>}<Footer/></div>;
 }
