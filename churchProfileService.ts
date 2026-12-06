@@ -37,17 +37,220 @@ export const DEFAULT_CHURCH_PROFILE: ChurchProfile = {
   ]
 };
 
+const MAX_LOGO_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_LOGO_DATA_URL_LENGTH = 600_000;
+const ALLOWED_RASTER_EXTENSIONS = /\.(png|jpe?g|webp|gif|bmp|avif|ico)$/i;
+const ALLOWED_DATA_IMAGE_URL = /^data:image\/(png|jpeg|jpg|webp|gif|bmp|avif|x-icon|vnd\.microsoft\.icon|svg\+xml);(charset=[^;,]+;)?base64,[a-z0-9+/=\s]+$/i;
+
+export function sanitizeChurchLogoUrl(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/')) return trimmed;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (ALLOWED_DATA_IMAGE_URL.test(trimmed)) return trimmed.replace(/\s+/g, '');
+  return '';
+}
+
+function utf8ToBase64(text: string): string {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(text, 'utf8').toString('base64');
+  }
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+export function sanitizeSvgDataUrl(svgText: string): string {
+  const cleaned = svgText
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?>[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|xlink:href)\s*=\s*("\s*(?:javascript|vbscript):[^"]*"|'\s*(?:javascript|vbscript):[^']*')/gi, '')
+    .trim();
+
+  if (!/<svg[\s>]/i.test(cleaned)) {
+    throw new Error('The selected SVG file does not contain valid SVG image markup.');
+  }
+
+  const encoded = `data:image/svg+xml;base64,${utf8ToBase64(cleaned)}`;
+  if (encoded.length > MAX_LOGO_DATA_URL_LENGTH) {
+    throw new Error('The SVG logo is too large after encoding. Please use a simpler SVG under 400KB.');
+  }
+  return encoded;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes).toString('base64');
+  }
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function inferImageMimeType(file: File): string {
+  const mime = (file.type || '').toLowerCase().trim();
+  if (mime.startsWith('image/')) return mime;
+  const name = (file.name || '').toLowerCase();
+  if (/\.png$/.test(name)) return 'image/png';
+  if (/\.jpe?g$/.test(name)) return 'image/jpeg';
+  if (/\.webp$/.test(name)) return 'image/webp';
+  if (/\.gif$/.test(name)) return 'image/gif';
+  if (/\.bmp$/.test(name)) return 'image/bmp';
+  if (/\.avif$/.test(name)) return 'image/avif';
+  if (/\.ico$/.test(name)) return 'image/x-icon';
+  if (/\.svg$/.test(name)) return 'image/svg+xml';
+  return 'image/png';
+}
+
+async function readFileAsDataUrl(file: Blob, fallbackMimeType = 'image/png'): Promise<string> {
+  if (typeof FileReader !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          resolve(reader.result);
+        } else {
+          reject(new Error('Unable to read image file contents.'));
+        }
+      };
+      reader.onerror = () => reject(new Error('Failed to read the selected logo image file.'));
+      reader.readAsDataURL(file);
+    });
+  }
+  const buffer = await file.arrayBuffer();
+  const mime = file.type && file.type.startsWith('image/') ? file.type : fallbackMimeType;
+  return `data:${mime};base64,${bytesToBase64(new Uint8Array(buffer))}`;
+}
+
+function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Unable to decode the selected image. Try a PNG, JPG, WEBP, or SVG file.'));
+    img.src = src;
+  });
+}
+
+function compressRasterImage(img: HTMLImageElement, maxDimension: number, preferWebp: boolean): string | null {
+  if (typeof document === 'undefined') return null;
+  const srcWidth = img.naturalWidth || img.width || maxDimension;
+  const srcHeight = img.naturalHeight || img.height || maxDimension;
+  const scale = Math.min(1, maxDimension / Math.max(srcWidth, srcHeight, 1));
+  const width = Math.max(1, Math.round(srcWidth * scale));
+  const height = Math.max(1, Math.round(srcHeight * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const candidates: string[] = [];
+  if (preferWebp) {
+    const webp = canvas.toDataURL('image/webp', 0.86);
+    if (webp.startsWith('data:image/webp')) {
+      candidates.push(webp);
+    }
+  }
+  const png = canvas.toDataURL('image/png');
+  if (png.startsWith('data:image/png')) {
+    candidates.push(png);
+  }
+  if (!candidates.some(c => c.length <= MAX_LOGO_DATA_URL_LENGTH)) {
+    const jpeg = canvas.toDataURL('image/jpeg', 0.82);
+    if (jpeg.startsWith('data:image/jpeg')) {
+      candidates.push(jpeg);
+    }
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.length - b.length);
+  return candidates[0];
+}
+
+export async function optimizeChurchLogoFile(
+  file: File
+): Promise<{ dataUrl: string; byteLength: number; wasCompressed: boolean }> {
+  const mime = (file.type || '').toLowerCase();
+  const fileName = (file.name || '').toLowerCase();
+  const isSvg = mime === 'image/svg+xml' || /\.svg$/i.test(fileName);
+  const isImage = mime.startsWith('image/') || isSvg || ALLOWED_RASTER_EXTENSIONS.test(fileName);
+
+  if (!isImage) {
+    throw new Error('Please choose a valid image file (PNG, JPG, WEBP, GIF, or SVG).');
+  }
+  if (file.size > MAX_LOGO_UPLOAD_BYTES) {
+    throw new Error('Logo image file must be less than 10MB.');
+  }
+
+  if (isSvg) {
+    const svgText = await file.text();
+    const dataUrl = sanitizeSvgDataUrl(svgText);
+    return { dataUrl, byteLength: dataUrl.length, wasCompressed: false };
+  }
+
+  const resolvedMime = inferImageMimeType(file);
+  if (typeof Image !== 'undefined' && typeof document !== 'undefined') {
+    let objectUrl: string | null = null;
+    try {
+      const hasObjectUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function';
+      const src = hasObjectUrl ? (objectUrl = URL.createObjectURL(file)) : await readFileAsDataUrl(file, resolvedMime);
+      const img = await loadHtmlImage(src);
+
+      for (const maxDim of [512, 320, 224]) {
+        const compressed = compressRasterImage(img, maxDim, true);
+        if (compressed && compressed.length <= MAX_LOGO_DATA_URL_LENGTH) {
+          return {
+            dataUrl: compressed,
+            byteLength: compressed.length,
+            wasCompressed: compressed.length < file.size
+          };
+        }
+      }
+    } finally {
+      if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(objectUrl);
+      }
+    }
+  }
+
+  const rawDataUrl = sanitizeChurchLogoUrl(await readFileAsDataUrl(file, resolvedMime));
+  if (!rawDataUrl) {
+    throw new Error('Unable to process this image format. Try uploading a PNG, JPG, WEBP, or SVG logo.');
+  }
+  if (rawDataUrl.length > MAX_LOGO_DATA_URL_LENGTH) {
+    throw new Error('Logo image is still too large after processing. Try a smaller PNG or JPG file.');
+  }
+  return { dataUrl: rawDataUrl, byteLength: rawDataUrl.length, wasCompressed: false };
+}
+
 export function getChurchProfile(): ChurchProfile {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
     if (!raw) {
       applyChurchTheme(DEFAULT_CHURCH_PROFILE);
       return DEFAULT_CHURCH_PROFILE;
     }
     const parsed = JSON.parse(raw);
+    const hasLogoKey = parsed && Object.prototype.hasOwnProperty.call(parsed, 'logo_url');
+    const resolvedLogo = hasLogoKey
+      ? (parsed.logo_url === '' ? '' : sanitizeChurchLogoUrl(parsed.logo_url))
+      : DEFAULT_CHURCH_PROFILE.logo_url;
     const profile: ChurchProfile = {
       ...DEFAULT_CHURCH_PROFILE,
       ...parsed,
+      logo_url: resolvedLogo,
       geofence_radius_meters: normalizeGeofenceRadius(
         parsed?.geofence_radius_meters ?? DEFAULT_CHURCH_PROFILE.geofence_radius_meters
       )
@@ -62,17 +265,26 @@ export function getChurchProfile(): ChurchProfile {
 }
 
 export function saveChurchProfile(profile: ChurchProfile): void {
+  const normalizedProfile: ChurchProfile = {
+    ...profile,
+    logo_url: profile.logo_url ? sanitizeChurchLogoUrl(profile.logo_url) : '',
+    geofence_radius_meters: normalizeGeofenceRadius(profile.geofence_radius_meters)
+  };
   try {
-    const normalizedProfile: ChurchProfile = {
-      ...profile,
-      geofence_radius_meters: normalizeGeofenceRadius(profile.geofence_radius_meters)
-    };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizedProfile));
-    applyChurchTheme(normalizedProfile);
-    // Dispatch custom event for real-time reactivity in UI header/brand & geofence radius
-    window.dispatchEvent(new CustomEvent('church-profile-updated', { detail: normalizedProfile }));
-  } catch (e) {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizedProfile));
+    }
+  } catch (e: any) {
     console.error('Failed to save church profile to localStorage:', e);
+    throw new Error(
+      e?.name === 'QuotaExceededError'
+        ? 'Browser storage is full, so the church settings could not be saved. Try uploading a smaller logo image or using an image URL.'
+        : 'Unable to save church settings in this browser.'
+    );
+  }
+  applyChurchTheme(normalizedProfile);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('church-profile-updated', { detail: normalizedProfile }));
   }
 }
 

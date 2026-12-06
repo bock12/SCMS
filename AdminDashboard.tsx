@@ -60,6 +60,8 @@ import {
   MAX_GEOFENCE_RADIUS_METERS,
   DEFAULT_GEOFENCE_RADIUS_METERS,
   normalizeGeofenceRadius,
+  optimizeChurchLogoFile,
+  sanitizeChurchLogoUrl,
   type PlaceSearchResult
 } from './churchProfileService';
 import { getMembers, getMembersPage, hasPortalAccess, registerUnifiedMember, updateUnifiedMember, updateMembershipStatus, updatePortalAccountStatus, enablePortalAccess, resendPortalInvitation, type PortalInvitationInfo } from './memberService';
@@ -5086,6 +5088,9 @@ const ChurchSettingsTab = () => {
   const [profileData, setProfileData] = useState<ChurchProfile>(() => getChurchProfile());
   const [newServiceTime, setNewServiceTime] = useState('');
   const [showPresetLogoPicker, setShowPresetLogoPicker] = useState(false);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [logoPreviewError, setLogoPreviewError] = useState(false);
+  const logoFileInputRef = useRef<HTMLInputElement | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [profileGpsStatus, setProfileGpsStatus] = useState<{
     tone: 'success' | 'warning' | 'error';
@@ -5136,33 +5141,56 @@ const ChurchSettingsTab = () => {
 
   const handleSaveChurchProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedLogo = (profileData.logo_url || '').trim();
+    const sanitizedLogo = trimmedLogo ? sanitizeChurchLogoUrl(trimmedLogo) : '';
+    if (trimmedLogo && !sanitizedLogo) {
+      showError('Logo URL must start with https://, http://, /, or be an uploaded image.');
+      return;
+    }
+    const rawWebsite = (profileData.website || '').trim();
+    const normalizedWebsite =
+      rawWebsite && !/^[a-z][a-z0-9+.-]*:\/\//i.test(rawWebsite)
+        ? `https://${rawWebsite}`
+        : rawWebsite;
     const normalizedRadius = normalizeGeofenceRadius(profileData.geofence_radius_meters);
     const updatedProfile = {
       ...profileData,
+      logo_url: sanitizedLogo,
+      website: normalizedWebsite,
       geofence_radius_meters: normalizedRadius
     };
-    setProfileData(updatedProfile);
-    saveChurchProfile(updatedProfile);
-    showToast(`Church Profile, GPS Location & Geofence Radius (${normalizedRadius} m) saved.`);
+    try {
+      saveChurchProfile(updatedProfile);
+      setProfileData(updatedProfile);
+      showToast(`Church Profile, GPS Location & Geofence Radius (${normalizedRadius} m) saved.`);
+    } catch (err: any) {
+      showError(err?.message || 'Unable to save church profile settings.');
+    }
   };
 
-  const handleLogoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      showError('Logo image size must be less than 5MB.');
-      return;
+    setLogoUploading(true);
+    try {
+      const { dataUrl } = await optimizeChurchLogoFile(file);
+      const updatedProfile: ChurchProfile = {
+        ...profileData,
+        logo_url: dataUrl,
+        geofence_radius_meters: normalizeGeofenceRadius(profileData.geofence_radius_meters)
+      };
+      saveChurchProfile(updatedProfile);
+      setProfileData(updatedProfile);
+      setLogoPreviewError(false);
+      showToast('Church logo uploaded and saved.');
+    } catch (err: any) {
+      showError(err?.message || 'Unable to upload the selected church logo.');
+    } finally {
+      input.value = '';
+      setLogoUploading(false);
     }
-
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        setProfileData(prev => ({ ...prev, logo_url: reader.result as string }));
-        showToast('Church logo image loaded. Save profile settings to publish.');
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleGetCurrentGps = async () => {
@@ -5426,7 +5454,7 @@ const ChurchSettingsTab = () => {
                   <div className="min-w-0">
                     <label className="font-bold text-slate-700 block mb-1.5">Website URL</label>
                     <input
-                      type="url"
+                      type="text"
                       value={profileData.website || ''}
                       onChange={e => setProfileData(prev => ({ ...prev, website: e.target.value }))}
                       placeholder="https://faithconnect.church"
@@ -5494,8 +5522,14 @@ const ChurchSettingsTab = () => {
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-5 pb-5 border-b border-slate-100">
                   <div className="relative shrink-0">
                     <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center text-slate-400">
-                      {profileData.logo_url ? (
-                        <img src={profileData.logo_url} alt="Church Logo" className="w-full h-full object-cover" />
+                      {profileData.logo_url && !logoPreviewError ? (
+                        <img
+                          src={profileData.logo_url}
+                          alt="Church Logo"
+                          className="w-full h-full object-cover"
+                          onLoad={() => setLogoPreviewError(false)}
+                          onError={() => setLogoPreviewError(true)}
+                        />
                       ) : (
                         <Church size={34} />
                       )}
@@ -5503,7 +5537,10 @@ const ChurchSettingsTab = () => {
                     {profileData.logo_url && (
                       <button
                         type="button"
-                        onClick={() => setProfileData(prev => ({ ...prev, logo_url: '' }))}
+                        onClick={() => {
+                          setProfileData(prev => ({ ...prev, logo_url: '' }));
+                          setLogoPreviewError(false);
+                        }}
                         className="absolute -top-2 -right-2 w-8 h-8 sm:w-7 sm:h-7 bg-rose-600 text-white rounded-full flex items-center justify-center hover:bg-rose-700 shadow-xs cursor-pointer"
                         title="Remove Logo"
                         aria-label="Remove Logo"
@@ -5518,10 +5555,13 @@ const ChurchSettingsTab = () => {
                       <label className="font-bold text-slate-700 block mb-1.5">Logo Image URL</label>
                       <div className="flex flex-col sm:flex-row gap-2">
                         <input
-                          type="url"
+                          type="text"
                           placeholder="https://..."
                           value={profileData.logo_url}
-                          onChange={e => setProfileData(prev => ({ ...prev, logo_url: e.target.value }))}
+                          onChange={e => {
+                            setLogoPreviewError(false);
+                            setProfileData(prev => ({ ...prev, logo_url: e.target.value }));
+                          }}
                           className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-sm sm:text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
                         />
                         <button
@@ -5532,15 +5572,32 @@ const ChurchSettingsTab = () => {
                           {showPresetLogoPicker ? 'Hide Presets' : 'Preset Logos'}
                         </button>
                       </div>
+                      {logoPreviewError && profileData.logo_url && (
+                        <p className="mt-1 text-[11px] font-semibold text-rose-600">
+                          Unable to preview image from this URL. Verify the address or upload a file below.
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3">
-                      <label className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap">
+                      <input
+                        ref={logoFileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/*"
+                        onChange={handleLogoFileUpload}
+                        className="sr-only"
+                        aria-label="Upload church logo file"
+                      />
+                      <button
+                        type="button"
+                        disabled={logoUploading}
+                        onClick={() => logoFileInputRef.current?.click()}
+                        className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                      >
                         <Upload size={14} />
-                        <span>Upload Logo File</span>
-                        <input type="file" accept="image/*" onChange={handleLogoFileUpload} className="hidden" />
-                      </label>
-                      <span className="text-[11px] text-slate-500">PNG, JPG, SVG or WEBP up to 5MB</span>
+                        <span>{logoUploading ? 'Processing Logo...' : 'Upload Logo File'}</span>
+                      </button>
+                      <span className="text-[11px] text-slate-500">PNG, JPG, SVG or WEBP up to 10MB (auto-optimized)</span>
                     </div>
 
                     {showPresetLogoPicker && (
@@ -5554,9 +5611,10 @@ const ChurchSettingsTab = () => {
                                 key={i}
                                 type="button"
                                 onClick={() => {
+                                  setLogoPreviewError(false);
                                   setProfileData(prev => ({ ...prev, logo_url: preset.url }));
                                   setShowPresetLogoPicker(false);
-                                  showToast(`Selected "${preset.name}" logo.`);
+                                  showToast(`Selected "${preset.name}" logo. Save profile settings to publish.`);
                                 }}
                                 className={`p-2.5 rounded-xl border transition-colors flex flex-col items-center gap-1.5 cursor-pointer min-w-0 ${
                                   isSelected
