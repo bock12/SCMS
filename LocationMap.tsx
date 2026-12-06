@@ -9,7 +9,8 @@ import {
   Minus,
   LocateFixed,
   Layers,
-  AlertTriangle
+  AlertTriangle,
+  Crosshair
 } from 'lucide-react';
 
 interface LocationMapProps {
@@ -28,6 +29,16 @@ interface LocationMapProps {
 const MIN_ZOOM = 6;
 const MAX_ZOOM = 18;
 
+function latToMercatorY(latDeg: number): number {
+  const clamped = Math.max(-85, Math.min(85, latDeg));
+  const rad = (clamped * Math.PI) / 180;
+  return Math.log(Math.tan(Math.PI / 4 + rad / 2));
+}
+
+function mercatorYToLat(y: number): number {
+  return ((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180) / Math.PI;
+}
+
 export const LocationMap: React.FC<LocationMapProps> = ({
   latitude,
   longitude,
@@ -35,6 +46,8 @@ export const LocationMap: React.FC<LocationMapProps> = ({
   subtitle,
   zoom = 15,
   height = '240px',
+  interactive = false,
+  onLocationSelect,
   sourceLabel,
   className = ''
 }) => {
@@ -45,6 +58,7 @@ export const LocationMap: React.FC<LocationMapProps> = ({
   const [recenterTick, setRecenterTick] = useState(0);
   const [copied, setCopied] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [pickMode, setPickMode] = useState(false);
 
   const numLat = Number(latitude);
   const numLng = Number(longitude);
@@ -62,8 +76,10 @@ export const LocationMap: React.FC<LocationMapProps> = ({
   const formattedLng =
     validLng >= 0 ? `${validLng.toFixed(5)}° E` : `${Math.abs(validLng).toFixed(5)}° W`;
 
+  const canPickOnMap = Boolean(interactive && onLocationSelect);
+
   // Dynamic bounding box derived from zoom level so +/- controls actually zoom the preview
-  const osmEmbedUrl = useMemo(() => {
+  const { osmEmbedUrl, bounds } = useMemo(() => {
     const latDelta = Math.max(0.0008, 120 / Math.pow(2, zoomLevel));
     const cosLat = Math.max(0.25, Math.cos((validLat * Math.PI) / 180));
     const lngDelta = latDelta / cosLat;
@@ -73,7 +89,10 @@ export const LocationMap: React.FC<LocationMapProps> = ({
     const maxLat = Math.min(85, validLat + latDelta);
 
     const bbox = `${minLng.toFixed(6)},${minLat.toFixed(6)},${maxLng.toFixed(6)},${maxLat.toFixed(6)}`;
-    return `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=${mapLayer}&marker=${validLat},${validLng}&_r=${recenterTick}`;
+    return {
+      bounds: { minLng, maxLng, minLat, maxLat },
+      osmEmbedUrl: `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=${mapLayer}&marker=${validLat},${validLng}&_r=${recenterTick}`
+    };
   }, [validLat, validLng, zoomLevel, mapLayer, recenterTick]);
 
   useEffect(() => {
@@ -81,6 +100,24 @@ export const LocationMap: React.FC<LocationMapProps> = ({
     const fallbackTimer = window.setTimeout(() => setIsLoading(false), 2500);
     return () => window.clearTimeout(fallbackTimer);
   }, [osmEmbedUrl]);
+
+  const handleViewportPick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!canPickOnMap || !pickMode || !onLocationSelect) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const normY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+
+    const pickedLng = bounds.minLng + normX * (bounds.maxLng - bounds.minLng);
+    const mercTop = latToMercatorY(bounds.maxLat);
+    const mercBottom = latToMercatorY(bounds.minLat);
+    const pickedMercY = mercTop - normY * (mercTop - mercBottom);
+    const pickedLat = mercatorYToLat(pickedMercY);
+
+    onLocationSelect(Number(pickedLat.toFixed(6)), Number(pickedLng.toFixed(6)));
+    setPickMode(false);
+  };
 
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${validLat},${validLng}`;
   const osmFullUrl = `https://www.openstreetmap.org/?mlat=${validLat}&mlon=${validLng}#map=${zoomLevel}/${validLat}/${validLng}`;
@@ -118,6 +155,22 @@ export const LocationMap: React.FC<LocationMapProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {canPickOnMap && (
+            <button
+              type="button"
+              onClick={() => setPickMode(prev => !prev)}
+              className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                pickMode
+                  ? 'bg-amber-600 text-white border-amber-600 hover:bg-amber-700'
+                  : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+              }`}
+              title="Click on the map viewport to drop a new GPS pin"
+            >
+              <Crosshair size={12} className="shrink-0" />
+              <span>{pickMode ? 'Cancel Pick' : 'Pick on Map'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setMapLayer(prev => (prev === 'mapnik' ? 'hot' : 'mapnik'))}
@@ -190,6 +243,24 @@ export const LocationMap: React.FC<LocationMapProps> = ({
               className="w-full h-full border-0"
               loading="lazy"
             />
+
+            {canPickOnMap && pickMode && (
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label="Click anywhere on map to set GPS coordinates"
+                onClick={handleViewportPick}
+                onKeyDown={e => {
+                  if (e.key === 'Escape') setPickMode(false);
+                }}
+                className="absolute inset-0 z-20 cursor-crosshair bg-indigo-950/10 flex items-start justify-center p-2.5"
+              >
+                <div className="px-3 py-1.5 rounded-xl bg-slate-900/90 text-white text-[11px] font-semibold shadow-md flex items-center gap-1.5 pointer-events-none">
+                  <Crosshair size={13} className="text-amber-400 shrink-0" />
+                  <span>Click anywhere on the map to move the GPS pin</span>
+                </div>
+              </div>
+            )}
 
             {isLoading && (
               <div className="absolute inset-0 bg-slate-100/80 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">

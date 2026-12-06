@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { 
-  ChurchEvent, Profile, EventRegistration, EventTeamRole, 
+  ChurchBranch, ChurchEvent, Profile, EventRegistration, EventTeamRole, 
   EventRoleTitle, EventTask, EventScheduleItem, EventExpense,
   DepartmentRequisition, EventBudgetApproval, ProformaLineItem,
   EventAccount, EventFundingTransaction, EventRecurrence
@@ -26,6 +26,9 @@ import { getChurchResources, getEventResourceReservations, saveEventResourceRese
 import { getSurveyResponses, saveSurveyResponse, calculateSentimentSummary, SurveyResponse, SentimentSummary } from './surveyService';
 import { getEventAccount, fundEventAccount, disburseFromEventAccount, getRecurrenceBadge, calculateNextRecurrenceDate } from './eventAccountService';
 import { getChurchProfile } from './churchProfileService';
+import { normalizeChurchBranch } from './branchManagementService';
+import { resolveEventLocation } from './branchLocationService';
+import { resolveMemberDataClient } from './supabaseIntegration';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer 
 } from 'recharts';
@@ -33,6 +36,7 @@ import { LocationMap } from './LocationMap';
 
 interface EventWorkspaceModalProps {
   event: ChurchEvent;
+  hostingBranch?: ChurchBranch | null;
   members: Profile[];
   registrations: EventRegistration[];
   onClose: () => void;
@@ -43,6 +47,7 @@ interface EventWorkspaceModalProps {
 
 export const EventWorkspaceModal: React.FC<EventWorkspaceModalProps> = ({
   event,
+  hostingBranch = null,
   members,
   registrations,
   onClose,
@@ -52,6 +57,7 @@ export const EventWorkspaceModal: React.FC<EventWorkspaceModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'account' | 'qrpass' | 'team' | 'schedule' | 'tasks' | 'budget' | 'resources' | 'survey' | 'report' | 'rsvps'>('overview');
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [resolvedHostingBranch, setResolvedHostingBranch] = useState<ChurchBranch | null>(hostingBranch);
 
   // Local Storage Key for Event Workspace State
   const storageKey = `event_workspace_${event.id}`;
@@ -106,6 +112,45 @@ export const EventWorkspaceModal: React.FC<EventWorkspaceModalProps> = ({
       window.removeEventListener('survey_responses_updated', handleSur);
     };
   }, [event.id]);
+
+  useEffect(() => {
+    let active = true;
+    const loadHostingBranch = async () => {
+      if (!event.branch_id) {
+        setResolvedHostingBranch(null);
+        return;
+      }
+      if (hostingBranch && hostingBranch.id === event.branch_id) {
+        setResolvedHostingBranch(normalizeChurchBranch(hostingBranch));
+        return;
+      }
+      try {
+        const client: any = resolveMemberDataClient(supabase);
+        const { data } = await client
+          .from('church_branches')
+          .select('*')
+          .eq('id', event.branch_id)
+          .maybeSingle();
+        if (active) {
+          setResolvedHostingBranch(data ? normalizeChurchBranch(data) : null);
+        }
+      } catch {
+        if (active) {
+          setResolvedHostingBranch(null);
+        }
+      }
+    };
+
+    void loadHostingBranch();
+    const handleBranchesSync = () => {
+      void loadHostingBranch();
+    };
+    window.addEventListener('church_branches_updated', handleBranchesSync);
+    return () => {
+      active = false;
+      window.removeEventListener('church_branches_updated', handleBranchesSync);
+    };
+  }, [event.branch_id, hostingBranch]);
 
   // Event Account & Dedicated Treasury Funding State
   const [eventAccount, setEventAccount] = useState<EventAccount>(() => 
@@ -2232,33 +2277,72 @@ Currency: SLE`;
             </div>
 
             {/* Interactive Venue Location & GPS Map Section */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold shrink-0">
-                    <MapPin size={20} />
-                  </div>
-                  <div>
-                    <h4 className="font-extrabold text-slate-900 text-base">Venue GPS Map & Directions</h4>
-                    <p className="text-xs text-slate-500">{event.location || 'Grace Cathedral Main Sanctuary'}</p>
-                  </div>
-                </div>
+            {(() => {
+              const resolvedLoc = resolveEventLocation({
+                event,
+                branch: resolvedHostingBranch
+              });
+              return (
+                <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-xs space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold shrink-0">
+                        <MapPin size={20} />
+                      </div>
+                      <div>
+                        <h4 className="font-extrabold text-slate-900 text-base">Venue GPS Map & Directions</h4>
+                        <p className="text-xs text-slate-500">
+                          {resolvedLoc.displayLocation}
+                          {resolvedLoc.hostingBranch ? ` · Host Branch: ${resolvedLoc.hostingBranch.name}` : ''}
+                        </p>
+                      </div>
+                    </div>
 
-                <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono font-bold text-xs">
-                    GPS: {(event.latitude ?? 8.484).toFixed(5)}°, {(event.longitude ?? -13.229).toFixed(5)}°
-                  </span>
-                </div>
-              </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-bold text-[11px]">
+                        {resolvedLoc.sourceLabel}
+                      </span>
+                      {resolvedLoc.coordinates && (
+                        <span className="px-3 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono font-bold text-xs">
+                          GPS: {resolvedLoc.coordinates.lat.toFixed(5)}°, {resolvedLoc.coordinates.lng.toFixed(5)}°
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-              <LocationMap
-                latitude={event.latitude ?? 8.484}
-                longitude={event.longitude ?? -13.229}
-                title={event.title}
-                subtitle={event.location || 'Grace Cathedral Main Sanctuary'}
-                height="280px"
-              />
-            </div>
+                  {resolvedLoc.hasCoordinates && resolvedLoc.coordinates ? (
+                    <LocationMap
+                      latitude={resolvedLoc.coordinates.lat}
+                      longitude={resolvedLoc.coordinates.lng}
+                      title={event.title}
+                      subtitle={resolvedLoc.displayLocation}
+                      sourceLabel={resolvedLoc.sourceLabel}
+                      height="280px"
+                    />
+                  ) : (
+                    <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2.5">
+                      <p className="text-sm font-bold text-slate-800">{resolvedLoc.displayLocation}</p>
+                      <p className="text-xs text-slate-500 max-w-md mx-auto">
+                        {resolvedLoc.source === 'address'
+                          ? 'Exact GPS coordinates have not been configured for this event or its hosting branch yet.'
+                          : 'Location has not been configured for this event or its hosting branch yet.'}
+                      </p>
+                      {resolvedLoc.googleMapsHref && (
+                        <a
+                          href={resolvedLoc.googleMapsHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors"
+                        >
+                          <span>Search Venue in Google Maps</span>
+                          <ExternalLink size={12} />
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
 

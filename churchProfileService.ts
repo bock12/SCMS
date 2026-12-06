@@ -674,7 +674,7 @@ export interface GeofenceVerificationResult {
   accuracy?: number;
   targetLat: number;
   targetLng: number;
-  targetSource: 'event' | 'church_profile';
+  targetSource: 'event' | 'branch' | 'church_profile';
   locationSource: 'device';
 }
 
@@ -808,7 +808,7 @@ export async function getDeviceGpsPreciseOnly(): Promise<GpsLocationResult> {
 export async function verifyGeofencePresence(
   targetLat: number,
   targetLng: number,
-  targetSource: 'event' | 'church_profile' = 'event',
+  targetSource: 'event' | 'branch' | 'church_profile' = 'event',
   radiusMeters: number = getConfiguredGeofenceRadius()
 ): Promise<GeofenceVerificationResult> {
   if (

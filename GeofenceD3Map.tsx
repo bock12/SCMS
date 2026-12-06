@@ -7,7 +7,7 @@ export interface GeofenceD3MapProps {
   targetLat: number;
   targetLng: number;
   targetLabel: string;
-  targetSource: 'event' | 'church_profile';
+  targetSource: 'event' | 'branch' | 'church_profile';
   radiusMeters: number;
   userLat?: number;
   userLng?: number;
@@ -675,7 +675,11 @@ export const GeofenceD3Map: React.FC<GeofenceD3MapProps> = ({
               <p className="text-slate-500 tabular-nums">Accuracy: ±{accuracy} m</p>
             ) : selectedMarker === 'premises' ? (
               <p className="text-slate-500">
-                {targetSource === 'event' ? 'Event Venue Pin' : 'Church Profile Sanctuary Pin'}
+                {targetSource === 'event'
+                  ? 'Event Venue Pin'
+                  : targetSource === 'branch'
+                  ? 'Hosting Branch Premises Pin'
+                  : 'Church Profile Sanctuary Pin'}
               </p>
             ) : null}
           </div>

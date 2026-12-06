@@ -15,8 +15,24 @@ import {
   ArrowRight,
   ArrowLeft,
   GitBranch,
-  LayoutGrid
+  LayoutGrid,
+  Compass,
+  RefreshCw,
+  ExternalLink
 } from 'lucide-react';
+import { LocationMap } from './LocationMap';
+import {
+  getCurrentGpsLocation,
+  getNetworkApproximateLocation,
+  searchLocationByQuery,
+  parseCoordinatesInput,
+  GpsAccessError,
+  type PlaceSearchResult
+} from './churchProfileService';
+import {
+  getValidCoordinatePair,
+  validateOptionalCoordinatePair
+} from './branchLocationService';
 import type { ChurchBranch, District, Profile } from './types';
 import {
   getBranchGovernanceData,
@@ -94,6 +110,20 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
   const [branchCity, setBranchCity] = useState('');
   const [branchState, setBranchState] = useState('');
   const [branchIsMain, setBranchIsMain] = useState(false);
+  const [branchLatInput, setBranchLatInput] = useState('');
+  const [branchLngInput, setBranchLngInput] = useState('');
+  const [branchPlaceQuery, setBranchPlaceQuery] = useState('');
+  const [branchPlaceSearching, setBranchPlaceSearching] = useState(false);
+  const [branchPlaceResults, setBranchPlaceResults] = useState<PlaceSearchResult[]>([]);
+  const [branchGpsLoading, setBranchGpsLoading] = useState(false);
+  const [branchGpsStatus, setBranchGpsStatus] = useState<{
+    tone: 'success' | 'warning' | 'error';
+    message: string;
+    sourceLabel?: string;
+    canFallbackNetwork?: boolean;
+    policyBlocked?: boolean;
+  } | null>(null);
+  const [showBranchMapPicker, setShowBranchMapPicker] = useState(false);
   const [branchModalError, setBranchModalError] = useState<string | null>(null);
 
   // Independent branch/district leadership appointment modal state
@@ -365,6 +395,12 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     setBranchCity('');
     setBranchState('');
     setBranchIsMain(false);
+    setBranchLatInput('');
+    setBranchLngInput('');
+    setBranchPlaceQuery('');
+    setBranchPlaceResults([]);
+    setBranchGpsStatus(null);
+    setShowBranchMapPicker(false);
     setBranchModalError(null);
     setShowBranchModal(true);
   };
@@ -377,6 +413,13 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     setBranchCity(branch.city);
     setBranchState(branch.state || branch.state_or_region || '');
     setBranchIsMain(branch.is_main_branch);
+    const coords = getValidCoordinatePair(branch.latitude, branch.longitude);
+    setBranchLatInput(coords ? String(coords.lat) : '');
+    setBranchLngInput(coords ? String(coords.lng) : '');
+    setBranchPlaceQuery('');
+    setBranchPlaceResults([]);
+    setBranchGpsStatus(null);
+    setShowBranchMapPicker(Boolean(coords));
     setBranchModalError(null);
     setShowBranchModal(true);
   };
@@ -455,10 +498,94 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     }
   };
 
+  const handleUseBranchDeviceGps = async () => {
+    setBranchGpsLoading(true);
+    setBranchGpsStatus(null);
+    try {
+      const loc = await getCurrentGpsLocation();
+      setBranchLatInput(String(loc.lat));
+      setBranchLngInput(String(loc.lng));
+      setShowBranchMapPicker(true);
+      if (loc.source === 'device') {
+        setBranchGpsStatus({
+          tone: 'success',
+          message: loc.accuracy
+            ? `Device GPS locked (±${loc.accuracy}m accuracy). Branch pin updated.`
+            : 'Device GPS coordinates acquired for this branch.',
+          sourceLabel: loc.accuracy ? `Device GPS (±${loc.accuracy}m)` : 'Device GPS'
+        });
+      } else {
+        setBranchGpsStatus({
+          tone: 'warning',
+          message:
+            loc.warning ||
+            'Using approximate network location. Verify the pin on the map picker before saving.',
+          sourceLabel: 'Network Location'
+        });
+      }
+    } catch (err: any) {
+      const isPolicyBlocked = err instanceof GpsAccessError && err.code === 'POLICY_BLOCKED';
+      setBranchGpsStatus({
+        tone: 'error',
+        message:
+          err?.message ||
+          'Location access was denied. Search the branch address or pick a point on the map below.',
+        canFallbackNetwork: err instanceof GpsAccessError,
+        policyBlocked: isPolicyBlocked
+      });
+    } finally {
+      setBranchGpsLoading(false);
+    }
+  };
+
+  const handleBranchPlaceSearch = async () => {
+    const query = branchPlaceQuery.trim();
+    if (!query) return;
+    const parsed = parseCoordinatesInput(query);
+    if (parsed) {
+      setBranchLatInput(String(parsed.lat));
+      setBranchLngInput(String(parsed.lng));
+      setBranchPlaceResults([]);
+      setShowBranchMapPicker(true);
+      setBranchGpsStatus({
+        tone: 'success',
+        message: `Pinned coordinates ${parsed.lat}, ${parsed.lng} on the map picker.`,
+        sourceLabel: 'Custom Coordinates'
+      });
+      return;
+    }
+
+    setBranchPlaceSearching(true);
+    setBranchGpsStatus(null);
+    try {
+      const hits = await searchLocationByQuery(query);
+      setBranchPlaceResults(hits);
+      if (hits.length === 0) {
+        setBranchGpsStatus({
+          tone: 'warning',
+          message: `No matching map results found for "${query}". Try adding city/country or picking directly on the map.`
+        });
+      }
+    } catch (searchErr: any) {
+      setBranchGpsStatus({
+        tone: 'error',
+        message: searchErr?.message || 'Unable to search map locations right now.'
+      });
+    } finally {
+      setBranchPlaceSearching(false);
+    }
+  };
+
   const handleSaveBranch = async (event: React.FormEvent) => {
     event.preventDefault();
-    setSaving(true);
     setBranchModalError(null);
+    const coordCheck = validateOptionalCoordinatePair(branchLatInput, branchLngInput);
+    if (!coordCheck.valid) {
+      setBranchModalError(coordCheck.error);
+      return;
+    }
+
+    setSaving(true);
     setNotice(null);
     const normalizedDistrictId = branchDistrictId.trim() || null;
     try {
@@ -470,7 +597,9 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           address: branchAddress,
           city: branchCity,
           state: branchState,
-          is_main_branch: branchIsMain
+          is_main_branch: branchIsMain,
+          latitude: coordCheck.latitude,
+          longitude: coordCheck.longitude
         });
         setShowBranchModal(false);
         setNotice(`Updated branch "${updated.name}".`);
@@ -481,7 +610,9 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           address: branchAddress,
           city: branchCity,
           state: branchState,
-          is_main_branch: branchIsMain
+          is_main_branch: branchIsMain,
+          latitude: coordCheck.latitude,
+          longitude: coordCheck.longitude
         });
         setShowBranchModal(false);
         setNotice(`Created branch "${created.name}".`);
@@ -1274,6 +1405,21 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                                 <MapPin size={13} className="shrink-0 text-slate-400 mt-0.5" />
                                 <span className="break-words">{branch.address}, {branch.city}, {branch.state}</span>
                               </p>
+                              {(() => {
+                                const branchCoords = getValidCoordinatePair(branch.latitude, branch.longitude);
+                                return (
+                                  <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 font-mono tabular-nums">
+                                    <Compass size={12} className={branchCoords ? 'text-emerald-600 shrink-0' : 'text-slate-300 shrink-0'} />
+                                    {branchCoords ? (
+                                      <span>
+                                        GPS: {branchCoords.lat.toFixed(5)}, {branchCoords.lng.toFixed(5)}
+                                      </span>
+                                    ) : (
+                                      <span className="font-sans text-slate-400">GPS coordinates not configured</span>
+                                    )}
+                                  </p>
+                                );
+                              })()}
                             </div>
                           </div>
 
@@ -1437,6 +1583,21 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                               {memberCount === 1 ? 'member' : 'members'}
                             </span>
                           </p>
+                          {(() => {
+                            const branchCoords = getValidCoordinatePair(branch.latitude, branch.longitude);
+                            return (
+                              <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 font-mono tabular-nums">
+                                <Compass size={12} className={branchCoords ? 'text-emerald-600 shrink-0' : 'text-slate-300 shrink-0'} />
+                                {branchCoords ? (
+                                  <span>
+                                    GPS: {branchCoords.lat.toFixed(5)}, {branchCoords.lng.toFixed(5)}
+                                  </span>
+                                ) : (
+                                  <span className="font-sans text-slate-400">GPS coordinates not configured</span>
+                                )}
+                              </p>
+                            );
+                          })()}
                         </div>
                       </div>
 
@@ -1778,6 +1939,247 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   />
                 </label>
               </div>
+
+              {/* Branch GPS Location Picker (Optional) */}
+              {(() => {
+                const parsedCoords = getValidCoordinatePair(branchLatInput, branchLngInput);
+                const hasPartialOrAnyInput = Boolean(branchLatInput.trim() || branchLngInput.trim());
+                const pickerCenter = parsedCoords || { lat: 8.484, lng: -13.229 };
+
+                return (
+                  <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 min-w-0">
+                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200/80 pb-2.5">
+                      <div className="min-w-0">
+                        <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                          <Compass size={14} className="text-indigo-600 shrink-0" />
+                          <span>Branch GPS Coordinates <span className="font-normal text-slate-500">(optional)</span></span>
+                        </span>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Events hosted at this branch automatically inherit these premise coordinates unless overridden.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={branchGpsLoading}
+                          onClick={() => void handleUseBranchDeviceGps()}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 border border-emerald-200 text-emerald-800 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {branchGpsLoading ? (
+                            <RefreshCw size={13} className="animate-spin" />
+                          ) : (
+                            <Compass size={13} />
+                          )}
+                          <span>{branchGpsLoading ? 'Locating…' : 'Use Device GPS'}</span>
+                        </button>
+                        {hasPartialOrAnyInput && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBranchLatInput('');
+                              setBranchLngInput('');
+                              setBranchGpsStatus(null);
+                            }}
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 font-semibold text-xs cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {branchGpsStatus && (
+                      <div
+                        role="status"
+                        className={`px-3 py-2 rounded-xl border text-[11px] font-medium space-y-1.5 ${
+                          branchGpsStatus.tone === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : branchGpsStatus.tone === 'warning'
+                            ? 'bg-amber-50 border-amber-200 text-amber-900'
+                            : 'bg-rose-50 border-rose-200 text-rose-800'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span>{branchGpsStatus.message}</span>
+                          <button
+                            type="button"
+                            onClick={() => setBranchGpsStatus(null)}
+                            aria-label="Dismiss GPS notice"
+                            className="opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                        {branchGpsStatus.canFallbackNetwork && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setBranchGpsLoading(true);
+                                try {
+                                  const loc = await getNetworkApproximateLocation();
+                                  setBranchLatInput(String(loc.lat));
+                                  setBranchLngInput(String(loc.lng));
+                                  setShowBranchMapPicker(true);
+                                  setBranchGpsStatus({
+                                    tone: 'warning',
+                                    message: loc.warning || 'Using approximate network location.',
+                                    sourceLabel: 'Network Location'
+                                  });
+                                } catch (fallbackErr: any) {
+                                  setBranchGpsStatus({
+                                    tone: 'error',
+                                    message: fallbackErr?.message || 'Network location fallback failed.'
+                                  });
+                                } finally {
+                                  setBranchGpsLoading(false);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-900 hover:bg-rose-100 font-bold text-[11px] cursor-pointer"
+                            >
+                              Use Approx. Network Location
+                            </button>
+                            {branchGpsStatus.policyBlocked && (
+                              <a
+                                href={typeof window !== 'undefined' ? window.location.href : '#'}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 font-bold text-[11px] inline-flex items-center gap-1"
+                              >
+                                <span>Open in New Tab</span>
+                                <ExternalLink size={11} />
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="block text-xs font-bold text-slate-700 min-w-0">
+                        Latitude (° N/S)
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={branchLatInput}
+                          onChange={e => setBranchLatInput(e.target.value)}
+                          placeholder="e.g. 8.484000"
+                          className="mt-1 w-full min-w-0 min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-mono text-xs font-semibold tabular-nums"
+                        />
+                      </label>
+                      <label className="block text-xs font-bold text-slate-700 min-w-0">
+                        Longitude (° E/W)
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={branchLngInput}
+                          onChange={e => setBranchLngInput(e.target.value)}
+                          placeholder="e.g. -13.229000"
+                          className="mt-1 w-full min-w-0 min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-mono text-xs font-semibold tabular-nums"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <div className="relative flex-1 min-w-0">
+                          <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={branchPlaceQuery}
+                            onChange={e => setBranchPlaceQuery(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleBranchPlaceSearch();
+                              }
+                            }}
+                            placeholder="Search branch address or paste lat, lng"
+                            className="w-full min-w-0 min-h-[40px] pl-8 pr-3 py-1.5 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={branchPlaceSearching || !branchPlaceQuery.trim()}
+                          onClick={() => void handleBranchPlaceSearch()}
+                          className="min-h-[40px] px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          {branchPlaceSearching ? <RefreshCw size={12} className="animate-spin" /> : <MapPin size={12} />}
+                          <span>{branchPlaceSearching ? 'Searching…' : 'Find Address'}</span>
+                        </button>
+                      </div>
+
+                      {branchPlaceResults.length > 0 && (
+                        <div className="rounded-xl border border-indigo-200 bg-white divide-y divide-indigo-100 max-h-36 overflow-y-auto">
+                          {branchPlaceResults.map((hit, idx) => (
+                            <button
+                              key={`${hit.lat}-${hit.lng}-${idx}`}
+                              type="button"
+                              onClick={() => {
+                                setBranchLatInput(String(hit.lat));
+                                setBranchLngInput(String(hit.lng));
+                                setBranchPlaceResults([]);
+                                setShowBranchMapPicker(true);
+                                setBranchGpsStatus({
+                                  tone: 'success',
+                                  message: `Pinned "${hit.displayName.split(',').slice(0, 2).join(', ')}" on map picker.`,
+                                  sourceLabel: 'Address Search'
+                                });
+                              }}
+                              className="w-full px-3 py-2 text-left hover:bg-indigo-50 cursor-pointer flex items-start justify-between gap-2 min-w-0"
+                            >
+                              <span className="text-[11px] font-semibold text-slate-800 leading-snug min-w-0">
+                                {hit.displayName}
+                              </span>
+                              <span className="text-[10px] font-mono text-indigo-700 shrink-0 tabular-nums">
+                                {hit.lat.toFixed(4)}, {hit.lng.toFixed(4)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowBranchMapPicker(prev => !prev)}
+                        className="text-xs font-bold text-indigo-700 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <MapIcon size={13} />
+                        <span>{showBranchMapPicker ? 'Hide Map Location Picker' : 'Open Map Location Picker'}</span>
+                      </button>
+
+                      {showBranchMapPicker && (
+                        <LocationMap
+                          latitude={pickerCenter.lat}
+                          longitude={pickerCenter.lng}
+                          title={branchName.trim() || 'Branch Map Location Picker'}
+                          subtitle={
+                            [branchAddress, branchCity, branchState].map(s => s.trim()).filter(Boolean).join(', ') ||
+                            'Click Pick on Map to drop coordinates'
+                          }
+                          interactive
+                          onLocationSelect={(lat, lng) => {
+                            setBranchLatInput(String(lat));
+                            setBranchLngInput(String(lng));
+                            setBranchGpsStatus({
+                              tone: 'success',
+                              message: `Picked map coordinates ${lat}, ${lng}.`,
+                              sourceLabel: 'Map Picker'
+                            });
+                          }}
+                          sourceLabel={
+                            branchGpsStatus?.sourceLabel ||
+                            (parsedCoords ? 'Branch Premises Pin' : 'Preview Center (Pick to Set)')
+                          }
+                          height="200px"
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {scope.hasChurchBranchAccess && (() => {
                 const normalizedTargetDistrict = branchDistrictId.trim() || null;

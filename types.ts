@@ -61,8 +61,8 @@ export interface ChurchBranch {
   is_main_branch: boolean;
   district?: District;
   district_name?: string | null;
-  latitude?: number;
-  longitude?: number;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface ChurchProfile {
@@ -97,8 +97,8 @@ export interface ChurchEvent {
   start_time: string;
   end_time: string;
   location: string;
-  latitude?: number;
-  longitude?: number;
+  latitude?: number | null;
+  longitude?: number | null;
   is_virtual?: boolean;
   virtual_link?: string;
   featured_image?: string;

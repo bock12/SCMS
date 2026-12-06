@@ -31,6 +31,9 @@ import {
   X
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
+import { resolveMemberDataClient } from './supabaseIntegration';
+import { normalizeChurchBranch } from './branchManagementService';
+import { resolveEventLocation, type ResolvedEventLocation } from './branchLocationService';
 import {
   formatLocalDateKey,
   generateEventOccurrences,
@@ -42,7 +45,6 @@ import {
 } from './eventAccountService';
 import {
   formatDistanceLabel,
-  getChurchProfile,
   getConfiguredGeofenceRadius,
   GpsAccessError,
   verifyGeofencePresence,
@@ -50,7 +52,7 @@ import {
 } from './churchProfileService';
 import { GeofenceD3Map } from './GeofenceD3Map';
 import { LocationMap } from './LocationMap';
-import type { ChurchEvent, EventOccurrence, EventRegistration, Profile } from './types';
+import type { ChurchBranch, ChurchEvent, EventOccurrence, EventRegistration, Profile } from './types';
 
 interface CalendarPageProps {
   profile: Profile | null;
@@ -100,50 +102,10 @@ const MONTH_NAMES = [
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function getEventCoordinates(evt: ChurchEvent): { lat: number; lng: number } | null {
-  if (evt.latitude === null || evt.latitude === undefined || (evt.latitude as unknown) === '') {
-    return null;
-  }
-  if (evt.longitude === null || evt.longitude === undefined || (evt.longitude as unknown) === '') {
-    return null;
-  }
-  const lat = Number(evt.latitude);
-  const lng = Number(evt.longitude);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-  return { lat, lng };
-}
-
-function getGoogleMapsHref(evt: ChurchEvent, fallbackLoc: string): string {
-  const coords = getEventCoordinates(evt);
-  if (coords) {
-    return `https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lng}`;
-  }
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fallbackLoc)}`;
-}
-
-function getEventGeofenceTarget(evt: ChurchEvent): {
-  lat: number;
-  lng: number;
-  source: 'event' | 'church_profile';
-  label: string;
-} {
-  const coords = getEventCoordinates(evt);
-  if (coords) {
-    return {
-      lat: coords.lat,
-      lng: coords.lng,
-      source: 'event',
-      label: evt.location || 'Event Venue'
-    };
-  }
-  const cp = getChurchProfile();
-  return {
-    lat: Number.isFinite(Number(cp.latitude)) ? Number(cp.latitude) : 8.484,
-    lng: Number.isFinite(Number(cp.longitude)) ? Number(cp.longitude) : -13.229,
-    source: 'church_profile',
-    label: cp.name || evt.location || 'Church Premises'
-  };
+function getOccurrenceAddressOverride(occ?: EventOccurrence | null): string | null {
+  if (!occ) return null;
+  const candidate = occ.override_location || occ.location || '';
+  return candidate.trim() ? candidate : null;
 }
 
 function toLocalDateKey(input: Date | string): string {
@@ -226,6 +188,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [events, setEvents] = useState<ChurchEvent[]>([]);
   const [registrations, setRegistrations] = useState<EventRegistration[]>([]);
+  const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncTick, setSyncTick] = useState(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -268,7 +231,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
     event: ChurchEvent;
     occurrence?: EventOccurrence;
     locationName: string;
-    target: { lat: number; lng: number; source: 'event' | 'church_profile'; label: string };
+    target: { lat: number; lng: number; source: 'event' | 'branch'; label: string };
     radiusMeters: number;
     phase: 'verifying' | 'verified' | 'outside' | 'error';
     result?: GeofenceVerificationResult;
@@ -277,6 +240,21 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
     errorCode?: string;
   } | null>(null);
   const [showDetailMap, setShowDetailMap] = useState<boolean>(true);
+
+  const branchesById = useMemo(
+    () => new Map(branches.map(branch => [branch.id, branch])),
+    [branches]
+  );
+
+  const resolveCalendarLocation = useCallback(
+    (evt: ChurchEvent, occ?: EventOccurrence | null): ResolvedEventLocation =>
+      resolveEventLocation({
+        event: evt,
+        branchesById,
+        overrideLocation: getOccurrenceAddressOverride(occ)
+      }),
+    [branchesById]
+  );
 
   const dayScheduleRef = useRef<HTMLElement | null>(null);
   const appliedDeepLinkRef = useRef<string | null>(null);
@@ -326,15 +304,21 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   const fetchEvents = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [evtRes, regRes] = await Promise.all([
+      const branchClient: any = resolveMemberDataClient(supabase);
+      const [evtRes, regRes, branchRes] = await Promise.all([
         supabase.from('events').select('*').order('start_time', { ascending: true }),
-        supabase.from('event_registrations').select('*')
+        supabase.from('event_registrations').select('*'),
+        branchClient.from('church_branches').select('*').order('name', { ascending: true })
       ]);
       const rawEvents = (evtRes.data || []) as ChurchEvent[];
       const loadedEvents = await syncPastRecurringEventsAutomatically(rawEvents);
       const loadedRegs = (regRes.data || []) as EventRegistration[];
+      const loadedBranches = ((branchRes.data || []) as any[]).map(normalizeChurchBranch);
+      const loadedBranchesById = new Map(loadedBranches.map(branch => [branch.id, branch]));
+
       setEvents(loadedEvents);
       setRegistrations(loadedRegs);
+      setBranches(loadedBranches);
       setSyncTick(t => t + 1);
 
       setSelectedEventDetail(prev => {
@@ -346,9 +330,14 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
         if (!prev) return null;
         const fresh = loadedEvents.find(e => e.id === prev.event.id && e.status !== 'cancelled');
         if (!fresh) return null;
+        const freshResolved = resolveEventLocation({
+          event: fresh,
+          branchesById: loadedBranchesById,
+          overrideLocation: getOccurrenceAddressOverride(prev.occurrence)
+        });
         return {
           event: fresh,
-          locationName: prev.occurrence?.override_location || prev.occurrence?.location || fresh.location,
+          locationName: freshResolved.displayLocation,
           occurrence: prev.occurrence
         };
       });
@@ -379,10 +368,12 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
     };
 
     window.addEventListener('church_events_updated', handleLiveSync);
+    window.addEventListener('church_branches_updated', handleLiveSync);
     window.addEventListener('event_accounts_updated', handleLiveSync);
     window.addEventListener('storage', handleStorageSync);
     return () => {
       window.removeEventListener('church_events_updated', handleLiveSync);
+      window.removeEventListener('church_branches_updated', handleLiveSync);
       window.removeEventListener('event_accounts_updated', handleLiveSync);
       window.removeEventListener('storage', handleStorageSync);
     };
@@ -544,7 +535,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   const runGeofenceVerification = async (
     evt: ChurchEvent,
     locationName: string,
-    target: { lat: number; lng: number; source: 'event' | 'church_profile'; label: string },
+    target: { lat: number; lng: number; source: 'event' | 'branch'; label: string },
     occurrence?: EventOccurrence
   ) => {
     const activeRadius = getConfiguredGeofenceRadius();
@@ -654,9 +645,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
       if (effStatus === 'cancelled') return false;
       const temporal = getEventTemporalStatus(effStart, effEnd, nowMs, effStatus);
       if (temporal === 'past') return false;
-      return isSessionOnEventDay(effStart, effEnd, todayKey);
+      if (!isSessionOnEventDay(effStart, effEnd, todayKey)) return false;
+      return resolveCalendarLocation(evt, occurrence).hasCoordinates;
     },
-    [nowMs, todayKey]
+    [nowMs, resolveCalendarLocation, todayKey]
   );
 
   const startGeofenceCheckIn = (evt: ChurchEvent, occurrence?: EventOccurrence) => {
@@ -685,9 +677,28 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
       return;
     }
 
-    const locationName = occurrence?.override_location || occurrence?.location || evt.location || 'Church Sanctuary';
-    const target = getEventGeofenceTarget(evt);
-    void runGeofenceVerification(evt, locationName, target, occurrence);
+    const resolvedLocation = resolveCalendarLocation(evt, occurrence);
+    if (
+      !resolvedLocation.hasCoordinates ||
+      !resolvedLocation.coordinates ||
+      (resolvedLocation.source !== 'event' && resolvedLocation.source !== 'branch')
+    ) {
+      showToast(
+        'GPS check-in is unavailable because coordinates have not been configured for this event or its hosting branch.',
+        'error'
+      );
+      return;
+    }
+
+    const target = {
+      lat: resolvedLocation.coordinates.lat,
+      lng: resolvedLocation.coordinates.lng,
+      source: resolvedLocation.source,
+      label: resolvedLocation.hostingBranch?.name && resolvedLocation.source === 'branch'
+        ? resolvedLocation.hostingBranch.name
+        : resolvedLocation.displayLocation
+    };
+    void runGeofenceVerification(evt, resolvedLocation.displayLocation, target, occurrence);
   };
 
   const downloadICS = (evt: ChurchEvent, occ?: EventOccurrence) => {
@@ -698,7 +709,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
 
     const startStr = occ?.start_time || evt.start_time;
     const endStr = occ?.end_time || evt.end_time;
-    const locStr = occ?.override_location || occ?.location || evt.location || 'Grace Cathedral Sanctuary';
+    const locStr = resolveCalendarLocation(evt, occ).displayLocation;
 
     const icsContent = [
       'BEGIN:VCALENDAR',
@@ -1241,7 +1252,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
         const featNextOcc = nextOccurrenceByEventId.get(featuredEvent.id);
         const featStart = featNextOcc?.start_time || featuredEvent.start_time;
         const featEnd = featNextOcc?.end_time || featuredEvent.end_time;
-        const featLoc = featNextOcc?.override_location || featNextOcc?.location || featuredEvent.location;
+        const featLocInfo = resolveCalendarLocation(featuredEvent, featNextOcc);
+        const featLoc = featLocInfo.hostingBranch
+          ? `${featLocInfo.displayLocation} · ${featLocInfo.hostingBranch.name}`
+          : featLocInfo.displayLocation;
         const featTemporal = getEventTemporalStatus(featStart, featEnd, nowMs, featNextOcc?.status || featuredEvent.status);
         const featIsPast = featTemporal === 'past';
         const featIsLive = featTemporal === 'ongoing';
@@ -1866,7 +1880,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                   const temporal = getEventTemporalStatus(occ.start_time, occ.end_time, nowMs, occ.status);
                   const isPastOcc = temporal === 'past' && !isCancelledOcc;
                   const isLiveOcc = temporal === 'ongoing' && !isCancelledOcc;
-                  const displayLoc = occ.override_location || occ.location || evt.location;
+                  const locInfo = resolveCalendarLocation(evt, occ);
+                  const displayLoc = locInfo.hostingBranch
+                    ? `${locInfo.displayLocation} · ${locInfo.hostingBranch.name}`
+                    : locInfo.displayLocation;
 
                   return (
                     <div
@@ -1941,13 +1958,13 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                             <MapPin size={14} className={`${isPastOcc ? 'text-slate-400' : 'text-indigo-600'} shrink-0`} />
                             <span className="truncate">{displayLoc}</span>
                           </div>
-                          {(displayLoc || getEventCoordinates(evt)) && (
+                          {locInfo.isConfigured && (
                             <button
                               type="button"
                               onClick={() =>
                                 setSelectedMapLocation({
                                   event: evt,
-                                  locationName: displayLoc || 'Event Venue',
+                                  locationName: locInfo.displayLocation,
                                   occurrence: occ
                                 })
                               }
@@ -2163,7 +2180,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                 const temporal = getEventTemporalStatus(occ.start_time, occ.end_time, nowMs, occ.status);
                 const isPastOcc = temporal === 'past' && !isCancelledOcc;
                 const isLiveOcc = temporal === 'ongoing' && !isCancelledOcc;
-                const displayLoc = occ.override_location || occ.location || evt.location;
+                const locInfo = resolveCalendarLocation(evt, occ);
+                const displayLoc = locInfo.hostingBranch
+                  ? `${locInfo.displayLocation} · ${locInfo.hostingBranch.name}`
+                  : locInfo.displayLocation;
 
                 return (
                   <div
@@ -2266,13 +2286,13 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                           <span className="inline-flex items-center gap-1.5 min-w-0">
                             <MapPin size={13} className={`${isPastOcc ? 'text-slate-400' : 'text-indigo-600'} shrink-0`} />
                             <span className="truncate">{displayLoc}</span>
-                            {(displayLoc || getEventCoordinates(evt)) && (
+                            {locInfo.isConfigured && (
                               <button
                                 type="button"
                                 onClick={() =>
                                   setSelectedMapLocation({
                                     event: evt,
-                                    locationName: displayLoc || 'Event Venue',
+                                    locationName: locInfo.displayLocation,
                                     occurrence: occ
                                   })
                                 }
@@ -2437,7 +2457,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                 const nextOcc = nextOccurrenceByEventId.get(evt.id);
                 const displayStart = nextOcc?.start_time || evt.start_time;
                 const displayEnd = nextOcc?.end_time || evt.end_time;
-                const displayLoc = nextOcc?.override_location || nextOcc?.location || evt.location;
+                const locInfo = resolveCalendarLocation(evt, nextOcc);
+                const displayLoc = locInfo.hostingBranch
+                  ? `${locInfo.displayLocation} · ${locInfo.hostingBranch.name}`
+                  : locInfo.displayLocation;
                 const temporal = nextOcc
                   ? getEventTemporalStatus(nextOcc.start_time, nextOcc.end_time, nowMs, nextOcc.status)
                   : getEventTemporalStatus(evt.start_time, evt.end_time, nowMs, evt.status);
@@ -2574,13 +2597,13 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                                 <MapPin size={14} className={`${isPastEvt ? 'text-slate-400' : 'text-indigo-600'} shrink-0`} />
                                 <span className="truncate">{displayLoc}</span>
                               </div>
-                              {(displayLoc || getEventCoordinates(evt)) && (
+                              {locInfo.isConfigured && (
                                 <button
                                   type="button"
                                   onClick={() =>
                                     setSelectedMapLocation({
                                       event: evt,
-                                      locationName: displayLoc || 'Event Venue',
+                                      locationName: locInfo.displayLocation,
                                       occurrence: nextOcc
                                     })
                                   }
@@ -2688,7 +2711,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
         const regCount = evt.registered_count || 0;
         const effStart = occ?.start_time || evt.start_time;
         const effEnd = occ?.end_time || evt.end_time;
-        const effLoc = occ?.override_location || occ?.location || evt.location;
+        const detailLocInfo = resolveCalendarLocation(evt, occ);
+        const effLoc = detailLocInfo.displayLocation;
         const detailTemporal = getEventTemporalStatus(effStart, effEnd, nowMs, occ?.status || evt.status);
         const detailIsPast = detailTemporal === 'past';
         const detailIsLive = detailTemporal === 'ongoing';
@@ -2783,10 +2807,17 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5 min-w-0">
                       <MapPin size={16} className="text-indigo-600 shrink-0 mt-0.5" />
-                      <span className="font-medium">{effLoc}</span>
+                      <div className="min-w-0">
+                        <span className="font-medium block">{effLoc}</span>
+                        {detailLocInfo.hostingBranch && (
+                          <span className="text-xs text-slate-500 block">
+                            Host Branch: {detailLocInfo.hostingBranch.name} · {detailLocInfo.sourceLabel}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2.5 shrink-0">
-                      {getEventCoordinates(evt) && (
+                      {detailLocInfo.hasCoordinates && (
                         <button
                           type="button"
                           onClick={() => setShowDetailMap(prev => !prev)}
@@ -2795,9 +2826,9 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                           {showDetailMap ? 'Hide Map' : 'Show Map'}
                         </button>
                       )}
-                      {(effLoc || getEventCoordinates(evt)) && (
+                      {detailLocInfo.googleMapsHref && (
                         <a
-                          href={getGoogleMapsHref(evt, effLoc)}
+                          href={detailLocInfo.googleMapsHref}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-xs font-semibold text-indigo-700 hover:underline inline-flex items-center gap-1 shrink-0"
@@ -2808,22 +2839,18 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                       )}
                     </div>
                   </div>
-                  {showDetailMap && (() => {
-                    const detailCoords = getEventCoordinates(evt);
-                    if (!detailCoords) return null;
-                    return (
-                      <div className="pt-1">
-                        <LocationMap
-                          latitude={detailCoords.lat}
-                          longitude={detailCoords.lng}
-                          title={evt.title}
-                          subtitle={effLoc}
-                          sourceLabel="Configured Event Location"
-                          height="220px"
-                        />
-                      </div>
-                    );
-                  })()}
+                  {showDetailMap && detailLocInfo.hasCoordinates && detailLocInfo.coordinates && (
+                    <div className="pt-1">
+                      <LocationMap
+                        latitude={detailLocInfo.coordinates.lat}
+                        longitude={detailLocInfo.coordinates.lng}
+                        title={evt.title}
+                        subtitle={effLoc}
+                        sourceLabel={detailLocInfo.sourceLabel}
+                        height="220px"
+                      />
+                    </div>
+                  )}
                   {evt.organizer_name && (
                     <div className="flex items-start gap-2.5">
                       <Users size={16} className="text-indigo-600 shrink-0 mt-0.5" />
@@ -2845,7 +2872,9 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                     <div className="flex items-start gap-2.5">
                       <LocateFixed size={16} className="text-indigo-600 shrink-0 mt-0.5" />
                       <span className="tabular-nums text-xs sm:text-[13px] text-slate-600">
-                        {canCheckInSessionToday(evt, occ)
+                        {!detailLocInfo.hasCoordinates
+                          ? 'GPS Check-In unavailable — coordinates not configured for this event or its hosting branch'
+                          : canCheckInSessionToday(evt, occ)
                           ? `GPS Check-In active today within ${configuredRadiusMeters} m of premises`
                           : `GPS Check-In opens on event day (${configuredRadiusMeters} m perimeter)`}
                       </span>
@@ -2937,10 +2966,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
       {/* EVENT VENUE MAP MODAL (Triggered by clicking Map on any event card) */}
       {selectedMapLocation && (() => {
         const { event: mapEvt, locationName, occurrence: mapOcc } = selectedMapLocation;
-        const mapCoords = getEventCoordinates(mapEvt);
+        const mapLocInfo = resolveCalendarLocation(mapEvt, mapOcc);
         const effStart = mapOcc?.start_time || mapEvt.start_time;
         const effEnd = mapOcc?.end_time || mapEvt.end_time;
-        const googleMapsLink = getGoogleMapsHref(mapEvt, locationName);
+        const resolvedDisplayName = mapLocInfo.displayLocation || locationName;
 
         return (
           <div
@@ -2964,7 +2993,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                     {mapEvt.title}
                   </h3>
                   <p className="text-xs text-slate-500 truncate">
-                    {locationName} · {formatReadableDate(toLocalDateKey(effStart))} ({formatTimeRange(effStart, effEnd)})
+                    {resolvedDisplayName}
+                    {mapLocInfo.hostingBranch ? ` · ${mapLocInfo.hostingBranch.name}` : ''} · {formatReadableDate(toLocalDateKey(effStart))} ({formatTimeRange(effStart, effEnd)})
                   </p>
                 </div>
                 <button
@@ -2978,33 +3008,37 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
               </div>
 
               <div className="p-5 overflow-y-auto space-y-4">
-                {mapCoords ? (
+                {mapLocInfo.hasCoordinates && mapLocInfo.coordinates ? (
                   <LocationMap
-                    latitude={mapCoords.lat}
-                    longitude={mapCoords.lng}
+                    latitude={mapLocInfo.coordinates.lat}
+                    longitude={mapLocInfo.coordinates.lng}
                     title={mapEvt.title}
-                    subtitle={locationName}
-                    sourceLabel="Admin Configured Pin"
+                    subtitle={resolvedDisplayName}
+                    sourceLabel={mapLocInfo.sourceLabel}
                     height="300px"
                   />
                 ) : (
                   <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-3">
                     <MapPin size={28} className="mx-auto text-indigo-600" />
                     <div className="space-y-1">
-                      <p className="text-sm font-bold text-slate-900">{locationName}</p>
+                      <p className="text-sm font-bold text-slate-900">{resolvedDisplayName}</p>
                       <p className="text-xs text-slate-500 max-w-md mx-auto">
-                        Exact GPS coordinates have not been pinned for this event yet. You can open the venue name directly in Google Maps.
+                        {mapLocInfo.source === 'address'
+                          ? 'Exact GPS coordinates have not been configured for this event or its hosting branch yet. You can open the venue address in Google Maps.'
+                          : 'Location has not been configured for this event or its hosting branch yet.'}
                       </p>
                     </div>
-                    <a
-                      href={googleMapsLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors"
-                    >
-                      <span>Search Venue in Google Maps</span>
-                      <ExternalLink size={13} />
-                    </a>
+                    {mapLocInfo.googleMapsHref && (
+                      <a
+                        href={mapLocInfo.googleMapsHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors"
+                      >
+                        <span>Search Venue in Google Maps</span>
+                        <ExternalLink size={13} />
+                      </a>
+                    )}
                   </div>
                 )}
               </div>
@@ -3021,15 +3055,17 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                   View Event Details
                 </button>
                 <div className="flex items-center gap-2">
-                  <a
-                    href={googleMapsLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                  >
-                    <span>Open in Google Maps</span>
-                    <ExternalLink size={13} />
-                  </a>
+                  {mapLocInfo.googleMapsHref && (
+                    <a
+                      href={mapLocInfo.googleMapsHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <span>Open in Google Maps</span>
+                      <ExternalLink size={13} />
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSelectedMapLocation(null)}
@@ -3287,7 +3323,11 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                       <span className="text-slate-500 block text-[11px]">
-                        {checkInModal.result.targetSource === 'event' ? 'Event Venue Pin' : 'Church Sanctuary Pin'}
+                        {checkInModal.result.targetSource === 'event'
+                          ? 'Event Venue Pin'
+                          : checkInModal.result.targetSource === 'branch'
+                          ? 'Hosting Branch Pin'
+                          : 'Church Sanctuary Pin'}
                       </span>
                       <span className="font-mono font-semibold text-indigo-700 tabular-nums">
                         {checkInModal.result.targetLat.toFixed(5)}, {checkInModal.result.targetLng.toFixed(5)}

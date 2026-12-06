@@ -6,6 +6,10 @@ import {
   type LeadershipAppointment
 } from './leadershipAppointmentService';
 import type { ProfileRoleAssignment } from './profileRoleAssignmentService';
+import {
+  getValidCoordinatePair,
+  validateOptionalCoordinatePair
+} from './branchLocationService';
 
 export interface BranchGovernanceScope {
   canCreateDistrict: boolean;
@@ -43,12 +47,15 @@ export interface BranchMemberCountSnapshot {
 
 export function normalizeChurchBranch(row: any): ChurchBranch {
   const resolvedState = row.state ?? row.state_or_region ?? '';
+  const coords = getValidCoordinatePair(row.latitude, row.longitude);
   return {
     ...row,
     district_id: row.district_id ?? null,
     state: resolvedState,
     state_or_region: row.state_or_region ?? resolvedState,
-    is_main_branch: Boolean(row.is_main_branch)
+    is_main_branch: Boolean(row.is_main_branch),
+    latitude: coords ? coords.lat : null,
+    longitude: coords ? coords.lng : null
   } as ChurchBranch;
 }
 
@@ -161,7 +168,13 @@ export async function createChurchBranch(input: {
   city: string;
   state: string;
   is_main_branch?: boolean;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
 }): Promise<ChurchBranch> {
+  const coordCheck = validateOptionalCoordinatePair(input.latitude, input.longitude);
+  if (!coordCheck.valid) {
+    throw new Error(coordCheck.error);
+  }
   const client = resolveMemberDataClient(supabase);
   const result = await client.rpc('create_church_branch', {
     p_district_id: input.district_id || null,
@@ -169,7 +182,9 @@ export async function createChurchBranch(input: {
     p_address: input.address,
     p_city: input.city,
     p_state: input.state,
-    p_is_main_branch: Boolean(input.is_main_branch)
+    p_is_main_branch: Boolean(input.is_main_branch),
+    p_latitude: coordCheck.latitude,
+    p_longitude: coordCheck.longitude
   });
 
   if (result.error || !result.data) {
@@ -187,7 +202,13 @@ export async function updateChurchBranch(input: {
   city: string;
   state: string;
   is_main_branch?: boolean;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
 }): Promise<ChurchBranch> {
+  const coordCheck = validateOptionalCoordinatePair(input.latitude, input.longitude);
+  if (!coordCheck.valid) {
+    throw new Error(coordCheck.error);
+  }
   const client = resolveMemberDataClient(supabase);
   const result = await client.rpc('update_church_branch', {
     p_branch_id: input.id,
@@ -196,7 +217,9 @@ export async function updateChurchBranch(input: {
     p_address: input.address,
     p_city: input.city,
     p_state: input.state,
-    p_is_main_branch: Boolean(input.is_main_branch)
+    p_is_main_branch: Boolean(input.is_main_branch),
+    p_latitude: coordCheck.latitude,
+    p_longitude: coordCheck.longitude
   });
 
   if (result.error || !result.data) {

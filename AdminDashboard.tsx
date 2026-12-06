@@ -1,7 +1,14 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { supabase } from './supabaseClient';
-import { supabaseDataClient, supabaseIntegrationEnabled, supabaseAuthEnabled } from './supabaseIntegration';
+import { supabaseDataClient, supabaseIntegrationEnabled, supabaseAuthEnabled, resolveMemberDataClient } from './supabaseIntegration';
+import { normalizeChurchBranch } from './branchManagementService';
+import {
+  formatBranchAddress,
+  getValidCoordinatePair,
+  resolveEventLocation,
+  validateOptionalCoordinatePair
+} from './branchLocationService';
 import { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamAnalyticsSummary, StreamDestination, ChatMessage, Ministry, MinistryJoinRequest, FinancialRecord, ChurchEvent, EventRegistration, EventCategory, EventTargetAudience, GivingConfig, EventRecurrence, EventOccurrence, OccurrenceOverride, EventRecurrenceRuleConfig, MonthRecurrenceOverride, ChurchProfile, MembershipStatus, PortalAccountStatus } from './types';
 import { EventWorkspaceModal } from './EventWorkspaceModal';
 import { MemberTransfersAdminTab } from './MemberTransfersAdminTab';
@@ -7545,6 +7552,8 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
   const [events, setEvents] = useState<ChurchEvent[]>([]);
   const [registrations, setRegistrations] = useState<EventRegistration[]>([]);
   const [members, setMembers] = useState<Profile[]>([]);
+  const [districts, setDistricts] = useState<District[]>([]);
+  const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Filters & Search
@@ -7569,11 +7578,15 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
   const [formAudience, setFormAudience] = useState<EventTargetAudience>('All Congregation');
   const [formStartTime, setFormStartTime] = useState('');
   const [formEndTime, setFormEndTime] = useState('');
-  const [formLocation, setFormLocation] = useState('Grace Cathedral Main Sanctuary');
-  const [formLatitude, setFormLatitude] = useState<number>(8.484);
-  const [formLongitude, setFormLongitude] = useState<number>(-13.229);
-  const [formLatInput, setFormLatInput] = useState<string>('8.484');
-  const [formLngInput, setFormLngInput] = useState<string>('-13.229');
+  const [formDistrictId, setFormDistrictId] = useState<string>('');
+  const [formBranchId, setFormBranchId] = useState<string>('');
+  const [formVenueCustomOverride, setFormVenueCustomOverride] = useState<boolean>(false);
+  const [formLocation, setFormLocation] = useState('');
+  const [formLatitude, setFormLatitude] = useState<number | null>(null);
+  const [formLongitude, setFormLongitude] = useState<number | null>(null);
+  const [formLatInput, setFormLatInput] = useState<string>('');
+  const [formLngInput, setFormLngInput] = useState<string>('');
+  const [showEventMapPicker, setShowEventMapPicker] = useState<boolean>(false);
   const [eventGpsLoading, setEventGpsLoading] = useState(false);
   const [eventGpsStatus, setEventGpsStatus] = useState<{
     tone: 'success' | 'warning' | 'error';
@@ -7649,10 +7662,13 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
   const fetchEventsData = async (silent = false) => {
     if (!silent) setLoading(true);
-    const [evtRes, regRes, profRes] = await Promise.all([
+    const branchClient: any = resolveMemberDataClient(supabase);
+    const [evtRes, regRes, profRes, distRes, branchRes] = await Promise.all([
       supabase.from('events').select('*').order('start_time', { ascending: true }),
       supabase.from('event_registrations').select('*'),
-      supabase.from('profiles').select('*').order('first_name', { ascending: true })
+      supabase.from('profiles').select('*').order('first_name', { ascending: true }),
+      branchClient.from('districts').select('*').order('name', { ascending: true }),
+      branchClient.from('church_branches').select('*').order('name', { ascending: true })
     ]);
 
     if (evtRes.data) {
@@ -7661,6 +7677,8 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     }
     if (regRes.data) setRegistrations(regRes.data as EventRegistration[]);
     if (profRes.data) setMembers(profRes.data as Profile[]);
+    if (distRes.data) setDistricts(distRes.data as District[]);
+    if (branchRes.data) setBranches((branchRes.data as any[]).map(normalizeChurchBranch));
     if (!silent) setLoading(false);
   };
 
@@ -7668,10 +7686,95 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     fetchEventsData();
     const handleEventsSync = () => fetchEventsData(true);
     window.addEventListener('church_events_updated', handleEventsSync);
+    window.addEventListener('church_branches_updated', handleEventsSync);
     return () => {
       window.removeEventListener('church_events_updated', handleEventsSync);
+      window.removeEventListener('church_branches_updated', handleEventsSync);
     };
   }, []);
+
+  const branchesById = React.useMemo(
+    () => new Map(branches.map(branch => [branch.id, branch])),
+    [branches]
+  );
+
+  const selectedHostingBranch = formBranchId ? branchesById.get(formBranchId) || null : null;
+
+  const branchesForDistrictFilter = React.useMemo(() => {
+    if (!formDistrictId) return branches;
+    if (formDistrictId === 'standalone') {
+      return branches.filter(branch => !branch.district_id);
+    }
+    return branches.filter(branch => branch.district_id === formDistrictId);
+  }, [branches, formDistrictId]);
+
+  const getDefaultHostingBranch = (loadedBranches: ChurchBranch[] = branches): ChurchBranch | null => {
+    if (loadedBranches.length === 0) return null;
+    if (profile?.branch_id) {
+      const profileBranch = loadedBranches.find(branch => branch.id === profile.branch_id);
+      if (profileBranch) return profileBranch;
+    }
+    return loadedBranches.find(branch => branch.is_main_branch) || loadedBranches[0];
+  };
+
+  const applyBranchLocationToForm = (branch: ChurchBranch | null, showFeedback = false) => {
+    const branchAddress = formatBranchAddress(branch) || branch?.name || '';
+    const coords = branch ? getValidCoordinatePair(branch.latitude, branch.longitude) : null;
+    setFormLocation(branchAddress);
+    setFormLatitude(coords ? coords.lat : null);
+    setFormLongitude(coords ? coords.lng : null);
+    setFormLatInput(coords ? String(coords.lat) : '');
+    setFormLngInput(coords ? String(coords.lng) : '');
+    setFormVenueCustomOverride(false);
+    setShowEventMapPicker(Boolean(coords));
+    if (showFeedback && branch) {
+      if (coords) {
+        setEventGpsStatus({
+          tone: 'success',
+          message: `Populated venue address and GPS coordinates from ${branch.name}.`,
+          sourceLabel: `${branch.name} GPS`
+        });
+      } else {
+        setEventGpsStatus({
+          tone: 'warning',
+          message: `Populated address from ${branch.name}. That branch has no GPS coordinates configured yet.`,
+          sourceLabel: 'Branch Address'
+        });
+      }
+    } else {
+      setEventGpsStatus(null);
+    }
+  };
+
+  const handleSelectHostingDistrict = (nextDistrictId: string) => {
+    setFormDistrictId(nextDistrictId);
+    const matchingBranches = !nextDistrictId
+      ? branches
+      : nextDistrictId === 'standalone'
+      ? branches.filter(branch => !branch.district_id)
+      : branches.filter(branch => branch.district_id === nextDistrictId);
+
+    if (formBranchId && matchingBranches.some(branch => branch.id === formBranchId)) {
+      return;
+    }
+
+    const nextBranch = matchingBranches[0] || null;
+    setFormBranchId(nextBranch?.id || '');
+    if (!editingEvent && !formVenueCustomOverride && nextBranch) {
+      applyBranchLocationToForm(nextBranch, true);
+    }
+  };
+
+  const handleSelectHostingBranch = (nextBranchId: string) => {
+    setFormBranchId(nextBranchId);
+    const branch = nextBranchId ? branchesById.get(nextBranchId) || null : null;
+    if (branch) {
+      setFormDistrictId(branch.district_id || (formDistrictId === 'standalone' ? 'standalone' : ''));
+      if (!editingEvent && !formVenueCustomOverride) {
+        applyBranchLocationToForm(branch, true);
+      }
+    }
+  };
 
   const toLocalDateTimeInput = (val: Date | string): string => {
     const dt = typeof val === 'string' ? new Date(val) : new Date(val.getTime());
@@ -7694,17 +7797,16 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     const startIso = toLocalDateTimeInput(startDt);
     const endIso = toLocalDateTimeInput(endDt);
 
+    const defaultBranch = getDefaultHostingBranch();
+    setFormDistrictId(defaultBranch?.district_id || '');
+    setFormBranchId(defaultBranch?.id || '');
+
     setFormTitle('');
     setFormCategory('Worship Service');
     setFormAudience('All Congregation');
     setFormStartTime(startIso);
     setFormEndTime(endIso);
-    setFormLocation('Grace Cathedral Main Sanctuary');
-    setFormLatitude(8.484);
-    setFormLongitude(-13.229);
-    setFormLatInput('8.484');
-    setFormLngInput('-13.229');
-    setEventGpsStatus(null);
+    applyBranchLocationToForm(defaultBranch, false);
     setVenueSearchQuery('');
     setVenueSearchResults([]);
     setFormIsVirtual(false);
@@ -7737,17 +7839,28 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     setFormTitle(evt.title);
     setFormCategory(evt.category);
     setFormAudience(evt.target_audience || 'All Congregation');
-    
+
     const formatDt = (isoStr: string) => toLocalDateTimeInput(isoStr);
     setFormStartTime(formatDt(evt.start_time));
     setFormEndTime(formatDt(evt.end_time));
-    setFormLocation(evt.location || 'Grace Cathedral Sanctuary');
-    const initLat = evt.latitude ?? 8.484;
-    const initLng = evt.longitude ?? -13.229;
-    setFormLatitude(initLat);
-    setFormLongitude(initLng);
-    setFormLatInput(String(initLat));
-    setFormLngInput(String(initLng));
+
+    const matchedBranch = evt.branch_id ? branchesById.get(evt.branch_id) || null : null;
+    setFormBranchId(evt.branch_id || '');
+    setFormDistrictId(matchedBranch?.district_id || '');
+
+    const coords = getValidCoordinatePair(evt.latitude, evt.longitude);
+    const branchDefaultAddr = matchedBranch ? (formatBranchAddress(matchedBranch) || matchedBranch.name) : '';
+    const existingLocation = (evt.location || '').trim();
+    setFormLocation(existingLocation);
+    setFormLatitude(coords ? coords.lat : null);
+    setFormLongitude(coords ? coords.lng : null);
+    setFormLatInput(coords ? String(coords.lat) : '');
+    setFormLngInput(coords ? String(coords.lng) : '');
+    setFormVenueCustomOverride(
+      Boolean(coords) ||
+      Boolean(matchedBranch && existingLocation && branchDefaultAddr && existingLocation !== branchDefaultAddr)
+    );
+    setShowEventMapPicker(Boolean(coords));
     setEventGpsStatus(null);
     setVenueSearchQuery('');
     setVenueSearchResults([]);
@@ -7827,12 +7940,14 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
       ? parsedEnd.toISOString()
       : new Date(new Date(startIso).getTime() + 7200000).toISOString();
 
-    const parsedLatInput = formLatInput.trim() !== '' ? Number(formLatInput) : Number(formLatitude);
-    const parsedLngInput = formLngInput.trim() !== '' ? Number(formLngInput) : Number(formLongitude);
-    const finalLatitude =
-      Number.isFinite(parsedLatInput) && Math.abs(parsedLatInput) <= 90 ? parsedLatInput : Number(formLatitude);
-    const finalLongitude =
-      Number.isFinite(parsedLngInput) && Math.abs(parsedLngInput) <= 180 ? parsedLngInput : Number(formLongitude);
+    const coordCheck = validateOptionalCoordinatePair(formLatInput, formLngInput);
+    if (!coordCheck.valid) {
+      setEventGpsStatus({
+        tone: 'error',
+        message: coordCheck.error
+      });
+      return;
+    }
 
     const payload = {
       title: formTitle.trim(),
@@ -7840,9 +7955,10 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
       target_audience: formAudience,
       start_time: startIso,
       end_time: endIso,
-      location: formLocation.trim() || 'Main Sanctuary',
-      latitude: finalLatitude,
-      longitude: finalLongitude,
+      branch_id: formBranchId || null,
+      location: formLocation.trim(),
+      latitude: coordCheck.latitude,
+      longitude: coordCheck.longitude,
       is_virtual: formIsVirtual,
       virtual_link: formIsVirtual ? formVirtualLink.trim() : '',
       organizer_name: formOrganizer.trim() || 'Grace Cathedral Pastoral Team',
@@ -7881,8 +7997,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
       const { error } = await supabase.from('events').insert({
         id: newEvtId,
         ...payload,
-        registered_count: 0,
-        branch_id: 'branch-1'
+        registered_count: 0
       });
       if (error) {
         console.error('Failed to create event:', error);
@@ -8163,7 +8278,14 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   </div>
                   <div className="flex items-center gap-2 font-medium">
                     <MapPin size={14} className="text-indigo-600 shrink-0" />
-                    <span className="truncate">{evt.location}</span>
+                    <span className="truncate">
+                      {(() => {
+                        const locInfo = resolveEventLocation({ event: evt, branchesById });
+                        return locInfo.hostingBranch
+                          ? `${locInfo.displayLocation} · ${locInfo.hostingBranch.name}`
+                          : locInfo.displayLocation;
+                      })()}
+                    </span>
                   </div>
                   {evt.recurrence_pattern && (
                     <div className="flex items-center gap-2 text-purple-700 font-bold text-[11px]">
@@ -8369,8 +8491,13 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     <div className="font-bold text-slate-800">{startDate.toLocaleDateString()}</div>
                     <div className="text-[10px] text-slate-400">{startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
                   </td>
-                  <td className="p-4 truncate max-w-[180px]">
-                    {evt.location}
+                  <td className="p-4 truncate max-w-[200px]">
+                    {(() => {
+                      const locInfo = resolveEventLocation({ event: evt, branchesById });
+                      return locInfo.hostingBranch
+                        ? `${locInfo.displayLocation} (${locInfo.hostingBranch.name})`
+                        : locInfo.displayLocation;
+                    })()}
                   </td>
                   <td className="p-4 whitespace-nowrap font-bold text-slate-600">
                     {evt.target_audience || 'All'}
@@ -9240,6 +9367,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     return (
       <EventWorkspaceModal
         event={workspaceEvent}
+        hostingBranch={workspaceEvent.branch_id ? branchesById.get(workspaceEvent.branch_id) || null : null}
         profileId={profile.id}
         members={members}
         registrations={registrations}
@@ -9687,12 +9815,61 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
                   <div className="min-w-0">
-                    <label className="font-extrabold text-slate-700 uppercase block mb-1">Venue / Physical Location</label>
+                    <label className="font-extrabold text-slate-700 uppercase block mb-1">Hosting District</label>
+                    <select
+                      value={formDistrictId}
+                      onChange={e => handleSelectHostingDistrict(e.target.value)}
+                      className="w-full min-w-0 truncate p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 transition-all min-h-[44px]"
+                    >
+                      <option value="">All Districts</option>
+                      {districts.map(d => (
+                        <option key={d.id} value={d.id}>{d.name}</option>
+                      ))}
+                      {branches.some(b => !b.district_id) && (
+                        <option value="standalone">Standalone Branches</option>
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label className="font-extrabold text-slate-700 uppercase block mb-1">Hosting Branch</label>
+                    <select
+                      value={formBranchId}
+                      onChange={e => handleSelectHostingBranch(e.target.value)}
+                      className="w-full min-w-0 truncate p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 transition-all min-h-[44px]"
+                    >
+                      <option value="">No specific hosting branch</option>
+                      {branchesForDistrictFilter.map(b => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}{b.city ? ` (${b.city})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="font-extrabold text-slate-700 uppercase block">Venue / Physical Location</label>
+                      {selectedHostingBranch && (
+                        <button
+                          type="button"
+                          onClick={() => applyBranchLocationToForm(selectedHostingBranch, true)}
+                          className="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          Use Branch Address &amp; GPS
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={formLocation}
-                      onChange={e => setFormLocation(e.target.value)}
-                      placeholder="e.g. Grace Cathedral Main Sanctuary"
+                      onChange={e => {
+                        setFormLocation(e.target.value);
+                        setFormVenueCustomOverride(true);
+                      }}
+                      placeholder="Auto-filled from branch or enter off-campus venue"
                       className="w-full min-w-0 max-w-full p-3 bg-white border border-slate-200 rounded-xl outline-none text-slate-900 font-medium focus:border-indigo-500 transition-all min-h-[44px]"
                     />
                   </div>
@@ -9716,66 +9893,98 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                       <span className="font-extrabold text-slate-800 text-xs flex items-center gap-1.5">
                         <MapPin size={15} className="text-indigo-600 shrink-0" />
                         <span>Venue GPS Map Coordinates</span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                          {formLatitude !== null && formLongitude !== null
+                            ? (formVenueCustomOverride ? 'Event Override GPS' : 'Hosting Branch GPS')
+                            : (selectedHostingBranch && getValidCoordinatePair(selectedHostingBranch.latitude, selectedHostingBranch.longitude)
+                              ? 'Inherits Branch GPS'
+                              : 'Optional / Unpinned')}
+                        </span>
                       </span>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Use device GPS, search an address, paste Google Maps coordinates, or select a campus preset.
+                        Auto-populated from the hosting branch when selected. Leave empty to inherit branch GPS, or override for off-campus venues.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      disabled={eventGpsLoading}
-                      onClick={async () => {
-                        setEventGpsLoading(true);
-                        setEventGpsStatus(null);
-                        try {
-                          const loc = await getCurrentGpsLocation();
-                          setFormLatitude(loc.lat);
-                          setFormLongitude(loc.lng);
-                          setFormLatInput(String(loc.lat));
-                          setFormLngInput(String(loc.lng));
-                          if (loc.source === 'device') {
-                            setEventGpsStatus({
-                              tone: 'success',
-                              message: loc.accuracy
-                                ? `Device GPS locked (±${loc.accuracy}m accuracy). Map preview updated.`
-                                : 'Device GPS coordinates acquired and pinned on map.',
-                              sourceLabel: loc.accuracy ? `Device GPS (±${loc.accuracy}m)` : 'Device GPS'
-                            });
-                          } else {
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {(formLatInput.trim() !== '' || formLngInput.trim() !== '') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormLatitude(null);
+                            setFormLongitude(null);
+                            setFormLatInput('');
+                            setFormLngInput('');
+                            setFormVenueCustomOverride(true);
                             setEventGpsStatus({
                               tone: 'warning',
-                              message:
-                                loc.warning ||
-                                'Using approximate network location. Verify the pin or search the exact venue.',
-                              sourceLabel: 'Network Location'
+                              message: selectedHostingBranch && getValidCoordinatePair(selectedHostingBranch.latitude, selectedHostingBranch.longitude)
+                                ? `Cleared event GPS override; this event will inherit ${selectedHostingBranch.name} coordinates.`
+                                : 'Cleared event GPS coordinates.'
                             });
-                          }
-                        } catch (err: any) {
-                          const isDeniedOrPolicy =
-                            err instanceof GpsAccessError &&
-                            (err.code === 'PERMISSION_DENIED' || err.code === 'POLICY_BLOCKED');
-                          const isPolicyBlocked = err instanceof GpsAccessError && err.code === 'POLICY_BLOCKED';
-                          setEventGpsStatus({
-                            tone: 'error',
-                            message:
-                              err?.message ||
-                              'Location access was denied. Use the place search bar or paste coordinates below.',
-                            canFallbackNetwork: isDeniedOrPolicy || err instanceof GpsAccessError,
-                            policyBlocked: isPolicyBlocked
-                          });
-                        } finally {
-                          setEventGpsLoading(false);
-                        }
-                      }}
-                      className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-3.5 py-2 sm:py-1.5 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-800 font-bold rounded-xl text-[11px] border border-emerald-200 transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
-                    >
-                      {eventGpsLoading ? (
-                        <RefreshCw size={13} className="animate-spin text-emerald-700" />
-                      ) : (
-                        <Compass size={13} className="text-emerald-700" />
+                          }}
+                          className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-[11px] transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          Clear GPS
+                        </button>
                       )}
-                      <span>{eventGpsLoading ? 'Locating...' : 'Use Device GPS'}</span>
-                    </button>
+                      <button
+                        type="button"
+                        disabled={eventGpsLoading}
+                        onClick={async () => {
+                          setEventGpsLoading(true);
+                          setEventGpsStatus(null);
+                          try {
+                            const loc = await getCurrentGpsLocation();
+                            setFormLatitude(loc.lat);
+                            setFormLongitude(loc.lng);
+                            setFormLatInput(String(loc.lat));
+                            setFormLngInput(String(loc.lng));
+                            setFormVenueCustomOverride(true);
+                            setShowEventMapPicker(true);
+                            if (loc.source === 'device') {
+                              setEventGpsStatus({
+                                tone: 'success',
+                                message: loc.accuracy
+                                  ? `Device GPS locked (±${loc.accuracy}m accuracy). Map preview updated.`
+                                  : 'Device GPS coordinates acquired and pinned on map.',
+                                sourceLabel: loc.accuracy ? `Device GPS (±${loc.accuracy}m)` : 'Device GPS'
+                              });
+                            } else {
+                              setEventGpsStatus({
+                                tone: 'warning',
+                                message:
+                                  loc.warning ||
+                                  'Using approximate network location. Verify the pin or search the exact venue.',
+                                sourceLabel: 'Network Location'
+                              });
+                            }
+                          } catch (err: any) {
+                            const isDeniedOrPolicy =
+                              err instanceof GpsAccessError &&
+                              (err.code === 'PERMISSION_DENIED' || err.code === 'POLICY_BLOCKED');
+                            const isPolicyBlocked = err instanceof GpsAccessError && err.code === 'POLICY_BLOCKED';
+                            setEventGpsStatus({
+                              tone: 'error',
+                              message:
+                                err?.message ||
+                                'Location access was denied. Use the place search bar or paste coordinates below.',
+                              canFallbackNetwork: isDeniedOrPolicy || err instanceof GpsAccessError,
+                              policyBlocked: isPolicyBlocked
+                            });
+                          } finally {
+                            setEventGpsLoading(false);
+                          }
+                        }}
+                        className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-3.5 py-2 sm:py-1.5 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-800 font-bold rounded-xl text-[11px] border border-emerald-200 transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
+                      >
+                        {eventGpsLoading ? (
+                          <RefreshCw size={13} className="animate-spin text-emerald-700" />
+                        ) : (
+                          <Compass size={13} className="text-emerald-700" />
+                        )}
+                        <span>{eventGpsLoading ? 'Locating...' : 'Use Device GPS'}</span>
+                      </button>
+                    </div>
                   </div>
 
                   {eventGpsStatus && (
@@ -9812,6 +10021,8 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                                 setFormLongitude(loc.lng);
                                 setFormLatInput(String(loc.lat));
                                 setFormLngInput(String(loc.lng));
+                                setFormVenueCustomOverride(true);
+                                setShowEventMapPicker(true);
                                 setEventGpsStatus({
                                   tone: 'warning',
                                   message: loc.warning || 'Using approximate network location.',
@@ -9871,6 +10082,8 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                                   setFormLongitude(parsed.lng);
                                   setFormLatInput(String(parsed.lat));
                                   setFormLngInput(String(parsed.lng));
+                                  setFormVenueCustomOverride(true);
+                                  setShowEventMapPicker(true);
                                   setVenueSearchResults([]);
                                   setEventGpsStatus({
                                     tone: 'success',
@@ -9917,6 +10130,8 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             setFormLongitude(parsed.lng);
                             setFormLatInput(String(parsed.lat));
                             setFormLngInput(String(parsed.lng));
+                            setFormVenueCustomOverride(true);
+                            setShowEventMapPicker(true);
                             setVenueSearchResults([]);
                             setEventGpsStatus({
                               tone: 'success',
@@ -9963,6 +10178,8 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                               setFormLongitude(hit.lng);
                               setFormLatInput(String(hit.lat));
                               setFormLngInput(String(hit.lng));
+                              setFormVenueCustomOverride(true);
+                              setShowEventMapPicker(true);
                               setVenueSearchResults([]);
                               const shortLabel = hit.displayName.split(',').slice(0, 3).join(',').trim();
                               if (shortLabel) {
@@ -9994,25 +10211,24 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                       <input
                         type="text"
                         inputMode="decimal"
+                        placeholder="Optional (e.g. 40.7128)"
                         value={formLatInput}
                         onChange={e => {
                           const val = e.target.value;
                           setFormLatInput(val);
+                          setFormVenueCustomOverride(true);
+                          if (val.trim() === '') {
+                            setFormLatitude(null);
+                            return;
+                          }
                           const parsed = Number(val);
                           if (
-                            val.trim() !== '' &&
                             val !== '-' &&
                             !val.endsWith('.') &&
                             Number.isFinite(parsed) &&
                             Math.abs(parsed) <= 90
                           ) {
                             setFormLatitude(parsed);
-                          }
-                        }}
-                        onBlur={() => {
-                          const parsed = Number(formLatInput);
-                          if (!Number.isFinite(parsed) || Math.abs(parsed) > 90 || formLatInput.trim() === '') {
-                            setFormLatInput(String(formLatitude));
                           }
                         }}
                         className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold tabular-nums focus:bg-white focus:border-indigo-500 outline-none"
@@ -10024,25 +10240,24 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                       <input
                         type="text"
                         inputMode="decimal"
+                        placeholder="Optional (e.g. -74.0060)"
                         value={formLngInput}
                         onChange={e => {
                           const val = e.target.value;
                           setFormLngInput(val);
+                          setFormVenueCustomOverride(true);
+                          if (val.trim() === '') {
+                            setFormLongitude(null);
+                            return;
+                          }
                           const parsed = Number(val);
                           if (
-                            val.trim() !== '' &&
                             val !== '-' &&
                             !val.endsWith('.') &&
                             Number.isFinite(parsed) &&
                             Math.abs(parsed) <= 180
                           ) {
                             setFormLongitude(parsed);
-                          }
-                        }}
-                        onBlur={() => {
-                          const parsed = Number(formLngInput);
-                          if (!Number.isFinite(parsed) || Math.abs(parsed) > 180 || formLngInput.trim() === '') {
-                            setFormLngInput(String(formLongitude));
                           }
                         }}
                         className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold tabular-nums focus:bg-white focus:border-indigo-500 outline-none"
@@ -10052,6 +10267,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     <div className="col-span-2 min-w-0">
                       <label className="font-bold text-slate-600 block mb-1">Location Preset</label>
                       <select
+                        value=""
                         onChange={e => {
                           const idx = Number(e.target.value);
                           if (!isNaN(idx) && PRESET_GPS_LOCATIONS[idx]) {
@@ -10060,12 +10276,11 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             setFormLongitude(p.lng);
                             setFormLatInput(String(p.lat));
                             setFormLngInput(String(p.lng));
+                            setFormVenueCustomOverride(true);
+                            setShowEventMapPicker(true);
                             setVenueSearchResults([]);
                             if (
                               !formLocation.trim() ||
-                              formLocation === 'Grace Cathedral Main Sanctuary' ||
-                              formLocation === 'Grace Cathedral Sanctuary' ||
-                              formLocation === 'Main Sanctuary' ||
                               PRESET_GPS_LOCATIONS.some(preset => preset.name === formLocation)
                             ) {
                               setFormLocation(p.name);
@@ -10089,16 +10304,73 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                     </div>
                   </div>
 
-                  <div className="pt-1">
-                    <LocationMap
-                      latitude={formLatitude}
-                      longitude={formLongitude}
-                      title={formTitle || 'Event Venue'}
-                      subtitle={formLocation}
-                      sourceLabel={eventGpsStatus?.sourceLabel}
-                      height="220px"
-                    />
-                  </div>
+                  {(() => {
+                    const branchCoords = selectedHostingBranch
+                      ? getValidCoordinatePair(selectedHostingBranch.latitude, selectedHostingBranch.longitude)
+                      : null;
+                    const activeCoords = formLatitude !== null && formLongitude !== null
+                      ? { lat: formLatitude, lng: formLongitude }
+                      : null;
+                    const mapCoords = activeCoords || branchCoords;
+
+                    if (mapCoords && (activeCoords || showEventMapPicker)) {
+                      return (
+                        <div className="pt-1 space-y-2">
+                          <LocationMap
+                            latitude={mapCoords.lat}
+                            longitude={mapCoords.lng}
+                            title={formTitle || 'Event Venue'}
+                            subtitle={formLocation || selectedHostingBranch?.name || 'Event Venue'}
+                            sourceLabel={
+                              activeCoords
+                                ? (eventGpsStatus?.sourceLabel || (formVenueCustomOverride ? 'Event Venue Pin' : `${selectedHostingBranch?.name || 'Branch'} GPS`))
+                                : `${selectedHostingBranch?.name || 'Hosting Branch'} GPS`
+                            }
+                            interactive
+                            onLocationSelect={(lat, lng) => {
+                              setFormLatitude(lat);
+                              setFormLongitude(lng);
+                              setFormLatInput(String(lat));
+                              setFormLngInput(String(lng));
+                              setFormVenueCustomOverride(true);
+                              setEventGpsStatus({
+                                tone: 'success',
+                                message: `Picked custom map coordinates (${lat}, ${lng}).`,
+                                sourceLabel: 'Map Pin Override'
+                              });
+                            }}
+                            height="220px"
+                          />
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-600">
+                          {branchCoords && selectedHostingBranch
+                            ? `Event GPS is unset; attendees will use ${selectedHostingBranch.name} coordinates (${branchCoords.lat.toFixed(4)}, ${branchCoords.lng.toFixed(4)}).`
+                            : 'No event or branch GPS coordinates pinned yet.'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fallbackLat = branchCoords?.lat ?? 40.7128;
+                            const fallbackLng = branchCoords?.lng ?? -74.006;
+                            setFormLatitude(fallbackLat);
+                            setFormLongitude(fallbackLng);
+                            setFormLatInput(String(fallbackLat));
+                            setFormLngInput(String(fallbackLng));
+                            setShowEventMapPicker(true);
+                            setFormVenueCustomOverride(true);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-indigo-700 font-bold text-[11px] cursor-pointer shrink-0"
+                        >
+                          Open Map Picker
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Combined Service Overriding Checkbox */}

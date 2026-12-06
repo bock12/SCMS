@@ -1,5 +1,6 @@
 import type { Profile, District, ChurchBranch, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, EventRegistration } from './types';
 import { createBrowserMockFinanceStorage, createMockFinanceRpc, expandMockFinancePermissions } from './mockFinanceRpc';
+import { validateOptionalCoordinatePair } from './branchLocationService';
 
 // Storage keys
 function createMockUuid(): string {
@@ -22,10 +23,10 @@ const initialDistricts: District[] = [
 ];
 
 const initialBranches: ChurchBranch[] = [
-  { id: 'branch-1', district_id: 'dist-1', name: 'Grace Cathedral (Main Campus)', address: '120 Grace Way', city: 'New York', state: 'NY', is_main_branch: true },
-  { id: 'branch-2', district_id: 'dist-1', name: 'Living Waters Sanctuary', address: '45 River Road', city: 'Philadelphia', state: 'PA', is_main_branch: false },
-  { id: 'branch-3', district_id: 'dist-2', name: 'New Hope Community Chapel', address: '880 Sunset Blvd', city: 'Los Angeles', state: 'CA', is_main_branch: false },
-  { id: 'branch-4', district_id: 'dist-3', name: 'Cornerstone Praise Center', address: '312 Michigan Ave', city: 'Chicago', state: 'IL', is_main_branch: false }
+  { id: 'branch-1', district_id: 'dist-1', name: 'Grace Cathedral (Main Campus)', address: '120 Grace Way', city: 'New York', state: 'NY', is_main_branch: true, latitude: 40.7128, longitude: -74.006 },
+  { id: 'branch-2', district_id: 'dist-1', name: 'Living Waters Sanctuary', address: '45 River Road', city: 'Philadelphia', state: 'PA', is_main_branch: false, latitude: null, longitude: null },
+  { id: 'branch-3', district_id: 'dist-2', name: 'New Hope Community Chapel', address: '880 Sunset Blvd', city: 'Los Angeles', state: 'CA', is_main_branch: false, latitude: null, longitude: null },
+  { id: 'branch-4', district_id: 'dist-3', name: 'Cornerstone Praise Center', address: '312 Michigan Ave', city: 'Chicago', state: 'IL', is_main_branch: false, latitude: null, longitude: null }
 ];
 
 const initialSystemRoles = [
@@ -1082,6 +1083,19 @@ function migrateUnifiedDirectoryData(parsed: any): { db: any; changed: boolean }
           ? event.id
           : createMockUuid()
       };
+    });
+  }
+
+  if (Array.isArray(parsed.church_branches)) {
+    parsed.church_branches = parsed.church_branches.map((branch: any) => {
+      if (branch.latitude === undefined && branch.longitude === undefined) {
+        changed = true;
+        if (branch.id === 'branch-1') {
+          return { ...branch, latitude: 40.7128, longitude: -74.006 };
+        }
+        return { ...branch, latitude: null, longitude: null };
+      }
+      return branch;
     });
   }
 
@@ -4198,7 +4212,9 @@ export const supabase = {
         p_state = '',
         p_is_main_branch = false,
         p_code = '',
-        p_country = ''
+        p_country = '',
+        p_latitude = null,
+        p_longitude = null
       } = args;
       const normalizedDistrictId = p_district_id ? String(p_district_id) : null;
       const hasChurchBranchPerm = actorBranchAssignments.some((a: any) => a.scope_type === 'church');
@@ -4223,6 +4239,10 @@ export const supabase = {
       if (!String(p_name).trim() || !String(p_address).trim() || !String(p_city).trim() || !String(p_state).trim()) {
         return { data: null, error: { code: '22023', message: 'Branch name, address, city, and state/region are required.' } };
       }
+      const coordCheck = validateOptionalCoordinatePair(p_latitude, p_longitude);
+      if (!coordCheck.valid) {
+        return { data: null, error: { code: '22023', message: coordCheck.error } };
+      }
       const trimmedState = String(p_state).trim();
       const trimmedName = String(p_name).trim();
       const generatedCode =
@@ -4239,7 +4259,9 @@ export const supabase = {
         state_or_region: trimmedState,
         country: String(p_country || '').trim() || 'Sierra Leone',
         status: 'active',
-        is_main_branch: Boolean(p_is_main_branch)
+        is_main_branch: Boolean(p_is_main_branch),
+        latitude: coordCheck.latitude,
+        longitude: coordCheck.longitude
       };
       let nextBranches = [...(localDb.church_branches || []), branch];
       if (branch.is_main_branch) {
@@ -4259,7 +4281,9 @@ export const supabase = {
         p_address = '',
         p_city = '',
         p_state = '',
-        p_is_main_branch = false
+        p_is_main_branch = false,
+        p_latitude = null,
+        p_longitude = null
       } = args;
       const normalizedDistrictId = p_district_id ? String(p_district_id) : null;
       const existing = (localDb.church_branches || []).find((b: any) => b.id === p_branch_id);
@@ -4289,6 +4313,10 @@ export const supabase = {
       if (!String(p_name).trim() || !String(p_address).trim() || !String(p_city).trim() || !String(p_state).trim()) {
         return { data: null, error: { code: '22023', message: 'Branch name, address, city, and state/region are required.' } };
       }
+      const coordCheck = validateOptionalCoordinatePair(p_latitude, p_longitude);
+      if (!coordCheck.valid) {
+        return { data: null, error: { code: '22023', message: coordCheck.error } };
+      }
       const trimmedState = String(p_state).trim();
       const updated: ChurchBranch = {
         ...existing,
@@ -4298,7 +4326,9 @@ export const supabase = {
         city: String(p_city).trim(),
         state: trimmedState,
         state_or_region: trimmedState,
-        is_main_branch: Boolean(p_is_main_branch)
+        is_main_branch: Boolean(p_is_main_branch),
+        latitude: coordCheck.latitude,
+        longitude: coordCheck.longitude
       };
       let nextBranches = (localDb.church_branches || []).map((b: any) => (b.id === p_branch_id ? updated : b));
       if (updated.is_main_branch) {

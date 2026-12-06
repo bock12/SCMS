@@ -1298,7 +1298,9 @@ export type Database = {
           featured_image: string | null
           id: string
           is_virtual: boolean
+          latitude: number | null
           location: string | null
+          longitude: number | null
           max_attendees: number | null
           organizer_name: string | null
           registration_required: boolean
@@ -1319,7 +1321,9 @@ export type Database = {
           featured_image?: string | null
           id?: string
           is_virtual?: boolean
+          latitude?: number | null
           location?: string | null
+          longitude?: number | null
           max_attendees?: number | null
           organizer_name?: string | null
           registration_required?: boolean
@@ -1340,7 +1344,9 @@ export type Database = {
           featured_image?: string | null
           id?: string
           is_virtual?: boolean
+          latitude?: number | null
           location?: string | null
+          longitude?: number | null
           max_attendees?: number | null
           organizer_name?: string | null
           registration_required?: boolean
