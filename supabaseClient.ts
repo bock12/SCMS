@@ -1153,6 +1153,7 @@ function loadLocalDatabase() {
       if (!parsed.events || parsed.events.length === 0) parsed.events = initialEvents;
       if (!parsed.event_registrations || parsed.event_registrations.length === 0) parsed.event_registrations = initialEventRegistrations;
       if (!Array.isArray(parsed.ministry_members)) parsed.ministry_members = [];
+      if (!Array.isArray(parsed.branch_service_schedules)) parsed.branch_service_schedules = [];
       let seededMinistryMembers = false;
       if (!parsed.ministry_members_seeded_v1) {
         const existingPairs = new Set(
@@ -1269,6 +1270,7 @@ function loadLocalDatabase() {
   const initialDb = {
     districts: initialDistricts,
     church_branches: initialBranches,
+    branch_service_schedules: [],
     profiles: initialProfiles.map(p => sanitizeProfileRecord(p)),
     roles: initialSystemRoles,
     permissions: initialPermissions,

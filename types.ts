@@ -65,6 +65,20 @@ export interface ChurchBranch {
   longitude?: number | null;
 }
 
+export interface BranchServiceSchedule {
+  id: string;
+  branch_id: string;
+  title: string;
+  service_type: 'sunday_service' | 'midweek_service' | 'prayer_meeting' | 'bible_study' | 'other';
+  day_of_week: number;
+  start_time: string;
+  end_time?: string | null;
+  timezone: string;
+  description?: string | null;
+  is_active: boolean;
+  is_public: boolean;
+}
+
 export interface ChurchProfile {
   name: string;
   main_title?: string;
