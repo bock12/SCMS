@@ -4,7 +4,10 @@ import { supabase } from './supabaseClient';
 import type { ChurchBranch, District, Profile } from './types';
 import { getProfileRoleData, type ProfileRoleAssignment, type SystemRole } from './profileRoleAssignmentService';
 
+import { loadActorGovernanceScope, type ActorGovernanceScope } from './governanceScopeService';
+
 export interface AuditLogsAdminTabProps {
+  profile?: Profile | null;
   refreshTrigger?: number;
   onRefreshingChange?: (refreshing: boolean) => void;
 }
@@ -17,6 +20,7 @@ const formatRoleName = (name: string): string =>
     .join(' ');
 
 export const AuditLogsAdminTab: React.FC<AuditLogsAdminTabProps> = ({
+  profile = null,
   refreshTrigger = 0,
   onRefreshingChange
 }) => {
@@ -25,6 +29,7 @@ export const AuditLogsAdminTab: React.FC<AuditLogsAdminTabProps> = ({
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [districts, setDistricts] = useState<District[]>([]);
+  const [actorScope, setActorScope] = useState<ActorGovernanceScope | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'church' | 'district' | 'branch'>('all');
@@ -51,11 +56,16 @@ export const AuditLogsAdminTab: React.FC<AuditLogsAdminTabProps> = ({
       if (profilesRes.error) throw new Error(profilesRes.error.message);
       if (branchesRes.error) throw new Error(branchesRes.error.message);
       if (districtsRes.error) throw new Error(districtsRes.error.message);
+      const loadedBranches = (branchesRes.data || []) as ChurchBranch[];
+      const resolvedScope = profile?.id
+        ? await loadActorGovernanceScope(profile, loadedBranches)
+        : null;
       setRoles(roleData.roles);
       setAssignments(roleData.assignments);
       setProfiles((profilesRes.data || []) as Profile[]);
-      setBranches((branchesRes.data || []) as ChurchBranch[]);
+      setBranches(loadedBranches);
       setDistricts((districtsRes.data || []) as District[]);
+      setActorScope(resolvedScope);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load governance audit records.');
     } finally {
@@ -65,7 +75,7 @@ export const AuditLogsAdminTab: React.FC<AuditLogsAdminTabProps> = ({
         setLoading(false);
       }
     }
-  }, []);
+  }, [profile]);
 
   useEffect(() => {
     void loadAuditTrail(false);
@@ -87,19 +97,40 @@ export const AuditLogsAdminTab: React.FC<AuditLogsAdminTabProps> = ({
   const branchMap = useMemo(() => new Map(branches.map(b => [b.id, b.name])), [branches]);
   const districtMap = useMemo(() => new Map(districts.map(d => [d.id, d.name])), [districts]);
 
+  const hasChurchAuditAccess = actorScope ? actorScope.hasChurchAccess('view_audit_logs') : true;
+  const authorizedAuditDistricts = useMemo(
+    () => (actorScope ? actorScope.getDistrictIdsForPermission('view_audit_logs') : []),
+    [actorScope]
+  );
+
+  const scopedAssignments = useMemo(() => {
+    if (!actorScope || actorScope.hasChurchAccess('view_audit_logs')) {
+      return assignments;
+    }
+    return assignments.filter(entry => {
+      if (entry.scope_type === 'district') {
+        return actorScope.canAccessDistrict(entry.district_id, 'view_audit_logs');
+      }
+      if (entry.scope_type === 'branch') {
+        return actorScope.canAccessBranch(entry.branch_id, { permissionKey: 'view_audit_logs' });
+      }
+      return false;
+    });
+  }, [actorScope, assignments]);
+
   const counts = useMemo(() => {
     let active = 0;
     let inactive = 0;
-    assignments.forEach(item => {
+    scopedAssignments.forEach(item => {
       if (item.is_active) active += 1;
       else inactive += 1;
     });
-    return { total: assignments.length, active, inactive };
-  }, [assignments]);
+    return { total: scopedAssignments.length, active, inactive };
+  }, [scopedAssignments]);
 
   const filteredEntries = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return [...assignments]
+    return [...scopedAssignments]
       .sort((a, b) => Date.parse(b.assigned_at || '') - Date.parse(a.assigned_at || ''))
       .filter(entry => {
         if (statusFilter === 'active' && !entry.is_active) return false;
@@ -126,7 +157,7 @@ export const AuditLogsAdminTab: React.FC<AuditLogsAdminTabProps> = ({
           scopeLabel.includes(normalized)
         );
       });
-  }, [assignments, branchMap, districtMap, profileNameMap, query, roleMap, scopeFilter, statusFilter]);
+  }, [scopedAssignments, branchMap, districtMap, profileNameMap, query, roleMap, scopeFilter, statusFilter]);
 
   const hasActiveFilters = query.trim().length > 0 || statusFilter !== 'all' || scopeFilter !== 'all';
 
@@ -200,8 +231,10 @@ export const AuditLogsAdminTab: React.FC<AuditLogsAdminTabProps> = ({
               className="w-full sm:w-44 min-w-0 min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer truncate"
             >
               <option value="all">All Scopes</option>
-              <option value="church">Church-Wide</option>
-              <option value="district">District</option>
+              {hasChurchAuditAccess && <option value="church">Church-Wide</option>}
+              {(hasChurchAuditAccess || authorizedAuditDistricts.length > 0) && (
+                <option value="district">District</option>
+              )}
               <option value="branch">Branch</option>
             </select>
           </div>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { ChurchEvent, EventSurveyQuestionType, EventSurveyRespondentScope } from './types';
 import type { Profile } from './types';
 import { getEventSurveys, saveEventSurvey, getEventSurveyResponseReport } from './eventSurveyService';
+import { loadActorGovernanceScope, filterEventsForActorScope } from './governanceScopeService';
 import type { EventSurveyWithQuestions, EventSurveyWithQuestions as SurveyWithQuestions, EventSurveyReportRow } from './eventSurveyService';
 
 type DraftQuestion = {
@@ -38,12 +39,15 @@ export function EventSurveysAdminTab({ profile }: { profile: Profile }) {
   useEffect(() => {
     const loadEvents = async () => {
       try {
-        const { data, error: eventError } = await (await import('./supabaseClient')).supabase
-          .from('events').select('*').order('start_time', { ascending: false });
+        const [{ data, error: eventError }, actorScope] = await Promise.all([
+          (await import('./supabaseClient')).supabase
+            .from('events').select('*').order('start_time', { ascending: false }),
+          loadActorGovernanceScope(profile)
+        ]);
         if (eventError) throw eventError;
-        const rows = (data || []) as ChurchEvent[];
+        const rows = filterEventsForActorScope((data || []) as ChurchEvent[], actorScope);
         setEvents(rows);
-        if (rows[0]) setEventId(rows[0].id);
+        setEventId(current => (current && rows.some(r => r.id === current) ? current : rows[0]?.id || ''));
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not load events.');
       } finally {
@@ -51,7 +55,7 @@ export function EventSurveysAdminTab({ profile }: { profile: Profile }) {
       }
     };
     void loadEvents();
-  }, []);
+  }, [profile]);
 
   const refreshSurveys = async (selectedEventId: string) => {
     if (!selectedEventId) { setSurveys([]); return; }

@@ -7,6 +7,7 @@ import {
   reviewMemberTransfer,
   cancelMemberTransfer
 } from './memberTransferService';
+import { loadActorGovernanceScope } from './governanceScopeService';
 import type { ChurchBranch, MemberTransfer, Profile } from './types';
 
 interface MemberTransfersAdminTabProps {
@@ -54,9 +55,11 @@ export const MemberTransfersAdminTab: React.FC<MemberTransfersAdminTabProps> = (
         getMemberTransfers(),
         getMemberTransferDirectory()
       ]);
-      setTransfers(transferRows);
+      const loadedBranches = directory.branches || [];
+      const resolvedScope = await loadActorGovernanceScope(profile, loadedBranches);
+      setTransfers(resolvedScope.filterTransfers(transferRows, 'manage_member_transfers'));
       setMembers(directory.members || []);
-      setBranches(directory.branches || []);
+      setBranches(loadedBranches);
       if (isManualRefresh) {
         setMessage('Member transfer records refreshed.');
       }
@@ -69,7 +72,7 @@ export const MemberTransfersAdminTab: React.FC<MemberTransfersAdminTabProps> = (
         setLoading(false);
       }
     }
-  }, []);
+  }, [profile]);
 
   useEffect(() => { void refresh(false); }, [refresh]);
 
@@ -155,13 +158,17 @@ export const MemberTransfersAdminTab: React.FC<MemberTransfersAdminTabProps> = (
       <form onSubmit={handleRequest} className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-5 space-y-3.5 sm:space-y-3 min-w-0">
         <div className="min-w-0">
           <h3 className="font-extrabold text-slate-900 text-sm sm:text-base">Create a transfer request</h3>
-          <p className="text-xs text-slate-500 mt-0.5 sm:mt-1">Only members and active destination branches visible within your authorized scope are listed.</p>
+          <p className="text-xs text-slate-500 mt-0.5 sm:mt-1">
+            {activeBranches.length > 1
+              ? 'Only members and active destination branches visible within your authorized scope are listed.'
+              : 'Branch-level transfers require at least two active branches in your administrative scope. You can still review incoming or outgoing transfer requests affecting your branch below.'}
+          </p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 min-w-0">
           <label className="block min-w-0 text-xs font-bold text-slate-600 space-y-1.5">
             <span className="block">Church member</span>
-            <select value={memberId} onChange={event => setMemberId(event.target.value)} required
-              className="w-full min-w-0 max-w-full truncate min-h-[44px] sm:min-h-[42px] rounded-xl border border-slate-200 px-3 bg-white text-xs sm:text-sm font-medium text-slate-800 outline-none focus:border-indigo-500 cursor-pointer">
+            <select value={memberId} onChange={event => setMemberId(event.target.value)} required disabled={activeBranches.length <= 1}
+              className="w-full min-w-0 max-w-full truncate min-h-[44px] sm:min-h-[42px] rounded-xl border border-slate-200 px-3 bg-white disabled:bg-slate-100 text-xs sm:text-sm font-medium text-slate-800 outline-none focus:border-indigo-500 cursor-pointer disabled:cursor-not-allowed">
               <option value="">Select member</option>
               {members.filter(member => member.membership_status === 'active' && member.branch_id).map(member => (
                 <option key={member.id} value={member.id}>
@@ -172,8 +179,8 @@ export const MemberTransfersAdminTab: React.FC<MemberTransfersAdminTabProps> = (
           </label>
           <label className="block min-w-0 text-xs font-bold text-slate-600 space-y-1.5">
             <span className="block">Destination branch</span>
-            <select value={toBranchId} onChange={event => setToBranchId(event.target.value)} required
-              className="w-full min-w-0 max-w-full truncate min-h-[44px] sm:min-h-[42px] rounded-xl border border-slate-200 px-3 bg-white text-xs sm:text-sm font-medium text-slate-800 outline-none focus:border-indigo-500 cursor-pointer">
+            <select value={toBranchId} onChange={event => setToBranchId(event.target.value)} required disabled={activeBranches.length <= 1}
+              className="w-full min-w-0 max-w-full truncate min-h-[44px] sm:min-h-[42px] rounded-xl border border-slate-200 px-3 bg-white disabled:bg-slate-100 text-xs sm:text-sm font-medium text-slate-800 outline-none focus:border-indigo-500 cursor-pointer disabled:cursor-not-allowed">
               <option value="">Select destination</option>
               {activeBranches.filter(branch => branch.id !== members.find(member => member.id === memberId)?.branch_id).map(branch => (
                 <option key={branch.id} value={branch.id}>
@@ -184,13 +191,13 @@ export const MemberTransfersAdminTab: React.FC<MemberTransfersAdminTabProps> = (
           </label>
           <label className="block min-w-0 text-xs font-bold text-slate-600 space-y-1.5">
             <span className="block">Notes (optional)</span>
-            <input value={notes} onChange={event => setNotes(event.target.value)} maxLength={500}
+            <input value={notes} onChange={event => setNotes(event.target.value)} maxLength={500} disabled={activeBranches.length <= 1}
               placeholder="Reason or supporting notes"
-              className="w-full min-w-0 max-w-full min-h-[44px] sm:min-h-[42px] rounded-xl border border-slate-200 px-3 bg-white text-xs sm:text-sm font-medium text-slate-800 outline-none focus:border-indigo-500" />
+              className="w-full min-w-0 max-w-full min-h-[44px] sm:min-h-[42px] rounded-xl border border-slate-200 px-3 bg-white disabled:bg-slate-100 text-xs sm:text-sm font-medium text-slate-800 outline-none focus:border-indigo-500" />
           </label>
         </div>
         <div className="flex justify-end pt-0.5">
-          <button type="submit" disabled={busy || !memberId || !toBranchId}
+          <button type="submit" disabled={busy || activeBranches.length <= 1 || !memberId || !toBranchId}
             className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center justify-center disabled:opacity-50 cursor-pointer transition-colors">
             Create request
           </button>

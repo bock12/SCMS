@@ -1092,6 +1092,7 @@ export type ChurchResourceStatus = 'draft' | 'published' | 'archived';
 
 export interface ChurchResource {
   id: string;
+  branch_id?: string | null;
   title: string;
   description: string;
   category: string;

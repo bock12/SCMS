@@ -4,6 +4,7 @@ import { resolveDataClient } from './supabaseIntegration';
 import { getMembers } from './memberService';
 import { PERMISSION_LABELS, canManageTargetRoleByScope } from './permissionResolutionService';
 import { resolveActorBranchGovernanceScope, type BranchGovernanceScope } from './branchManagementService';
+import { loadActorGovernanceScope, type ActorGovernanceScope } from './governanceScopeService';
 import {
   getProfileRoleData,
   assignProfileRole,
@@ -93,6 +94,7 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [districts, setDistricts] = useState<District[]>([]);
   const [actorScope, setActorScope] = useState<BranchGovernanceScope | null>(null);
+  const [govScope, setGovScope] = useState<ActorGovernanceScope | null>(null);
   const [profileId, setProfileId] = useState('');
   const [roleId, setRoleId] = useState('');
   const [scopeType, setScopeType] = useState<'church' | 'district' | 'branch'>('church');
@@ -152,9 +154,12 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
       if (districtResult.error) throw new Error(districtResult.error.message);
       const loadedBranches = (branchResult.data || []) as ChurchBranch[];
       const loadedDistricts = (districtResult.data || []) as District[];
-      const resolvedScope = profile?.id
-        ? await resolveActorBranchGovernanceScope(profile.id, loadedDistricts, loadedBranches)
-        : null;
+      const [resolvedScope, resolvedGovScope] = profile?.id
+        ? await Promise.all([
+            resolveActorBranchGovernanceScope(profile.id, loadedDistricts, loadedBranches),
+            loadActorGovernanceScope(profile, loadedBranches)
+          ])
+        : [null, null];
       setRoles(roleData.roles);
       setAssignments(roleData.assignments);
       setMembers(memberData);
@@ -163,19 +168,29 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
       setBranches(loadedBranches);
       setDistricts(loadedDistricts);
       setActorScope(resolvedScope);
+      setGovScope(resolvedGovScope);
       const canChurchRoles = resolvedScope ? resolvedScope.hasChurchRoleAccess : true;
       const defaultRole = roleData.roles.find(r => canManageTargetRoleByScope(canChurchRoles, r.name));
+      const allowedMembers = canChurchRoles
+        ? memberData
+        : memberData.filter(m => Boolean(m.branch_id && resolvedScope?.assignableBranchIds.includes(m.branch_id)));
       setRoleId(current => {
         if (current && roleData.roles.some(r => r.id === current && canManageTargetRoleByScope(canChurchRoles, r.name))) {
           return current;
         }
         return defaultRole?.id || '';
       });
-      setProfileId(current => current || memberData[0]?.id || '');
+      setProfileId(current =>
+        current && allowedMembers.some(m => m.id === current) ? current : (allowedMembers[0]?.id || '')
+      );
       if (resolvedScope && !resolvedScope.hasChurchRoleAccess) {
         setScopeType(current => (current === 'church' ? 'branch' : current));
         if (resolvedScope.assignableBranchIds.length > 0) {
-          setBranchId(current => current || resolvedScope.assignableBranchIds[0]);
+          setBranchId(current =>
+            current && resolvedScope.assignableBranchIds.includes(current)
+              ? current
+              : resolvedScope.assignableBranchIds[0]
+          );
         }
       }
       if (isManualRefresh) {
@@ -487,6 +502,45 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
     }
   };
 
+  const hasChurchRoleAccess = actorScope ? actorScope.hasChurchRoleAccess : true;
+
+  const assignableDistrictIds = useMemo(() => {
+    if (hasChurchRoleAccess) return districts.map(d => d.id);
+    if (govScope) return govScope.getDistrictIdsForPermission('manage_roles');
+    return districts
+      .filter(d =>
+        assignments.some(
+          a =>
+            a.profile_id === profile?.id &&
+            a.is_active &&
+            a.scope_type === 'district' &&
+            a.district_id === d.id
+        )
+      )
+      .map(d => d.id);
+  }, [assignments, districts, govScope, hasChurchRoleAccess, profile?.id]);
+
+  const scopedMembers = useMemo(() => {
+    if (hasChurchRoleAccess) return members;
+    const allowedBranches = new Set(actorScope?.assignableBranchIds || []);
+    return members.filter(member => Boolean(member.branch_id && allowedBranches.has(member.branch_id)));
+  }, [actorScope?.assignableBranchIds, hasChurchRoleAccess, members]);
+
+  const scopedAssignments = useMemo(() => {
+    if (hasChurchRoleAccess) return assignments;
+    const allowedBranches = new Set(actorScope?.assignableBranchIds || []);
+    const allowedDistricts = new Set(assignableDistrictIds);
+    return assignments.filter(assignment => {
+      if (assignment.scope_type === 'district') {
+        return Boolean(assignment.district_id && allowedDistricts.has(assignment.district_id));
+      }
+      if (assignment.scope_type === 'branch') {
+        return Boolean(assignment.branch_id && allowedBranches.has(assignment.branch_id));
+      }
+      return false;
+    });
+  }, [actorScope?.assignableBranchIds, assignableDistrictIds, assignments, hasChurchRoleAccess]);
+
   const memberNames = useMemo(
     () => new Map(members.map(member => [member.id, `${member.first_name} ${member.last_name}`.trim()])),
     [members]
@@ -496,7 +550,7 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
     let activeCount = 0;
     let inactiveCount = 0;
     const now = Date.now();
-    assignments.forEach(assignment => {
+    scopedAssignments.forEach(assignment => {
       const isActive =
         assignment.is_active &&
         new Date(assignment.assigned_at || 0).getTime() <= now &&
@@ -504,13 +558,13 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
       if (isActive) activeCount += 1;
       else inactiveCount += 1;
     });
-    return { total: assignments.length, active: activeCount, inactive: inactiveCount };
-  }, [assignments]);
+    return { total: scopedAssignments.length, active: activeCount, inactive: inactiveCount };
+  }, [scopedAssignments]);
 
   const filteredAssignments = useMemo(() => {
     const query = assignmentSearch.trim().toLowerCase();
     const now = Date.now();
-    return assignments.filter(assignment => {
+    return scopedAssignments.filter(assignment => {
       const isActive =
         assignment.is_active &&
         new Date(assignment.assigned_at || 0).getTime() <= now &&
@@ -530,7 +584,7 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
       ).toLowerCase();
       return memberLabel.includes(query) || roleLabel.includes(query) || scopeLabel.includes(query);
     });
-  }, [assignmentSearch, assignmentStatusFilter, assignments, branches, districts, memberNames, roles]);
+  }, [assignmentSearch, assignmentStatusFilter, branches, districts, memberNames, roles, scopedAssignments]);
 
   if (loading) return <div className="p-8 text-center text-slate-500">Loading database roles and permissions…</div>;
 
@@ -578,22 +632,13 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
       {notice && <div role="status" className="p-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-sm">{notice}</div>}
 
       {(() => {
-        const hasChurchRoleAccess = actorScope ? actorScope.hasChurchRoleAccess : true;
         const assignableRoles = roles.filter(r => canManageTargetRoleByScope(hasChurchRoleAccess, r.name));
         const scopedBranches = hasChurchRoleAccess
           ? branches
           : branches.filter(b => actorScope?.assignableBranchIds.includes(b.id));
         const scopedDistricts = hasChurchRoleAccess
           ? districts
-          : districts.filter(d =>
-              assignments.some(
-                a =>
-                  a.profile_id === profile?.id &&
-                  a.is_active &&
-                  a.scope_type === 'district' &&
-                  a.district_id === d.id
-              )
-            );
+          : districts.filter(d => assignableDistrictIds.includes(d.id));
         return (
           <form onSubmit={handleAssign} className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 lg:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
             <div className="sm:col-span-2 lg:col-span-3">
@@ -603,7 +648,7 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
             <label className="text-sm font-bold text-slate-700 min-w-0">Member
               <select required value={profileId} onChange={event => setProfileId(event.target.value)} className="mt-1 w-full min-h-[44px] p-2.5 border border-slate-200 rounded-xl bg-white">
                 <option value="">Select member</option>
-                {members.map(member => <option key={member.id} value={member.id}>{member.first_name} {member.last_name}</option>)}
+                {scopedMembers.map(member => <option key={member.id} value={member.id}>{member.first_name} {member.last_name}</option>)}
               </select>
             </label>
             <label className="text-sm font-bold text-slate-700 min-w-0">System role
@@ -766,8 +811,8 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
             </div>
           </div>
 
-          {assignments.length === 0 ? (
-            <p className="p-6 text-sm text-slate-500">No role assignments found. Use the form above to assign a role to a member profile.</p>
+          {scopedAssignments.length === 0 ? (
+            <p className="p-6 text-sm text-slate-500">No role assignments found in your authorized scope. Use the form above to assign a role to a member profile.</p>
           ) : filteredAssignments.length === 0 ? (
             <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-sm text-slate-500">No member role assignments match the current filter.</p>
@@ -944,8 +989,10 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
                   onChange={event => setEditScopeType(event.target.value as typeof editScopeType)}
                   className="mt-1 w-full min-h-[44px] p-2.5 border border-slate-200 rounded-xl bg-white"
                 >
-                  {(!actorScope || actorScope.hasChurchRoleAccess) && <option value="church">Church-wide</option>}
-                  <option value="district">District</option>
+                  {hasChurchRoleAccess && <option value="church">Church-wide</option>}
+                  {(hasChurchRoleAccess || assignableDistrictIds.length > 0) && (
+                    <option value="district">District</option>
+                  )}
                   <option value="branch">Branch</option>
                 </select>
               </label>
@@ -960,8 +1007,8 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
                     className="mt-1 w-full min-h-[44px] p-2.5 border border-slate-200 rounded-xl bg-white"
                   >
                     <option value="">Select branch</option>
-                    {(actorScope && !actorScope.hasChurchRoleAccess
-                      ? branches.filter(branch => actorScope.assignableBranchIds.includes(branch.id))
+                    {(!hasChurchRoleAccess
+                      ? branches.filter(branch => actorScope?.assignableBranchIds.includes(branch.id))
                       : branches
                     ).map(branch => (
                       <option key={branch.id} value={branch.id}>{branch.name}</option>
@@ -980,16 +1027,8 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
                     className="mt-1 w-full min-h-[44px] p-2.5 border border-slate-200 rounded-xl bg-white"
                   >
                     <option value="">Select district</option>
-                    {(actorScope && !actorScope.hasChurchRoleAccess
-                      ? districts.filter(district =>
-                          assignments.some(
-                            a =>
-                              a.profile_id === profile?.id &&
-                              a.is_active &&
-                              a.scope_type === 'district' &&
-                              a.district_id === district.id
-                          )
-                        )
+                    {(!hasChurchRoleAccess
+                      ? districts.filter(district => assignableDistrictIds.includes(district.id))
                       : districts
                     ).map(district => (
                       <option key={district.id} value={district.id}>{district.name}</option>

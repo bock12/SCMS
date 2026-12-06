@@ -88,6 +88,8 @@ import {
   MEMBER_ADMIN_PERMISSION_KEYS
 } from './permissionResolutionService';
 import { usePermissionResolution } from './usePermissionResolution';
+import { resolveHeaderSubtle } from './headerSubtitleService';
+import { useBranchName } from './useBranchName';
 import {
   getMinistriesList,
   getMinistryRoster,
@@ -241,6 +243,16 @@ const Navbar = ({
   const menusContainerRef = useRef<HTMLDivElement>(null);
   const portalMeta = getPortalPageMeta(location.pathname, location.search);
   const resolvedConsole = activeConsole ?? getActiveConsoleForRoute(location.pathname, location.search);
+  const { resolution } = usePermissionResolution(profile?.id, profile?.branch_id);
+  const branchName = useBranchName(profile?.branch_id);
+  const headerSubtle = resolveHeaderSubtle({
+    churchSubtleTitle: churchProfile.subtle_title,
+    branchName,
+    activeConsole: resolvedConsole,
+    inPortal,
+    isAuthenticated: Boolean(profile?.id),
+    isSuperAdmin: resolution ? Boolean(resolution.isSuperAdmin) : null
+  });
   const { notifications, unreadCount, loading: notificationsLoading, refresh: refreshNotifications } =
     useSystemNotifications(profile);
 
@@ -348,7 +360,7 @@ const Navbar = ({
             </Link>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className="text-[10px] font-bold text-slate-600 uppercase tracking-tight truncate max-w-[130px] sm:max-w-[240px]">
-                {churchProfile.subtle_title || 'Grace Cathedral'}
+                {headerSubtle}
               </span>
             </div>
           </div>
@@ -473,6 +485,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   const location = useLocation();
   const [churchProfile, setChurchProfile] = useState(() => getChurchProfile());
   const { resolution } = usePermissionResolution(profile?.id, profile?.branch_id);
+  const branchName = useBranchName(profile?.branch_id);
   const can = (key: string) => hasEffectivePermission(resolution, key);
 
   useEffect(() => {
@@ -496,6 +509,15 @@ const Sidebar: React.FC<SidebarProps> = ({
       : activeConsole === 'leader' && isLeaderOrStaff
       ? 'leader'
       : 'member';
+
+  const headerSubtle = resolveHeaderSubtle({
+    churchSubtleTitle: churchProfile.subtle_title,
+    branchName,
+    activeConsole: effectiveConsole,
+    inPortal: true,
+    isAuthenticated: Boolean(profile?.id),
+    isSuperAdmin: resolution ? Boolean(resolution.isSuperAdmin) : null
+  });
 
   const churchLifeLinks = [
     { to: '/portal', icon: Home, label: 'Church Overview', isDefault: false },
@@ -644,7 +666,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 {renderStyledMainTitle(churchProfile.main_title || 'FaithConnect')}
               </span>
               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight truncate mt-0.5">
-                {churchProfile.subtle_title || 'Grace Cathedral'}
+                {headerSubtle}
               </span>
             </div>
           )}
@@ -1122,6 +1144,7 @@ const AuthRoutePage = ({ profile, session }: { profile: Profile | null; session:
 
 const OverviewPage = ({ profile }: { profile: Profile | null }) => {
   const [churchProfile, setChurchProfile] = useState(() => getChurchProfile());
+  const branchName = useBranchName(profile?.branch_id);
   const [liveStream, setLiveStream] = useState<Stream | null>(null);
   const [upcomingEvents, setUpcomingEvents] = useState<{ event: ChurchEvent; nextStartTime: string; nextLocation: string }[]>([]);
   const [blessingClaimed, setBlessingClaimed] = useState<Record<string, boolean>>({});
@@ -1322,7 +1345,7 @@ const OverviewPage = ({ profile }: { profile: Profile | null }) => {
     setCelebrations(activeList);
   }, [profile]);
 
-  const campusLabel = churchProfile.subtle_title || churchProfile.name || 'Grace Cathedral';
+  const campusLabel = branchName || churchProfile.subtle_title || churchProfile.name || 'Grace Cathedral';
   const mainBrandTitle = churchProfile.main_title || 'FaithConnect';
   const formattedRole = (profile?.primary_role || 'member').replace(/_/g, ' ');
   const departmentLabel = profile?.assigned_department || profile?.department_name || 'General Congregation';
@@ -4712,6 +4735,15 @@ const MinistriesPage = ({ profile }: { profile: Profile | null }) => {
 
 const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
   const { resolution: leaderPermissions } = usePermissionResolution(profile?.id, profile?.branch_id);
+  const branchName = useBranchName(profile?.branch_id);
+  const leaderSubtle = resolveHeaderSubtle({
+    churchSubtleTitle: getChurchProfile().subtle_title,
+    branchName,
+    activeConsole: 'leader',
+    inPortal: true,
+    isAuthenticated: Boolean(profile?.id),
+    isSuperAdmin: leaderPermissions ? Boolean(leaderPermissions.isSuperAdmin) : null
+  });
   const canLeader = (key: string) => hasEffectivePermission(leaderPermissions, key);
   const isLeaderOrStaff = hasAnyEffectivePermission(leaderPermissions, LEADER_CONSOLE_PERMISSION_KEYS);
   const navigate = useNavigate();
@@ -6123,7 +6155,7 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
               <Award size={12} className="text-amber-700" />
               Department Leader Console
             </span>
-            <span className="text-xs text-slate-400 font-semibold">• Grace Cathedral Ministry Hub</span>
+            <span className="text-xs text-slate-400 font-semibold">• {leaderSubtle} Ministry Hub</span>
           </div>
           <h1 className="text-3xl font-black text-slate-900 tracking-tight">Ministry Leader Console</h1>
           <p className="text-slate-500 text-sm mt-0.5">

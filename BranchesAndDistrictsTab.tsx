@@ -161,6 +161,16 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
       setProfiles(data.profiles);
       setBranchMemberCounts(data.branchMemberCounts || {});
       setScope(resolvedScope);
+      if (!resolvedScope.hasChurchBranchAccess && resolvedScope.manageableDistrictIds.length === 0) {
+        setPortalView('hierarchy');
+        setDistrictFilter('all');
+      } else if (!resolvedScope.hasChurchBranchAccess) {
+        setDistrictFilter(current =>
+          current !== 'all' && !resolvedScope.manageableDistrictIds.includes(current)
+            ? 'all'
+            : current
+        );
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load districts and branches.');
     } finally {
@@ -236,41 +246,86 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     return map;
   }, [activeAppointments]);
 
+  const isDistrictScopedOnly = !scope.hasChurchBranchAccess && scope.manageableDistrictIds.length > 0;
+  const isBranchScopedOnly = !scope.hasChurchBranchAccess && scope.manageableDistrictIds.length === 0;
+
+  const scopedBranches = useMemo(() => {
+    if (scope.hasChurchBranchAccess) return branches;
+    if (isDistrictScopedOnly) {
+      const allowedDistricts = new Set(scope.manageableDistrictIds);
+      return branches.filter(b => Boolean(b.district_id && allowedDistricts.has(b.district_id)));
+    }
+    const allowedBranches = new Set(scope.manageableBranchIds);
+    if (allowedBranches.size === 0 && profile?.branch_id) {
+      allowedBranches.add(profile.branch_id);
+    }
+    return branches.filter(b => allowedBranches.has(b.id));
+  }, [branches, isDistrictScopedOnly, profile?.branch_id, scope.hasChurchBranchAccess, scope.manageableBranchIds, scope.manageableDistrictIds]);
+
+  const scopedDistricts = useMemo(() => {
+    if (scope.hasChurchBranchAccess) return districts;
+    if (isDistrictScopedOnly) {
+      const allowedDistricts = new Set(scope.manageableDistrictIds);
+      return districts.filter(d => allowedDistricts.has(d.id));
+    }
+    const branchDistrictIds = new Set(
+      scopedBranches.map(b => b.district_id).filter((id): id is string => Boolean(id))
+    );
+    return districts.filter(d => branchDistrictIds.has(d.id));
+  }, [districts, isDistrictScopedOnly, scope.hasChurchBranchAccess, scope.manageableDistrictIds, scopedBranches]);
+
+  const scopedBranchIdSet = useMemo(() => new Set(scopedBranches.map(b => b.id)), [scopedBranches]);
+  const scopedDistrictIdSet = useMemo(() => new Set(scopedDistricts.map(d => d.id)), [scopedDistricts]);
+
+  const scopedAppointments = useMemo(() => {
+    if (scope.hasChurchBranchAccess) return activeAppointments;
+    return activeAppointments.filter(appointment => {
+      if (appointment.scope_type === 'branch') {
+        return Boolean(appointment.branch_id && scopedBranchIdSet.has(appointment.branch_id));
+      }
+      if (appointment.scope_type === 'district') {
+        return isDistrictScopedOnly && Boolean(appointment.district_id && scopedDistrictIdSet.has(appointment.district_id));
+      }
+      return false;
+    });
+  }, [activeAppointments, isDistrictScopedOnly, scope.hasChurchBranchAccess, scopedBranchIdSet, scopedDistrictIdSet]);
+
   const manageableDistricts = useMemo(() => {
     const allowed = new Set(scope.manageableDistrictIds);
-    return districts.filter(d => scope.hasChurchBranchAccess || allowed.has(d.id));
-  }, [districts, scope]);
+    return scopedDistricts.filter(d => scope.hasChurchBranchAccess || allowed.has(d.id));
+  }, [scopedDistricts, scope]);
 
   const visibleDistricts = useMemo(() => {
     if (districtFilter === 'unassigned') return [];
     if (districtFilter !== 'all') {
-      return districts.filter(d => d.id === districtFilter);
+      return scopedDistricts.filter(d => d.id === districtFilter);
     }
-    return districts;
-  }, [districts, districtFilter]);
+    return scopedDistricts;
+  }, [scopedDistricts, districtFilter]);
 
   const districtPortalSummaries = useMemo(
     () =>
-      buildDistrictPortalSummaries({
-        districts,
-        branches,
-        profiles,
-        leadershipAppointments,
-        branchMemberCounts
-      }),
-    [branchMemberCounts, branches, districts, leadershipAppointments, profiles]
+      isBranchScopedOnly
+        ? []
+        : buildDistrictPortalSummaries({
+            districts: scopedDistricts,
+            branches: scopedBranches,
+            profiles,
+            leadershipAppointments,
+            branchMemberCounts
+          }),
+    [branchMemberCounts, isBranchScopedOnly, leadershipAppointments, profiles, scopedBranches, scopedDistricts]
   );
 
-  const standaloneBranchSummaries = useMemo(
-    () =>
-      buildStandaloneBranchSummaries({
-        branches,
-        profiles,
-        leadershipAppointments,
-        branchMemberCounts
-      }),
-    [branchMemberCounts, branches, leadershipAppointments, profiles]
-  );
+  const standaloneBranchSummaries = useMemo(() => {
+    if (!scope.hasChurchBranchAccess && !isBranchScopedOnly) return [];
+    return buildStandaloneBranchSummaries({
+      branches: scopedBranches,
+      profiles,
+      leadershipAppointments,
+      branchMemberCounts
+    });
+  }, [branchMemberCounts, isBranchScopedOnly, leadershipAppointments, profiles, scope.hasChurchBranchAccess, scopedBranches]);
 
   const filteredDistrictPortalSummaries = useMemo(() => {
     if (districtFilter === 'unassigned') return [];
@@ -318,7 +373,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
 
   const stats = useMemo(() => {
     const branchIdsWithPastor = new Set(
-      activeAppointments
+      scopedAppointments
         .filter(appointment =>
           appointment.scope_type === 'branch' &&
           appointment.branch_id &&
@@ -326,21 +381,29 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
         )
         .map(appointment => appointment.branch_id as string)
     );
-    const totalBranchLeaders = activeAppointments.filter(
+    const totalBranchLeaders = scopedAppointments.filter(
       appointment => appointment.scope_type === 'branch' && appointment.branch_id
     ).length;
-    const districtMembers = districtPortalSummaries.reduce((sum, summary) => sum + summary.totalMembers, 0);
-    const standaloneMembers = standaloneBranchSummaries.reduce((sum, summary) => sum + summary.memberCount, 0);
+    const totalBranchMembers = scopedBranches.reduce((sum, branch) => {
+      const snapshot = branchMemberCounts[branch.id];
+      if (snapshot) return sum + snapshot.total;
+      return (
+        sum +
+        profiles.filter(p => p.branch_id === branch.id && p.membership_status !== 'archived').length
+      );
+    }, 0);
     return {
-      districtCount: districts.length,
-      branchCount: branches.length,
+      districtCount: scopedDistricts.length,
+      branchCount: scopedBranches.length,
       standaloneCount: standaloneBranchSummaries.length,
       branchesWithPastor: branchIdsWithPastor.size,
       totalBranchLeaders,
-      totalBranchMembers: districtMembers + standaloneMembers,
-      designatedHqCount: districtPortalSummaries.filter(summary => Boolean(summary.hqBranch)).length
+      totalBranchMembers,
+      designatedHqCount: isBranchScopedOnly
+        ? scopedBranches.filter(b => b.is_main_branch).length
+        : districtPortalSummaries.filter(summary => Boolean(summary.hqBranch)).length
     };
-  }, [activeAppointments, branches.length, districtPortalSummaries, districts.length, standaloneBranchSummaries]);
+  }, [branchMemberCounts, districtPortalSummaries, isBranchScopedOnly, profiles, scopedAppointments, scopedBranches, scopedDistricts.length, standaloneBranchSummaries.length]);
 
   const openDistrictHierarchy = (districtId: string) => {
     setDistrictFilter(districtId);
@@ -680,7 +743,9 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
         <p className="text-xs sm:text-sm text-slate-500 leading-relaxed min-w-0">
           {scope.hasChurchBranchAccess
             ? 'Church-wide administration: create districts, establish branches, and appoint branch or district leadership.'
-            : 'District oversight: create and manage branches inside your assigned district and appoint branch leadership.'}
+            : isDistrictScopedOnly
+            ? 'District oversight: manage branches within your assigned district and appoint branch leadership.'
+            : 'Branch administration: manage your assigned branch details, GPS location, and branch leadership.'}
         </p>
 
         {(scope.canCreateDistrict || scope.hasChurchBranchAccess || manageableDistricts.length > 0) && (
@@ -689,7 +754,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
               <button
                 type="button"
                 onClick={openCreateDistrict}
-                className="flex-1 sm:flex-initial min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <MapIcon size={15} /> New District
               </button>
@@ -699,7 +764,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
               <button
                 type="button"
                 onClick={() => openCreateBranch()}
-                className="flex-1 sm:flex-initial min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-3.5 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Plus size={15} /> New Branch
               </button>
@@ -714,7 +779,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           <div className="text-[11px] sm:text-xs font-bold text-slate-500">Districts</div>
           <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tabular-nums">{stats.districtCount}</div>
           <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 tabular-nums truncate">
-            {stats.designatedHqCount} with District HQ
+            {isBranchScopedOnly ? 'Assigned parent district' : `${stats.designatedHqCount} with District HQ`}
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 min-w-0">
@@ -746,40 +811,47 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
         ref={workspaceBodyRef}
         className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0"
       >
-        <div
-          role="tablist"
-          aria-label="Branches and Districts workspace views"
-          className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto shrink-0"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={portalView === 'portal'}
-            onClick={() => setPortalView('portal')}
-            className={`min-h-[42px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition-colors cursor-pointer ${
-              portalView === 'portal'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+        {!isBranchScopedOnly ? (
+          <div
+            role="tablist"
+            aria-label="Branches and Districts workspace views"
+            className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto shrink-0"
           >
-            <LayoutGrid size={15} className="shrink-0" />
-            <span className="truncate">District Portal</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={portalView === 'hierarchy'}
-            onClick={() => setPortalView('hierarchy')}
-            className={`min-h-[42px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition-colors cursor-pointer ${
-              portalView === 'hierarchy'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <GitBranch size={15} className="shrink-0" />
-            <span className="truncate">Branch Hierarchy</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={portalView === 'portal'}
+              onClick={() => setPortalView('portal')}
+              className={`min-h-[42px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition-colors cursor-pointer ${
+                portalView === 'portal'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LayoutGrid size={15} className="shrink-0" />
+              <span className="truncate">District Portal</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={portalView === 'hierarchy'}
+              onClick={() => setPortalView('hierarchy')}
+              className={`min-h-[42px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition-colors cursor-pointer ${
+                portalView === 'hierarchy'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <GitBranch size={15} className="shrink-0" />
+              <span className="truncate">Branch Hierarchy</span>
+            </button>
+          </div>
+        ) : (
+          <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-700 shrink-0">
+            <Building2 size={14} className="text-indigo-600 shrink-0" />
+            <span>My Branch Governance</span>
+          </div>
+        )}
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-1 lg:justify-end min-w-0">
           <label className="relative block w-full sm:flex-1 sm:max-w-xs min-w-0">
@@ -797,30 +869,34 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
             />
           </label>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
-            <label className="text-xs font-bold text-slate-500 shrink-0" htmlFor="district-filter-select">
-              District:
-            </label>
-            <select
-              id="district-filter-select"
-              value={districtFilter}
-              onChange={e => setDistrictFilter(e.target.value)}
-              className="flex-1 sm:flex-initial min-w-0 w-full sm:w-56 min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 truncate"
-            >
-              <option value="all">All Scopes ({districts.length})</option>
-              {districts.map(d => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-              {standaloneBranchSummaries.length > 0 && (
-                <option value="unassigned">Standalone / No District ({standaloneBranchSummaries.length})</option>
-              )}
-            </select>
-          </div>
+          {!isBranchScopedOnly && (
+            <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
+              <label className="text-xs font-bold text-slate-500 shrink-0" htmlFor="district-filter-select">
+                District:
+              </label>
+              <select
+                id="district-filter-select"
+                value={districtFilter}
+                onChange={e => setDistrictFilter(e.target.value)}
+                className="flex-1 sm:flex-initial min-w-0 w-full sm:w-56 min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 truncate"
+              >
+                <option value="all">
+                  {scope.hasChurchBranchAccess ? `All Scopes (${scopedDistricts.length})` : `Assigned Districts (${scopedDistricts.length})`}
+                </option>
+                {scopedDistricts.map(d => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+                {scope.hasChurchBranchAccess && standaloneBranchSummaries.length > 0 && (
+                  <option value="unassigned">Standalone / No District ({standaloneBranchSummaries.length})</option>
+                )}
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Internal District Portal View */}
-      {portalView === 'portal' && (
+      {portalView === 'portal' && !isBranchScopedOnly && (
         <div role="tabpanel" aria-label="District Portal Summary" className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
             <div className="min-w-0">
@@ -845,11 +921,11 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           {filteredDistrictPortalSummaries.length === 0 && filteredStandaloneBranchSummaries.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-center space-y-3">
               <p className="text-sm font-semibold text-slate-700">
-                {districts.length === 0 && standaloneBranchSummaries.length === 0
-                  ? 'No districts or branches have been established yet.'
+                {scopedDistricts.length === 0 && standaloneBranchSummaries.length === 0
+                  ? 'No districts or branches are assigned in your scope yet.'
                   : 'No districts or standalone branches match your current search or filter.'}
               </p>
-              {districts.length === 0 && standaloneBranchSummaries.length === 0 && scope.canCreateDistrict ? (
+              {scopedDistricts.length === 0 && standaloneBranchSummaries.length === 0 && scope.canCreateDistrict ? (
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2">
                   <button
                     type="button"
@@ -1229,7 +1305,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           {/* District Sections & Branch Cards */}
           <div className="space-y-6">
         {visibleDistricts.map(district => {
-          const allDistrictBranches = branches.filter(b => b.district_id === district.id);
+          const allDistrictBranches = scopedBranches.filter(b => b.district_id === district.id);
           const districtHqBranch = allDistrictBranches.find(b => b.is_main_branch) || null;
           const query = searchQuery.trim().toLowerCase();
           const districtBranches = allDistrictBranches.filter(b => {
@@ -1869,7 +1945,8 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
               <label className="block text-sm font-bold text-slate-700 min-w-0">
                 District {scope.hasChurchBranchAccess && <span className="text-xs font-normal text-slate-400">(optional)</span>}
                 <select
-                  required={!scope.hasChurchBranchAccess}
+                  required={!scope.hasChurchBranchAccess && scope.manageableDistrictIds.length > 0}
+                  disabled={!scope.hasChurchBranchAccess && scope.manageableDistrictIds.length === 0}
                   value={branchDistrictId}
                   onChange={e => {
                     const nextDistrictId = e.target.value;
@@ -1878,14 +1955,14 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     }
                     setBranchDistrictId(nextDistrictId);
                   }}
-                  className="mt-1 w-full min-w-0 truncate min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                  className="mt-1 w-full min-w-0 truncate min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white disabled:bg-slate-100 font-medium"
                 >
-                  {scope.hasChurchBranchAccess ? (
+                  {scope.hasChurchBranchAccess || !branchDistrictId ? (
                     <option value="">No District (Standalone / Church-Wide)</option>
                   ) : (
                     <option value="">Select district</option>
                   )}
-                  {manageableDistricts.map(d => (
+                  {(isBranchScopedOnly ? scopedDistricts : manageableDistricts).map(d => (
                     <option key={d.id} value={d.id}>{d.name}</option>
                   ))}
                 </select>

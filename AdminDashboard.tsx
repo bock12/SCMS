@@ -50,6 +50,8 @@ import { StreamReliabilityAndHistoryPanel } from './StreamReliabilityAndHistoryP
 import { getCustomRoles, getRoleAssignments } from './roleService';
 import { hasEffectivePermission, hasAnyEffectivePermission, ADMIN_DASHBOARD_PERMISSION_KEYS, PERMISSION_LABELS, type PermissionResolution } from './permissionResolutionService';
 import { usePermissionResolution } from './usePermissionResolution';
+import { resolveHeaderSubtle } from './headerSubtitleService';
+import { useBranchName } from './useBranchName';
 import { getRecurrenceBadge, getEventAccount, getAllEventAccounts, calculateNextRecurrenceDate, syncPastRecurringEventsAutomatically, detectScheduleConflicts, generateEventOccurrences, saveOccurrenceOverride, saveOccurrenceAttendance, resolveOccurrencePreemption, getEventTemporalStatus } from './eventAccountService';
 import { LocationMap } from './LocationMap';
 import {
@@ -158,6 +160,7 @@ interface AdminDashboardProps {
 
 const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
   const { resolution, loading: permissionsLoading, error: permissionError } = usePermissionResolution(profile?.id, profile?.branch_id);
+  const branchName = useBranchName(profile?.branch_id);
   const can = (permissionKey: string) => hasEffectivePermission(resolution, permissionKey);
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTab = (searchParams.get('tab') as any) || 'overview';
@@ -266,7 +269,15 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
               {activeTabInfo.label}
             </h1>
             <span className="text-xs text-slate-500 font-semibold block truncate">
-              Pastoral & Admin • {churchProfile.name || 'FaithConnect Grace Cathedral'}
+              Pastoral & Admin • {resolveHeaderSubtle({
+                churchSubtleTitle: churchProfile.name || 'FaithConnect Grace Cathedral',
+                branchName,
+                activeConsole: 'admin',
+                inPortal: true,
+                isAuthenticated: Boolean(profile?.id),
+                isSuperAdmin: resolution ? Boolean(resolution.isSuperAdmin) : null,
+                fallback: 'FaithConnect Grace Cathedral'
+              })}
             </span>
           </div>
         </div>
