@@ -14,6 +14,7 @@ import { resolveMemberDataClient, supabaseAuthEnabled, supabaseDataClient, supab
 import { getMemberTransfers } from './memberTransferService';
 import type { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamRecording, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, GivingConfig, DepartmentRequisition, RequisitionItem, MembershipStatus, PortalAccountStatus, AppRole } from './types';
 import AdminDashboard, { StreamDetailsPage } from './AdminDashboard';
+import PublicChurchWebsite from './PublicChurchWebsite';
 import {
   formatStreamDuration,
   incrementStreamViewCount,
@@ -13741,7 +13742,16 @@ const AppShell = () => {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
       <Routes>
-        <Route path="/" element={<LandingPage profile={profile} session={session} />} />
+        <Route path="/" element={<PublicChurchWebsite />} />
+        <Route path="/about" element={<PublicChurchWebsite />} />
+        <Route path="/leadership" element={<PublicChurchWebsite />} />
+        <Route path="/locations" element={<PublicChurchWebsite />} />
+        <Route path="/ministries" element={<PublicChurchWebsite />} />
+        <Route path="/events" element={<PublicChurchWebsite />} />
+        <Route path="/media" element={<PublicChurchWebsite />} />
+        <Route path="/news" element={<PublicChurchWebsite />} />
+        <Route path="/contact" element={<PublicChurchWebsite />} />
+        <Route path="/give" element={<PublicChurchWebsite />} />
         
         {/* Auth Route Page */}
         <Route path="/auth" element={<AuthRoutePage profile={profile} session={session} />} />
