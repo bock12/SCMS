@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
-import type { ChurchBranch, ChurchEvent, District, Ministry } from './types';
+import type { ChurchBranch, ChurchEvent, District, Ministry, BranchServiceSchedule } from './types';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, Menu, X, MapPin, CalendarDays, BookOpen, HeartHandshake, Church, PlayCircle, Mail, Phone, Clock3, Cross, Facebook, Youtube, Instagram, ChevronRight } from 'lucide-react';
 
