@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient';
-import { resolveMemberDataClient } from './memberService';
+import { resolveMemberDataClient } from './supabaseIntegration';
 import type {
   ChurchBranch,
   ChurchEvent,
