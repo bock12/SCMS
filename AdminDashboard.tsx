@@ -87,7 +87,8 @@ import {
 import {
   createMinistryDefinition,
   updateMinistryDefinition,
-  archiveMinistryDefinition
+  archiveMinistryDefinition,
+  setMinistryImageUrl
 } from './ministryDefinitionService';
 import {
   fetchAllJoinRequests,
@@ -2926,6 +2927,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
   const [newMinistry, setNewMinistry] = useState({
     name: '',
     description: '',
+    image_url: '',
     leader_name: '',
     leader_id: '',
     meeting_time: '',
@@ -3207,7 +3209,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
     setRosterBusy(true);
     try {
-      const updatedMin = await updateMinistryDefinition(editingMinistry.id, {
+      let updatedMin = await updateMinistryDefinition(editingMinistry.id, {
         name: editingMinistry.name,
         description: editingMinistry.description || '',
         category: editingMinistry.category || 'General',
@@ -3335,7 +3337,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
     }
 
     try {
-      await createMinistryDefinition({
+      const createdMinistry = await createMinistryDefinition({
         branch_id: profile?.branch_id || null,
         name: newMinistry.name.trim(),
         description: newMinistry.description.trim(),
@@ -3345,11 +3347,13 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
         roles_and_responsibilities: newMinistry.roles.length > 0 ? newMinistry.roles : ['Department Member'],
         leader_id: leaderProfile?.id || null
       });
+      if (newMinistry.image_url.trim()) await setMinistryImageUrl(createdMinistry.id, newMinistry.image_url.trim());
       window.dispatchEvent(new CustomEvent(MINISTRY_JOIN_REQUESTS_UPDATED_EVENT));
       setShowAddMinistryModal(false);
       setNewMinistry({
         name: '',
         description: '',
+        image_url: '',
         leader_name: '',
         leader_id: '',
         meeting_time: '',
@@ -3389,6 +3393,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
         roles_and_responsibilities: editingMinistry.roles_and_responsibilities || [],
         leader_id: editingMinistry.leader_id || null
       });
+      updatedMin = await setMinistryImageUrl(updatedMin.id, editingMinistry.image_url || null);
       window.dispatchEvent(new CustomEvent(MINISTRY_JOIN_REQUESTS_UPDATED_EVENT, { detail: { ministryId: editingMinistry.id } }));
       setMinistries(prev => prev.map(item => item.id === updatedMin.id ? updatedMin : item));
       setEditingMinistry(null);
@@ -3892,6 +3897,12 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                     className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
+              </div>
+
+              <div className="min-w-0">
+                <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">Social group photograph URL (HTTPS)</label>
+                <input type="url" placeholder="https://example.com/group-photo.jpg" value={newMinistry.image_url} onChange={(e) => setNewMinistry({ ...newMinistry, image_url: e.target.value })} className="w-full min-w-0 min-h-[44px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500" />
+                <p className="text-[10px] text-slate-400 mt-1">Optional. Used as the public tile photograph for social fellowships.</p>
               </div>
 
               {/* Roles & Responsibilities Section */}
