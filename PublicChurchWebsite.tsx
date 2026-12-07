@@ -1791,14 +1791,12 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
                   );
                 })}
               </div>
-            ) : (
-              {data.broadcasts.length === 0 ? (
+            ) : data.broadcasts.length === 0 ? (
               <EmptyPublicState
                 title="Media library coming soon"
                 text="Published sermons, audio messages and videos will appear here."
               />
             ) : null}
-            )}
           </>
         ) : path === '/news' ? (
           <>
