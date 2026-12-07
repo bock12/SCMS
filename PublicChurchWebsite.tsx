@@ -1709,36 +1709,8 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
           </>
         ) : path === '/news' ? (
           <>
-            <SectionHeading
-              eyebrow="STAY INFORMED"
-              title="Church news & announcements"
-              text="Official announcements and ministry updates from Faith Healing Bible Church."
-            />
-            {publishedNews.length > 0 ? (
-              <div className="fhbc-cms-news-grid">
-                {publishedNews.map(item => (
-                  <article className="fhbc-cms-news-card" key={item.id}>
-                    <div className="fhbc-cms-news-meta">
-                      <span>{item.category || 'Announcement'}</span>
-                      {item.published_date && <time>{publicDate(item.published_date)}</time>}
-                    </div>
-                    <h3>{item.title}</h3>
-                    {item.summary && <p className="fhbc-cms-news-summary">{item.summary}</p>}
-                    {item.body &&
-                      item.body
-                        .split(/\n\s*\n/)
-                        .map(p => p.trim())
-                        .filter(Boolean)
-                        .map((paragraph, idx) => <p key={idx}>{paragraph}</p>)}
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <EmptyPublicState
-                title="No announcements published yet"
-                text="Official announcements will appear here once approved for public sharing."
-              />
-            )}
+            <SectionHeading eyebrow="STAY INFORMED" title="Church news & announcements" text="The latest news, notices and stories from Faith Healing Bible Church." />
+            <PublicNewsListing items={publishedNews} />
           </>
         ) : path === '/about' ? (
           <div className="fhbc-about-content">
@@ -1863,6 +1835,52 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
       </section>
     </main>
   );
+}
+
+function PublicNewsListing({ items }: { items: PublicWebsiteNewsItem[] }) {
+  const [category, setCategory] = useState('All');
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<string | null>(null);
+  const sorted = [...items].sort((a, b) => (b.published_date || '').localeCompare(a.published_date || ''));
+  const categories = ['All', ...Array.from(new Set(sorted.map(item => item.category?.trim()).filter(Boolean) as string[]))];
+  const filtered = sorted.filter(item =>
+    (category === 'All' || item.category === category) &&
+    (!query.trim() || [item.title, item.summary, item.body, item.category].join(' ').toLowerCase().includes(query.toLowerCase()))
+  );
+  const featured = filtered[0];
+  const rest = filtered.slice(1);
+  if (selected) {
+    const article = sorted.find(item => item.id === selected);
+    if (article) return <section className="fhbc-news-article">
+      <button className="fhbc-news-back" onClick={() => setSelected(null)}><ArrowRight size={15}/> Back to all news</button>
+      {article.image_url && <img className="fhbc-news-article-image" src={sanitizeCmsImageUrl(article.image_url) || ''} alt="" />}
+      <div className="fhbc-news-article-meta"><span>{article.category || 'Announcement'}</span><time>{publicDate(article.published_date)}</time></div>
+      <h2>{article.title}</h2>
+      {article.summary && <p className="fhbc-news-article-summary">{article.summary}</p>}
+      {article.body.split(/\n\s*\n/).map((p, idx) => p.trim() && <p key={idx}>{p.trim()}</p>)}
+    </section>;
+  }
+  return <div className="fhbc-news-listing">
+    <div className="fhbc-news-toolbar">
+      <div className="fhbc-news-filters">{categories.map(value => <button key={value} className={category === value ? 'active' : ''} onClick={() => setCategory(value)}>{value}</button>)}</div>
+      <input aria-label="Search news" placeholder="Search news and announcements" value={query} onChange={e => setQuery(e.target.value)} />
+    </div>
+    {featured ? <>
+      <article className="fhbc-news-featured">
+        {featured.image_url && <img src={sanitizeCmsImageUrl(featured.image_url) || ''} alt="" />}
+        <div className="fhbc-news-featured-copy">
+          <div className="fhbc-news-meta"><span>{featured.category || 'Announcement'}</span><time>{publicDate(featured.published_date)}</time></div>
+          <h2>{featured.title}</h2>
+          {featured.summary && <p>{featured.summary}</p>}
+          <button onClick={() => setSelected(featured.id)}>Read announcement <ArrowRight size={16}/></button>
+        </div>
+      </article>
+      {rest.length > 0 && <div className="fhbc-news-grid">{rest.map(item => <article className="fhbc-news-card" key={item.id}>
+        {item.image_url && <img src={sanitizeCmsImageUrl(item.image_url) || ''} alt="" />}
+        <div className="fhbc-news-card-copy"><div className="fhbc-news-meta"><span>{item.category || 'Announcement'}</span><time>{publicDate(item.published_date)}</time></div><h3>{item.title}</h3>{item.summary && <p>{item.summary}</p>}<button onClick={() => setSelected(item.id)}>Read more <ArrowRight size={15}/></button></div>
+      </article>)}</div>}
+    </> : <EmptyPublicState title="No announcements found" text="Try another search or category. New church updates will appear here when published."/>}
+  </div>;
 }
 
 function ContactEnquiryForm({ email }: { email: string }) {
