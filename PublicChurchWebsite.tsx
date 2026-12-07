@@ -2,7 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
 import type { ChurchBranch, ChurchEvent, District, Ministry, BranchServiceSchedule } from './types';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, Menu, X, MapPin, CalendarDays, BookOpen, HeartHandshake, Church, PlayCircle, Mail, Phone, Clock3, Cross, Facebook, Youtube, Instagram, ChevronRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Menu, X, MapPin, CalendarDays, HeartHandshake, Church, PlayCircle, Mail, Phone, Clock3, Cross, ChevronLeft, ChevronRight } from 'lucide-react';
+import seniorPastorPortrait from './src/assets/images/leader_senior_pastor_1796661386879.jpg';
+import executivePastorPortrait from './src/assets/images/leader_executive_pastor_1796661388810.jpg';
+import missionsDirectorPortrait from './src/assets/images/leader_missions_director_1796661387088.jpg';
+import worshipDirectorPortrait from './src/assets/images/leader_worship_director_1796661387069.jpg';
+import nextGenPastorPortrait from './src/assets/images/leader_nextgen_pastor_1796661388073.jpg';
+import stewardshipDirectorPortrait from './src/assets/images/leader_stewardship_director_1796661387913.jpg';
 
 const NAV = [
   ['Home', '/'], ['About Us', '/about'], ['Leadership', '/leadership'],
@@ -121,26 +127,318 @@ function HomePage({ data }: { data: PublicChurchData }) {
   </>;
 }
 
-const draftContent = {
-  history: "Faith Healing Bible Church is a Christ-centred church family committed to sharing the message of Jesus Christ, growing in the knowledge of God's Word and serving people with compassion. Our story is one of faith, prayer, worship and a desire to see lives strengthened through the Gospel. As one church family across districts and branches, we seek to remain united in purpose while serving communities through local congregations.",
-  vision: "To be a growing, Christ-centred church family whose faith, love and service bring hope to individuals, families and communities.",
-  mission: "To proclaim the Gospel of Jesus Christ, nurture believers through the teaching of Scripture and prayer, build a caring community of fellowship, and equip members to serve God and their neighbours.",
-  values: [
-    ["Christ at the centre", "We look to Jesus Christ as the foundation of our faith and the example for our lives."],
-    ["Biblical teaching", "We value the Word of God as our guide for faith, character and daily living."],
-    ["Prayer and worship", "We make room for prayer, sincere worship and dependence on God."],
-    ["Love and fellowship", "We welcome, encourage and care for one another as one church family."],
-    ["Service and compassion", "We use our gifts to serve the church, support those in need and strengthen our communities."],
-    ["Unity and stewardship", "We work together across districts and branches and responsibly steward what God has entrusted to us."]
-  ],
-  leadership: [
-    ["Senior Pastor", "Provides spiritual oversight, teaches Scripture and helps guide the church's shared vision and direction."],
-    ["Pastoral & Ministry Team", "Supports preaching, discipleship, pastoral care, prayer and ministry development."],
-    ["District Leadership", "Coordinates pastoral support and collaboration among the branches within each district."],
-    ["Branch Pastors & Leaders", "Serve local congregations, care for members and coordinate branch worship and activities."],
-    ["Ministry & Department Leaders", "Equip members to serve through the church's ministries, departments and outreach."]
-  ]
-} as const;
+type PublicLeaderProfile = {
+  id: string;
+  name: string;
+  role: string;
+  portrait?: string;
+  crestKind?: 'presbytery' | 'council';
+  ministryFocus: string;
+  bio: string[];
+  actionLabel: string;
+  actionTo: string;
+};
+
+const CHURCH_LEADERSHIP_TEAM: PublicLeaderProfile[] = [
+  {
+    id: 'senior-pastor',
+    name: 'Bishop Samuel Mensah',
+    role: 'General Overseer & Senior Pastor',
+    portrait: seniorPastorPortrait,
+    ministryFocus: 'Spiritual Oversight & Biblical Teaching',
+    bio: [
+      'Bishop Samuel Mensah serves as General Overseer and Senior Pastor of Faith Healing Bible Church, guiding the spiritual direction, doctrinal integrity, and pastoral care of the congregation across every district and branch.',
+      'Over more than two decades of ministry, he has championed expository Scripture teaching, sustained corporate prayer, and leadership development that equips local congregations to serve their neighbourhoods with compassion.',
+      'Working closely with district elders and branch pastors, he oversees annual church convocations, ordination training, and unified mission initiatives across the church family.'
+    ],
+    actionLabel: 'Contact Pastoral Office',
+    actionTo: '/contact'
+  },
+  {
+    id: 'executive-pastor',
+    name: 'Pastor Grace Osei',
+    role: 'Executive Pastor',
+    portrait: executivePastorPortrait,
+    ministryFocus: 'Church Administration & Branch Alignment',
+    bio: [
+      'Pastor Grace Osei oversees church-wide ministry coordination, staff and volunteer alignment, and operational stewardship across Faith Healing Bible Church campuses.',
+      'Prior to stepping into executive pastoral leadership, she directed congregation care and leadership formation programmes, strengthening communication between central administration and local branch teams.',
+      'Her ministry focuses on helping every local church branch operate with clarity, warmth, and spiritual purpose so members can thrive and serve well.'
+    ],
+    actionLabel: 'Connect with Ministry',
+    actionTo: '/contact'
+  },
+  {
+    id: 'missions-director',
+    name: 'Rev. Daniel Thompson',
+    role: 'Director of Missions & Outreach',
+    portrait: missionsDirectorPortrait,
+    ministryFocus: 'Evangelism, Church Planting & Community Care',
+    bio: [
+      'Rev. Daniel Thompson leads Faith Healing Bible Church’s evangelism, church planting partnerships, and regional outreach initiatives across our districts.',
+      'He collaborates with local outreach coordinators to equip believers for personal witness, compassionate neighbourhood service, and establishing healthy new congregations.',
+      'His work bridges local branch initiatives with broader regional missions, ensuring new believers are rooted in discipleship and supportive church community.'
+    ],
+    actionLabel: 'Explore Locations',
+    actionTo: '/locations'
+  },
+  {
+    id: 'worship-director',
+    name: 'Minister Abigail Adeyemi',
+    role: 'Director of Worship & Creative Arts',
+    portrait: worshipDirectorPortrait,
+    ministryFocus: 'Liturgical Worship, Choir & Broadcast Media',
+    bio: [
+      'Minister Abigail Adeyemi leads the worship, choir, and creative production ministries across Faith Healing Bible Church, shaping Christ-centred worship services in person and online.',
+      'With a background in choral arrangement and pastoral liturgy, she mentors musicians, worship leaders, and media volunteers across branches to foster authentic, reverent congregational praise.',
+      'She also oversees broadcast worship standards and special conference gatherings throughout the church calendar.'
+    ],
+    actionLabel: 'Watch & Listen',
+    actionTo: '/media'
+  },
+  {
+    id: 'nextgen-pastor',
+    name: 'Pastor Nathan Cole',
+    role: 'Youth & Family Pastor',
+    portrait: nextGenPastorPortrait,
+    ministryFocus: 'Next Generation Discipleship & Families',
+    bio: [
+      'Pastor Nathan Cole directs youth, young adult, and family discipleship across Faith Healing Bible Church, building welcoming spaces where children and students encounter Scripture and mentorship.',
+      'He partners closely with parents, youth leaders, and branch fellowship coordinators to run weekly Bible studies, annual youth camps, and leadership mentoring cohorts.',
+      'His passion is seeing the next generation deeply grounded in Christian character, prayer, and active service within their local branches.'
+    ],
+    actionLabel: 'View Upcoming Events',
+    actionTo: '/events'
+  },
+  {
+    id: 'stewardship-director',
+    name: 'Elder Miriam Boateng',
+    role: 'Director of Stewardship & Finance',
+    portrait: stewardshipDirectorPortrait,
+    ministryFocus: 'Governance, Treasury & Accountability',
+    bio: [
+      'Elder Miriam Boateng oversees financial governance, transparent resource stewardship, and welfare accountability across Faith Healing Bible Church.',
+      'Bringing years of institutional finance and non-profit governance experience, she supports branch treasurers and ministry heads with clear budgeting, audit readiness, and benevolent fund oversight.',
+      'She works alongside the pastoral council to ensure church resources faithfully sustain ministry growth, outreach, and member support.'
+    ],
+    actionLabel: 'Giving & Stewardship',
+    actionTo: '/give'
+  },
+  {
+    id: 'district-presbytery',
+    name: 'District Presbytery',
+    role: 'Regional Elders & Oversight Council',
+    crestKind: 'presbytery',
+    ministryFocus: 'District Governance & Pastoral Care',
+    bio: [
+      'The District Presbytery brings together seasoned pastors and ordained elders who provide spiritual covering, counsel, and pastoral support to branches within each district.',
+      'Working in unity with the Senior Pastor, district overseers visit local congregations, strengthen branch leadership teams, and guide regional fellowship and prayer gatherings.',
+      'This collaborative structure keeps every congregation connected to one shared faith, mutual accountability, and pastoral care.'
+    ],
+    actionLabel: 'View Districts & Branches',
+    actionTo: '/locations'
+  },
+  {
+    id: 'ministry-council',
+    name: 'Branch & Ministry Council',
+    role: 'Local Pastors, Deacons & Department Leads',
+    crestKind: 'council',
+    ministryFocus: 'Local Congregation & Social Fellowships',
+    bio: [
+      'Across every Faith Healing Bible Church branch, local pastors, deacons, and ministry coordinators serve members week by week through teaching, hospitality, welfare, and fellowship groups.',
+      'Department leaders equip members to discover and exercise their spiritual gifts across worship, ushering, prayer, outreach, and community support.',
+      'Together, these faithful servants embody the daily life, care, and unity of the church family.'
+    ],
+    actionLabel: 'Explore Social Groups',
+    actionTo: '/ministries'
+  }
+];
+
+function LeadershipDirectory({ data }: { data: PublicChurchData }) {
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const selectedLeader = selectedIndex !== null ? CHURCH_LEADERSHIP_TEAM[selectedIndex] : null;
+
+  useEffect(() => {
+    if (selectedIndex === null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSelectedIndex(null);
+      } else if (event.key === 'ArrowRight') {
+        setSelectedIndex(prev => (prev === null ? null : (prev + 1) % CHURCH_LEADERSHIP_TEAM.length));
+      } else if (event.key === 'ArrowLeft') {
+        setSelectedIndex(prev => (prev === null ? null : (prev - 1 + CHURCH_LEADERSHIP_TEAM.length) % CHURCH_LEADERSHIP_TEAM.length));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedIndex]);
+
+  const renderCrest = (kind: PublicLeaderProfile['crestKind'], large = false) => (
+    <div className={`fhbc-leader-crest ${large ? 'fhbc-leader-crest-large' : ''}`} aria-hidden="true">
+      {kind === 'presbytery' ? (
+        <svg viewBox="0 0 120 120" fill="none">
+          <circle cx="60" cy="60" r="46" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.45" />
+          <path d="M60 28V92M40 50H80" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="M35 84C42 74 50 70 60 70C70 70 78 74 85 84" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeOpacity="0.7" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 120 120" fill="none">
+          <circle cx="60" cy="60" r="46" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.45" />
+          <circle cx="60" cy="44" r="9" stroke="currentColor" strokeWidth="2" />
+          <circle cx="38" cy="54" r="7" stroke="currentColor" strokeWidth="1.75" strokeOpacity="0.75" />
+          <circle cx="82" cy="54" r="7" stroke="currentColor" strokeWidth="1.75" strokeOpacity="0.75" />
+          <path d="M44 82C46 70 52 64 60 64C68 64 74 70 76 82" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          <path d="M26 82C28 73 32 69 38 69M82 69C88 69 92 73 94 82" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeOpacity="0.75" />
+        </svg>
+      )}
+    </div>
+  );
+
+  return (
+    <section className="fhbc-leadership-showcase" aria-labelledby="fhbc-leadership-heading">
+      <div className="fhbc-leadership-heading-row">
+        <span className="fhbc-leadership-rule" aria-hidden="true" />
+        <h2 id="fhbc-leadership-heading">LEADERSHIP</h2>
+        <span className="fhbc-leadership-rule fhbc-leadership-rule-right" aria-hidden="true" />
+      </div>
+      <p className="fhbc-leadership-lead">
+        We&apos;re led by a team devoted to faithful teaching, pastoral care, and equipping every branch to thrive in Christ.
+      </p>
+
+      <div className="fhbc-team-grid">
+        {CHURCH_LEADERSHIP_TEAM.map((leader, index) => (
+          <button
+            key={leader.id}
+            type="button"
+            className={`fhbc-team-card ${selectedIndex === index ? 'is-selected' : ''}`}
+            onClick={() => setSelectedIndex(index)}
+            aria-label={`View profile for ${leader.name}, ${leader.role}`}
+          >
+            <div className="fhbc-team-stage">
+              <div className="fhbc-team-frame">
+                {leader.portrait ? (
+                  <img
+                    src={leader.portrait}
+                    alt={`${leader.name}, ${leader.role}`}
+                    loading={index < 4 ? 'eager' : 'lazy'}
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  renderCrest(leader.crestKind)
+                )}
+                <div className="fhbc-team-tint" aria-hidden="true" />
+                <div className="fhbc-team-ring" aria-hidden="true" />
+                <div className="fhbc-team-hover-meta" aria-hidden="true">
+                  <strong>{leader.name}</strong>
+                  <span>{leader.role}</span>
+                </div>
+              </div>
+              <span className="fhbc-team-arrow" aria-hidden="true">
+                <ArrowRight size={17} strokeWidth={2} />
+              </span>
+            </div>
+            <div className="fhbc-team-caption">
+              <span className="fhbc-team-dot" aria-hidden="true" />
+              <h3>{leader.name}</h3>
+              <p>{leader.role}</p>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {selectedLeader && selectedIndex !== null && (
+        <div
+          className="fhbc-leader-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fhbc-leader-modal-name"
+          onClick={event => {
+            if (event.target === event.currentTarget) setSelectedIndex(null);
+          }}
+        >
+          <div className="fhbc-leader-modal">
+            <button
+              type="button"
+              className="fhbc-leader-modal-close"
+              onClick={() => setSelectedIndex(null)}
+              aria-label="Close leadership profile"
+              autoFocus
+            >
+              <X size={20} strokeWidth={2.5} />
+            </button>
+
+            <div className="fhbc-leader-modal-media">
+              <div className="fhbc-leader-modal-photo">
+                {selectedLeader.portrait ? (
+                  <img
+                    src={selectedLeader.portrait}
+                    alt={`${selectedLeader.name}, ${selectedLeader.role}`}
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  renderCrest(selectedLeader.crestKind, true)
+                )}
+              </div>
+              <div className="fhbc-leader-modal-action">
+                <Link
+                  to={selectedLeader.actionTo}
+                  className="fhbc-leader-modal-btn"
+                  onClick={() => setSelectedIndex(null)}
+                >
+                  <Mail size={14} aria-hidden="true" />
+                  <span>{selectedLeader.actionLabel}</span>
+                </Link>
+              </div>
+            </div>
+
+            <div className="fhbc-leader-modal-body">
+              <span className="fhbc-leader-modal-dot" aria-hidden="true" />
+              <h3 id="fhbc-leader-modal-name">{selectedLeader.name}</h3>
+              <p className="fhbc-leader-modal-role">{selectedLeader.role}</p>
+
+              <div className="fhbc-leader-modal-scroll">
+                <p className="fhbc-leader-modal-focus">{selectedLeader.ministryFocus}</p>
+                {selectedLeader.bio.map((paragraph, idx) => (
+                  <p key={idx}>{paragraph}</p>
+                ))}
+                {(selectedLeader.id === 'district-presbytery' || selectedLeader.id === 'ministry-council') &&
+                  !data.loading &&
+                  !data.error &&
+                  (data.districts.length > 0 || data.branches.length > 0) && (
+                    <p className="fhbc-leader-modal-scope">
+                      Currently serving across {data.districts.length} {data.districts.length === 1 ? 'district' : 'districts'} and {data.branches.length} {data.branches.length === 1 ? 'branch' : 'branches'} of Faith Healing Bible Church.
+                    </p>
+                  )}
+              </div>
+
+              <div className="fhbc-leader-modal-pager">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedIndex((selectedIndex - 1 + CHURCH_LEADERSHIP_TEAM.length) % CHURCH_LEADERSHIP_TEAM.length)
+                  }
+                  aria-label="Previous leader"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <span>
+                  {selectedIndex + 1} / {CHURCH_LEADERSHIP_TEAM.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIndex((selectedIndex + 1) % CHURCH_LEADERSHIP_TEAM.length)}
+                  aria-label="Next leader"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 
 
 type PublicChurchData = { districts: District[]; branches: ChurchBranch[]; events: ChurchEvent[]; ministries: Ministry[]; serviceSchedules: BranchServiceSchedule[]; loading: boolean; error: string | null };
@@ -232,7 +530,287 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
     '/locations': <MapPin/>, '/ministries': <HeartHandshake/>, '/events': <CalendarDays/>,
     '/media': <PlayCircle/>, '/leadership': <Church/>, '/give': <HeartHandshake/>
   };
-  return <main className="fhbc-inner-page"><section className="fhbc-page-hero"><div className="fhbc-container"><span className="fhbc-eyebrow fhbc-eyebrow-light">FAITH HEALING BIBLE CHURCH</span><h1>{title}</h1><p>{copy[path]}</p><div className="fhbc-breadcrumb"><Link to="/">Home</Link><ChevronRight size={14}/><span>{title}</span></div></div></section><section className="fhbc-container fhbc-page-content">{path === '/leadership' ? <><div className="fhbc-leadership-intro"><span>LEADERSHIP</span><p>We're led by a team committed to serving God, strengthening the church and supporting our communities.</p></div><div className="fhbc-leadership-grid">{draftContent.leadership.map(([role, description], index) => <article className="fhbc-leader-card" key={role} tabIndex={0} aria-label={role}><div className={`fhbc-leader-photo fhbc-leader-photo-${index % 5}`}><div className="fhbc-leader-photo-tone"/><div className="fhbc-leader-silhouette"><span/><i/></div><span className="fhbc-leader-arrow" aria-hidden="true"><ArrowRight size={17}/></span><div className="fhbc-leader-hover-copy"><strong>{role}</strong><span>{description}</span></div></div><div className="fhbc-leader-copy"><span className="fhbc-leader-dot"/><h3>{role}</h3><p>Leadership profile</p></div></article>)}</div></> : path === '/locations' ? <><SectionHeading eyebrow="ONE CHURCH • UNITED IN FAITH" title="Districts & Branches" text="Our church is one family organised into districts, with each district bringing together its local branches. Choose a branch to view its address, service times and directions."/><PublicDataNotice loading={data.loading} error={data.error}/>{!data.loading && !data.error && data.districts.map(district => { const districtBranches = data.branches.filter(branch => branch.district_id === district.id); return districtBranches.length ? <section className="fhbc-public-district" key={district.id}><div className="fhbc-public-district-heading"><div><span>DISTRICT</span><h3>{district.name}</h3><p>{[district.region, district.country].filter(Boolean).join(' · ')}</p></div><span className="fhbc-branch-count">{districtBranches.length} {districtBranches.length === 1 ? 'branch' : 'branches'}</span></div><div className="fhbc-public-branch-grid">{districtBranches.map(branch => <article className="fhbc-public-card" key={branch.id}><span className="fhbc-public-card-icon"><Church/></span><div className="fhbc-public-card-body"><div className="fhbc-branch-badges">{branch.is_main_branch && <span className="fhbc-main-branch">Main branch</span>}</div><h4>{branch.name}</h4><p>{publicBranchAddress(branch) || 'Address to be confirmed'}</p>{data.serviceSchedules.filter(schedule => schedule.branch_id === branch.id).length > 0 && <div className="fhbc-branch-service-list"><strong>Service times</strong>{data.serviceSchedules.filter(schedule => schedule.branch_id === branch.id).map(schedule => <div key={schedule.id}><span>{['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][schedule.day_of_week]} · {schedule.title}</span><time>{schedule.start_time.slice(0,5)}{schedule.end_time ? '–' + schedule.end_time.slice(0,5) : ''}</time></div>)}</div>}{publicBranchDirections(branch) && <a href={publicBranchDirections(branch)} target="_blank" rel="noreferrer">Get directions <ArrowUpRight size={15}/></a>}</div></article>)}</div></section> : null; })}{!data.loading && !data.error && data.branches.length === 0 && <EmptyPublicState title="Branch information coming soon" text="Branch locations will appear here when they have been added to the church directory."/>}</> : path === '/events' ? <><SectionHeading eyebrow="CHURCH LIFE" title="Upcoming events" text="Find opportunities to worship, learn and fellowship across our districts and branches."/><PublicDataNotice loading={data.loading} error={data.error}/>{!data.loading && !data.error && data.events.length > 0 ? <><div className="fhbc-event-filter"><label htmlFor="fhbc-event-branch">Filter events by branch</label><select id="fhbc-event-branch" value={selectedEventBranch} onChange={event => setSelectedEventBranch(event.target.value)}><option value="all">All branches</option>{data.branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></div>{visibleEvents.length > 0 ? <div className="fhbc-public-event-grid">{visibleEvents.slice(0, 12).map(event => { const branch = data.branches.find(item => item.id === event.branch_id); return <article className="fhbc-public-event" key={event.id}>{event.featured_image && <img src={event.featured_image} alt="" loading="lazy"/>}<div className="fhbc-public-event-content"><span className="fhbc-event-category">{event.category}</span><h3>{event.title}</h3><p>{event.description}</p><div className="fhbc-event-meta"><span><CalendarDays size={15}/>{publicDate(event.start_time)}</span>{publicTime(event.start_time) && <span><Clock3 size={15}/>{publicTime(event.start_time)}</span>}<span><MapPin size={15}/>{branch?.name || event.location || 'Location to be confirmed'}</span></div>{branch && <small>{publicBranchAddress(branch)}</small>}</div></article>; })}</div> : <EmptyPublicState title="No upcoming events for this branch" text="Try selecting another branch or view all branches."/>}</> : !data.loading && !data.error ? <EmptyPublicState title="No upcoming events listed" text="Please check back soon for church programmes and activities."/> : null}</> : path === '/ministries' ? <><SectionHeading eyebrow="GROW IN CHRIST TOGETHER" title="Find your community" text="Faith grows through friendship, encouragement and sharing life together. Explore the social groups that help our church family build meaningful connections."/><PublicDataNotice loading={data.loading} error={data.error}/>{!data.loading && !data.error && data.ministries.filter(ministry => ministry.entity_type === 'fellowship' || ministry.type === 'social_fellowship').length > 0 ? <div className="fhbc-social-group-grid">{data.ministries.filter(ministry => ministry.entity_type === 'fellowship' || ministry.type === 'social_fellowship').map((ministry, index) => { const image = (ministry as Ministry & { image_url?: string }).image_url || socialGroupImages[index % socialGroupImages.length]; return <article className="fhbc-social-group" key={ministry.id}><img src={image} alt="" loading="lazy"/><div className="fhbc-social-group-overlay"/><div className="fhbc-social-group-content"><span>CONNECT • GROW • BELONG</span><h3>{ministry.name}</h3>{ministry.description && <p>{ministry.description}</p>}{ministry.meeting_time && <small><Clock3 size={13}/>{ministry.meeting_time}</small>}</div></article>; })}</div> : !data.loading && !data.error ? <EmptyPublicState title="Social groups coming soon" text="Our social groups will appear here as their information is added and published."/> : null}</> : path === '/leadership' ? <><SectionHeading eyebrow="SERVING THE CHURCH" title="Leadership & service" text="Faith Healing Bible Church is served through spiritual leadership and teams working together across the church, districts, branches and ministries."/><span className="fhbc-draft-label">Proposed leadership structure · names and appointments will be added after confirmation</span><div className="fhbc-leadership-grid">{draftContent.leadership.map(([title,description],index) => <article key={title}><span className="fhbc-leader-number">0{index+1}</span><div><h3>{title}</h3><p>{description}</p></div></article>)}</div></> : path === '/media' ? <><SectionHeading eyebrow="MESSAGES & RESOURCES" title="Watch, listen and grow" text="Sermons and church media will be added here as publishing arrangements are established."/><EmptyPublicState title="Media library coming soon" text="Published sermons, audio messages and videos will appear here."/></> : path === '/news' ? <><SectionHeading eyebrow="STAY INFORMED" title="Church news & announcements" text="Updates from Faith Healing Bible Church."/><EmptyPublicState title="No announcements published yet" text="Official announcements will appear here once approved for public sharing."/></> : path === '/about' ? <div className="fhbc-about-grid"><div><SectionHeading eyebrow="WHO WE ARE" title="A church rooted in faith" text={copy[path]}/><p className="fhbc-placeholder-note">The church's official history, vision, mission, beliefs and core values are awaiting content from church leadership.</p></div><div className="fhbc-about-symbol"><Cross size={58}/><span>FAITH HEALING<br/>BIBLE CHURCH</span></div></div> : path === '/contact' ? <div className="fhbc-contact-grid"><div><SectionHeading eyebrow="WE WOULD LOVE TO HEAR FROM YOU" title="Let's connect" text={copy[path]}/><div className="fhbc-contact-detail"><Mail/> <span>Official email address to be added</span></div><div className="fhbc-contact-detail"><Phone/> <span>Official phone number to be added</span></div></div><div className="fhbc-contact-placeholder"><h3>Contact information</h3><p>Contact form integration will be completed when an approved recipient and submission workflow are provided.</p><Link to="/auth" className="fhbc-text-link">SCMS Portal <ArrowRight size={16}/></Link></div></div> : path === '/give' ? <EmptyPublicState title="Giving channels will be published here" text="For your safety, only verified giving details approved by church leadership will be published."/> : <EmptyPublicState title="More information coming soon" text="This page is being prepared by the church."/>}</section></main>;
+  return (
+    <main className="fhbc-inner-page">
+      <section className="fhbc-page-hero">
+        <div className="fhbc-container">
+          <span className="fhbc-eyebrow fhbc-eyebrow-light">FAITH HEALING BIBLE CHURCH</span>
+          <h1>{title}</h1>
+          <p>{copy[path]}</p>
+          <div className="fhbc-breadcrumb">
+            <Link to="/">Home</Link>
+            <ChevronRight size={14} />
+            <span>{title}</span>
+          </div>
+        </div>
+      </section>
+      <section className="fhbc-container fhbc-page-content">
+        {path === '/leadership' ? (
+          <LeadershipDirectory data={data} />
+        ) : path === '/locations' ? (
+          <>
+            <SectionHeading
+              eyebrow="ONE CHURCH • UNITED IN FAITH"
+              title="Districts & Branches"
+              text="Our church is one family organised into districts, with each district bringing together its local branches. Choose a branch to view its address, service times and directions."
+            />
+            <PublicDataNotice loading={data.loading} error={data.error} />
+            {!data.loading &&
+              !data.error &&
+              data.districts.map(district => {
+                const districtBranches = data.branches.filter(branch => branch.district_id === district.id);
+                return districtBranches.length ? (
+                  <section className="fhbc-public-district" key={district.id}>
+                    <div className="fhbc-public-district-heading">
+                      <div>
+                        <span>DISTRICT</span>
+                        <h3>{district.name}</h3>
+                        <p>{[district.region, district.country].filter(Boolean).join(' · ')}</p>
+                      </div>
+                      <span className="fhbc-branch-count">
+                        {districtBranches.length} {districtBranches.length === 1 ? 'branch' : 'branches'}
+                      </span>
+                    </div>
+                    <div className="fhbc-public-branch-grid">
+                      {districtBranches.map(branch => (
+                        <article className="fhbc-public-card" key={branch.id}>
+                          <span className="fhbc-public-card-icon">
+                            <Church />
+                          </span>
+                          <div className="fhbc-public-card-body">
+                            <div className="fhbc-branch-badges">
+                              {branch.is_main_branch && <span className="fhbc-main-branch">Main branch</span>}
+                            </div>
+                            <h4>{branch.name}</h4>
+                            <p>{publicBranchAddress(branch) || 'Address to be confirmed'}</p>
+                            {data.serviceSchedules.filter(schedule => schedule.branch_id === branch.id).length > 0 && (
+                              <div className="fhbc-branch-service-list">
+                                <strong>Service times</strong>
+                                {data.serviceSchedules
+                                  .filter(schedule => schedule.branch_id === branch.id)
+                                  .map(schedule => (
+                                    <div key={schedule.id}>
+                                      <span>
+                                        {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][schedule.day_of_week]} · {schedule.title}
+                                      </span>
+                                      <time>
+                                        {schedule.start_time.slice(0, 5)}
+                                        {schedule.end_time ? '–' + schedule.end_time.slice(0, 5) : ''}
+                                      </time>
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
+                            {publicBranchDirections(branch) && (
+                              <a href={publicBranchDirections(branch)} target="_blank" rel="noreferrer">
+                                Get directions <ArrowUpRight size={15} />
+                              </a>
+                            )}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                ) : null;
+              })}
+            {!data.loading && !data.error && data.branches.length === 0 && (
+              <EmptyPublicState
+                title="Branch information coming soon"
+                text="Branch locations will appear here when they have been added to the church directory."
+              />
+            )}
+          </>
+        ) : path === '/events' ? (
+          <>
+            <SectionHeading
+              eyebrow="CHURCH LIFE"
+              title="Upcoming events"
+              text="Find opportunities to worship, learn and fellowship across our districts and branches."
+            />
+            <PublicDataNotice loading={data.loading} error={data.error} />
+            {!data.loading && !data.error && data.events.length > 0 ? (
+              <>
+                <div className="fhbc-event-filter">
+                  <label htmlFor="fhbc-event-branch">Filter events by branch</label>
+                  <select
+                    id="fhbc-event-branch"
+                    value={selectedEventBranch}
+                    onChange={event => setSelectedEventBranch(event.target.value)}
+                  >
+                    <option value="all">All branches</option>
+                    {data.branches.map(branch => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {visibleEvents.length > 0 ? (
+                  <div className="fhbc-public-event-grid">
+                    {visibleEvents.slice(0, 12).map(event => {
+                      const branch = data.branches.find(item => item.id === event.branch_id);
+                      return (
+                        <article className="fhbc-public-event" key={event.id}>
+                          {event.featured_image && <img src={event.featured_image} alt="" loading="lazy" />}
+                          <div className="fhbc-public-event-content">
+                            <span className="fhbc-event-category">{event.category}</span>
+                            <h3>{event.title}</h3>
+                            <p>{event.description}</p>
+                            <div className="fhbc-event-meta">
+                              <span>
+                                <CalendarDays size={15} />
+                                {publicDate(event.start_time)}
+                              </span>
+                              {publicTime(event.start_time) && (
+                                <span>
+                                  <Clock3 size={15} />
+                                  {publicTime(event.start_time)}
+                                </span>
+                              )}
+                              <span>
+                                <MapPin size={15} />
+                                {branch?.name || event.location || 'Location to be confirmed'}
+                              </span>
+                            </div>
+                            {branch && <small>{publicBranchAddress(branch)}</small>}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <EmptyPublicState
+                    title="No upcoming events for this branch"
+                    text="Try selecting another branch or view all branches."
+                  />
+                )}
+              </>
+            ) : !data.loading && !data.error ? (
+              <EmptyPublicState
+                title="No upcoming events listed"
+                text="Please check back soon for church programmes and activities."
+              />
+            ) : null}
+          </>
+        ) : path === '/ministries' ? (
+          <>
+            <SectionHeading
+              eyebrow="GROW IN CHRIST TOGETHER"
+              title="Find your community"
+              text="Faith grows through friendship, encouragement and sharing life together. Explore the social groups that help our church family build meaningful connections."
+            />
+            <PublicDataNotice loading={data.loading} error={data.error} />
+            {!data.loading &&
+            !data.error &&
+            data.ministries.filter(ministry => ministry.entity_type === 'fellowship' || ministry.type === 'social_fellowship').length >
+              0 ? (
+              <div className="fhbc-social-group-grid">
+                {data.ministries
+                  .filter(ministry => ministry.entity_type === 'fellowship' || ministry.type === 'social_fellowship')
+                  .map((ministry, index) => {
+                    const image =
+                      (ministry as Ministry & { image_url?: string }).image_url ||
+                      socialGroupImages[index % socialGroupImages.length];
+                    return (
+                      <article className="fhbc-social-group" key={ministry.id}>
+                        <img src={image} alt="" loading="lazy" />
+                        <div className="fhbc-social-group-overlay" />
+                        <div className="fhbc-social-group-content">
+                          <span>CONNECT • GROW • BELONG</span>
+                          <h3>{ministry.name}</h3>
+                          {ministry.description && <p>{ministry.description}</p>}
+                          {ministry.meeting_time && (
+                            <small>
+                              <Clock3 size={13} />
+                              {ministry.meeting_time}
+                            </small>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+              </div>
+            ) : !data.loading && !data.error ? (
+              <EmptyPublicState
+                title="Social groups coming soon"
+                text="Our social groups will appear here as their information is added and published."
+              />
+            ) : null}
+          </>
+        ) : path === '/media' ? (
+          <>
+            <SectionHeading
+              eyebrow="MESSAGES & RESOURCES"
+              title="Watch, listen and grow"
+              text="Sermons and church media will be added here as publishing arrangements are established."
+            />
+            <EmptyPublicState
+              title="Media library coming soon"
+              text="Published sermons, audio messages and videos will appear here."
+            />
+          </>
+        ) : path === '/news' ? (
+          <>
+            <SectionHeading
+              eyebrow="STAY INFORMED"
+              title="Church news & announcements"
+              text="Updates from Faith Healing Bible Church."
+            />
+            <EmptyPublicState
+              title="No announcements published yet"
+              text="Official announcements will appear here once approved for public sharing."
+            />
+          </>
+        ) : path === '/about' ? (
+          <div className="fhbc-about-grid">
+            <div>
+              <SectionHeading eyebrow="WHO WE ARE" title="A church rooted in faith" text={copy[path]} />
+              <p className="fhbc-placeholder-note">
+                The church&apos;s official history, vision, mission, beliefs and core values are awaiting content from church
+                leadership.
+              </p>
+            </div>
+            <div className="fhbc-about-symbol">
+              <Cross size={58} />
+              <span>
+                FAITH HEALING
+                <br />
+                BIBLE CHURCH
+              </span>
+            </div>
+          </div>
+        ) : path === '/contact' ? (
+          <div className="fhbc-contact-grid">
+            <div>
+              <SectionHeading eyebrow="WE WOULD LOVE TO HEAR FROM YOU" title="Let's connect" text={copy[path]} />
+              <div className="fhbc-contact-detail">
+                <Mail /> <span>Official email address to be added</span>
+              </div>
+              <div className="fhbc-contact-detail">
+                <Phone /> <span>Official phone number to be added</span>
+              </div>
+            </div>
+            <div className="fhbc-contact-placeholder">
+              <h3>Contact information</h3>
+              <p>
+                Contact form integration will be completed when an approved recipient and submission workflow are provided.
+              </p>
+              <Link to="/auth" className="fhbc-text-link">
+                SCMS Portal <ArrowRight size={16} />
+              </Link>
+            </div>
+          </div>
+        ) : path === '/give' ? (
+          <EmptyPublicState
+            title="Giving channels will be published here"
+            text="For your safety, only verified giving details approved by church leadership will be published."
+          />
+        ) : (
+          <EmptyPublicState title="More information coming soon" text="This page is being prepared by the church." />
+        )}
+      </section>
+    </main>
+  );
 }
 
 export default function PublicChurchWebsite() {
