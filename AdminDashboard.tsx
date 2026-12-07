@@ -4673,6 +4673,12 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                   </div>
                 </div>
 
+                <div className="min-w-0">
+                  <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">Social group photograph URL (HTTPS)</label>
+                  <input type="url" placeholder="https://example.com/group-photo.jpg" value={editingMinistry.image_url || ''} onChange={(e) => setEditingMinistry({ ...editingMinistry, image_url: e.target.value })} className="w-full min-w-0 min-h-[44px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500" />
+                  <p className="text-[10px] text-slate-400 mt-1">Optional. Clear the field to use the default public tile photograph.</p>
+                </div>
+
                 {/* Group Type */}
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                   <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block">
