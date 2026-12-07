@@ -1851,14 +1851,37 @@ function PublicNewsListing({ items }: { items: PublicWebsiteNewsItem[] }) {
   const rest = filtered.slice(1);
   if (selected) {
     const article = sorted.find(item => item.id === selected);
-    if (article) return <section className="fhbc-news-article">
-      <button className="fhbc-news-back" onClick={() => setSelected(null)}><ArrowRight size={15}/> Back to all news</button>
-      {article.image_url && <img className="fhbc-news-article-image" src={sanitizeCmsImageUrl(article.image_url) || ''} alt="" />}
-      <div className="fhbc-news-article-meta"><span>{article.category || 'Announcement'}</span><time>{publicDate(article.published_date)}</time></div>
-      <h2>{article.title}</h2>
-      {article.summary && <p className="fhbc-news-article-summary">{article.summary}</p>}
-      {article.body.split(/\n\s*\n/).map((p, idx) => p.trim() && <p key={idx}>{p.trim()}</p>)}
-    </section>;
+    if (article) {
+      const related = sorted.filter(item => item.id !== article.id && item.category === article.category).slice(0, 3);
+      const shareUrl = () => {
+        const url = new URL(window.location.href);
+        url.hash = `news-${encodeURIComponent(article.id)}`;
+        return url.toString();
+      };
+      const shareArticle = async () => {
+        const url = shareUrl();
+        const shareData = { title: article.title, text: article.summary || 'Church news and announcements', url };
+        try {
+          if (navigator.share) await navigator.share(shareData);
+          else if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(url);
+            window.alert('Article link copied. You can now share it.');
+          } else window.prompt('Copy this article link:', url);
+        } catch (error) {
+          if (error instanceof Error && error.name !== 'AbortError') window.prompt('Copy this article link:', url);
+        }
+      };
+      return <section className="fhbc-news-article">
+        <button className="fhbc-news-back" onClick={() => setSelected(null)}><ArrowRight size={15}/> Back to all news</button>
+        {article.image_url && <img className="fhbc-news-article-image" src={sanitizeCmsImageUrl(article.image_url) || ''} alt="" />}
+        <div className="fhbc-news-article-meta"><span>{article.category || 'Announcement'}</span><time>{publicDate(article.published_date)}</time></div>
+        <h2>{article.title}</h2>
+        {article.summary && <p className="fhbc-news-article-summary">{article.summary}</p>}
+        <div className="fhbc-news-share-row"><button type="button" onClick={shareArticle}>Share announcement</button></div>
+        {article.body.split(/\n\s*\n/).map((p, idx) => p.trim() && <p key={idx}>{p.trim()}</p>)}
+        {related.length > 0 && <aside className="fhbc-news-related"><h3>Related announcements</h3><div>{related.map(item => <button key={item.id} onClick={() => setSelected(item.id)}><span>{item.category || 'Announcement'} · {publicDate(item.published_date)}</span><strong>{item.title}</strong><ArrowRight size={15}/></button>)}</div></aside>}
+      </section>;
+    }
   }
   return <div className="fhbc-news-listing">
     <div className="fhbc-news-toolbar">
