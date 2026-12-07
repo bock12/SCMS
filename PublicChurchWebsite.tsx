@@ -221,7 +221,7 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
     '/about': 'Learn about our church, its story, vision, mission and the beliefs that guide our fellowship. Official church history and statements will be added by church leadership.',
     '/leadership': 'Meet the people serving Faith Healing Bible Church across central administration, districts, branches, ministries and departments. Public profiles will appear here when approved.',
     '/locations': 'Our church is one family organised across districts and branches. Select a district to discover its branches, service information and directions. Branch details will be published as they are verified.',
-    '/ministries': 'Explore the ministries and departments through which members worship, learn, serve and support the church community. Public ministry information will be added by authorised church administrators.',
+    '/ministries': 'Discover social groups where members build friendships, encourage one another and grow together. Group information will be added by authorised church administrators.',
     '/events': 'Stay connected with worship services, conferences, programmes and activities across our districts and branches. Only events approved for public publication will appear here.',
     '/media': 'Watch and listen to sermons, teachings, livestreams and other church media. Published messages and resources will be available here.',
     '/news': 'Read official church news, updates and announcements. Only information approved for public sharing will be displayed.',
