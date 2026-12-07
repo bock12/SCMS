@@ -2899,6 +2899,25 @@ const UsersTab = ({
 
 // --- Ministries & Teams Admin Tab ---
 
+const readSocialGroupImage = (file: File, onLoaded: (value: string) => void, onError: (message: string) => void) => {
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!allowedTypes.includes(file.type)) {
+    onError('Please choose a JPG, PNG or WebP image.');
+    return;
+  }
+  if (file.size > 1024 * 1024) {
+    onError('Image must be 1 MB or smaller.');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (typeof reader.result === 'string') onLoaded(reader.result);
+    else onError('Unable to read the selected image.');
+  };
+  reader.onerror = () => onError('Unable to read the selected image.');
+  reader.readAsDataURL(file);
+};
+
 const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
   const [ministries, setMinistries] = useState<Ministry[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -3901,7 +3920,10 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
               <div className="min-w-0">
                 <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">Social group photograph URL (HTTPS)</label>
-                <input type="url" placeholder="https://example.com/group-photo.jpg" value={newMinistry.image_url} onChange={(e) => setNewMinistry({ ...newMinistry, image_url: e.target.value })} className="w-full min-w-0 min-h-[44px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500" />
+                <input type="text" placeholder="Optional HTTPS image URL" value={newMinistry.image_url} onChange={(e) => setNewMinistry({ ...newMinistry, image_url: e.target.value })} className="w-full min-w-0 min-h-[44px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500" />
+                <label className="block text-xs font-bold text-slate-600 mt-2">Or upload a photograph (JPG, PNG, WebP · max 1 MB)</label>
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { const file = e.target.files?.[0]; if (file) readSocialGroupImage(file, value => setNewMinistry(current => ({ ...current, image_url: value })), setMinistryFormError); e.currentTarget.value = ''; }} className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:font-bold file:text-indigo-700" />
+                {newMinistry.image_url.startsWith('data:image/') && <img src={newMinistry.image_url} alt="Social group upload preview" className="mt-2 h-24 w-36 rounded-lg object-cover border border-slate-200" />}
                 <p className="text-[10px] text-slate-400 mt-1">Optional. Used as the public tile photograph for social fellowships.</p>
               </div>
 
@@ -4675,7 +4697,10 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
                 <div className="min-w-0">
                   <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">Social group photograph URL (HTTPS)</label>
-                  <input type="url" placeholder="https://example.com/group-photo.jpg" value={editingMinistry.image_url || ''} onChange={(e) => setEditingMinistry({ ...editingMinistry, image_url: e.target.value })} className="w-full min-w-0 min-h-[44px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500" />
+                  <input type="text" placeholder="Optional HTTPS image URL" value={editingMinistry.image_url || ''} onChange={(e) => setEditingMinistry({ ...editingMinistry, image_url: e.target.value })} className="w-full min-w-0 min-h-[44px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500" />
+                  <label className="block text-xs font-bold text-slate-600 mt-2">Or upload a photograph (JPG, PNG, WebP · max 1 MB)</label>
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { const file = e.target.files?.[0]; if (file) readSocialGroupImage(file, value => setEditingMinistry(current => current ? ({ ...current, image_url: value }) : current), setRosterNotice); e.currentTarget.value = ''; }} className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:font-bold file:text-indigo-700" />
+                  {editingMinistry.image_url?.startsWith('data:image/') && <img src={editingMinistry.image_url} alt="Social group upload preview" className="mt-2 h-24 w-36 rounded-lg object-cover border border-slate-200" />}
                   <p className="text-[10px] text-slate-400 mt-1">Optional. Clear the field to use the default public tile photograph.</p>
                 </div>
 
