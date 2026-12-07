@@ -7118,6 +7118,9 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
                     <option value="members_only">Members Only</option>
                     <option value="private">Private</option>
                   </select>
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">
+                    Public YouTube broadcasts can appear on the church website Media page. Members Only and Private broadcasts stay off the public website.
+                  </p>
                 </div>
 
                 <div>
