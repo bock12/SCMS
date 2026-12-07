@@ -858,7 +858,8 @@ function usePublicChurchData(): PublicChurchData {
           )
         );
         setMinistries(((ministryResult.data || []) as Ministry[]).filter(row => !row.status || row.status === 'active'));
-        setServiceSchedules((scheduleResult.data || []) as BranchServiceSchedule[]);\n        setBroadcasts((broadcastResult.data || []) as PublicPublicBroadcast[]);
+        setServiceSchedules((scheduleResult.data || []) as BranchServiceSchedule[]);
+        setBroadcasts((broadcastResult.data || []) as PublicPublicBroadcast[]);
         setCms(cmsState.content);
         setLeaders(cmsState.leaders);
       } catch (err) {
