@@ -38,7 +38,7 @@ as $$
     and s.status in ('scheduled', 'live', 'ended')
     and s.platform = 'youtube'
     and s.stream_url is not null
-    and s.stream_url ~* '^https://(www\\.)?(youtube\\.com/embed/|youtube-nocookie\\.com/embed/)'
+    and s.stream_url ~* '^https://(www\.)?(youtube\.com/embed/|youtube-nocookie\.com/embed/)'
   order by
     case s.status when 'live' then 0 when 'scheduled' then 1 else 2 end,
     case when s.status = 'scheduled' then s.scheduled_start end asc nulls last,
