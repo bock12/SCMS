@@ -1842,6 +1842,12 @@ function PublicNewsListing({ items }: { items: PublicWebsiteNewsItem[] }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const sorted = [...items].sort((a, b) => (b.published_date || '').localeCompare(a.published_date || ''));
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash.startsWith('#news-')) return;
+    const id = decodeURIComponent(hash.slice(6));
+    if (sorted.some(item => item.id === id)) setSelected(id);
+  }, [items]);
   const categories = ['All', ...Array.from(new Set(sorted.map(item => item.category?.trim()).filter(Boolean) as string[]))];
   const filtered = sorted.filter(item =>
     (category === 'All' || item.category === category) &&
@@ -1872,7 +1878,7 @@ function PublicNewsListing({ items }: { items: PublicWebsiteNewsItem[] }) {
         }
       };
       return <section className="fhbc-news-article">
-        <button className="fhbc-news-back" onClick={() => setSelected(null)}><ArrowRight size={15}/> Back to all news</button>
+        <button className="fhbc-news-back" onClick={() => { setSelected(null); window.history.replaceState(null, '', window.location.pathname + window.location.search); }}><ArrowRight size={15}/> Back to all news</button>
         {article.image_url && <img className="fhbc-news-article-image" src={sanitizeCmsImageUrl(article.image_url) || ''} alt="" />}
         <div className="fhbc-news-article-meta"><span>{article.category || 'Announcement'}</span><time>{publicDate(article.published_date)}</time></div>
         <h2>{article.title}</h2>
