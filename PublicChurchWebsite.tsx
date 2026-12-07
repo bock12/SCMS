@@ -817,7 +817,8 @@ function usePublicChurchData(): PublicChurchData {
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [events, setEvents] = useState<ChurchEvent[]>([]);
   const [ministries, setMinistries] = useState<Ministry[]>([]);
-  const [serviceSchedules, setServiceSchedules] = useState<BranchServiceSchedule[]>([]);\n  const [broadcasts, setBroadcasts] = useState<PublicPublicBroadcast[]>([]);
+  const [serviceSchedules, setServiceSchedules] = useState<BranchServiceSchedule[]>([]);
+  const [broadcasts, setBroadcasts] = useState<PublicPublicBroadcast[]>([]);
   const [cms, setCms] = useState<PublicWebsiteCmsContent>(() => DEFAULT_PUBLIC_WEBSITE_CMS);
   const [leaders, setLeaders] = useState<PublicWebsiteLeader[]>(() => DEFAULT_PUBLIC_WEBSITE_LEADERS);
   const [churchSettingsLogo, setChurchSettingsLogo] = useState<string>(() => getChurchProfile().logo_url || '');
