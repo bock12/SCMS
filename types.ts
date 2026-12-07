@@ -1285,6 +1285,7 @@ export interface PublicWebsiteNewsItem {
   published_date: string;
   summary: string;
   body: string;
+  image_url?: string;
   is_published: boolean;
 }
 
