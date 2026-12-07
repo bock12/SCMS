@@ -2964,6 +2964,21 @@ export const supabase = {
       return { data: updated, error: null };
     }
 
+    if (functionName === 'set_ministry_image_url') {
+      const existing = (localDb.ministries || []).find((item: any) => item.id === args.p_ministry_id && item.status === 'active');
+      if (!existing) return { data: null, error: { code: '23503', message: 'The selected ministry is unavailable or inactive.' } };
+      if (!canManageMinistryBranch(existing.branch_id ?? null)) return { data: null, error: { code: '42501', message: 'You do not have permission to update this ministry.' } };
+      const imageUrl = String(args.p_image_url || '').trim();
+      if (imageUrl && (!/^https:\/\//i.test(imageUrl) || imageUrl.length > 2048)) {
+        return { data: null, error: { code: '22023', message: 'Image URL must be a valid HTTPS URL no longer than 2048 characters.' } };
+      }
+      const updated = { ...existing, image_url: imageUrl || null, updated_at: new Date().toISOString() };
+      localDb.ministries = (localDb.ministries || []).map((item: any) => item.id === existing.id ? updated : item);
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('ministry_definitions_updated'));
+      return { data: updated, error: null };
+    }
+
     if (functionName === 'archive_ministry') {
       const existing = (localDb.ministries || []).find((item: any) => item.id === args.p_ministry_id);
       if (!existing) return { data: null, error: { code: '23503', message: 'The selected ministry does not exist.' } };
