@@ -2398,6 +2398,7 @@ CREATE TABLE public.ministries (
     branch_id uuid,
     name text NOT NULL,
     description text,
+    image_url text,
     entity_type text NOT NULL,
     category text,
     meeting_time text,
