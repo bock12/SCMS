@@ -2969,8 +2969,11 @@ export const supabase = {
       if (!existing) return { data: null, error: { code: '23503', message: 'The selected ministry is unavailable or inactive.' } };
       if (!canManageMinistryBranch(existing.branch_id ?? null)) return { data: null, error: { code: '42501', message: 'You do not have permission to update this ministry.' } };
       const imageUrl = String(args.p_image_url || '').trim();
-      if (imageUrl && (!/^https:\/\//i.test(imageUrl) || imageUrl.length > 2048)) {
-        return { data: null, error: { code: '22023', message: 'Image URL must be a valid HTTPS URL no longer than 2048 characters.' } };
+      if (imageUrl && !(
+        (/^https:\/\//i.test(imageUrl) && imageUrl.length <= 2048) ||
+        (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(imageUrl) && imageUrl.length <= 1400000)
+      )) {
+        return { data: null, error: { code: '22023', message: 'Choose a JPG, PNG or WebP image up to 1 MB, or enter a valid HTTPS image URL.' } };
       }
       const updated = { ...existing, image_url: imageUrl || null, updated_at: new Date().toISOString() };
       localDb.ministries = (localDb.ministries || []).map((item: any) => item.id === existing.id ? updated : item);
