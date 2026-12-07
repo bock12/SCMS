@@ -24,6 +24,8 @@ import { EventSurveysAdminTab } from './EventSurveysAdminTab';
 import { BranchesAndDistrictsTab } from './BranchesAndDistrictsTab';
 import { AuditLogsAdminTab } from './AuditLogsAdminTab';
 import { ChurchWelfareWorkspace } from './ChurchWelfareWorkspace';
+import { WebsiteCmsAdminTab } from './WebsiteCmsAdminTab';
+import { syncChurchSettingsLogoToWebsiteCms } from './websiteCmsService';
 import {
   buildStreamPrefillFromEvent,
   deleteChurchStream,
@@ -213,6 +215,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
     shortLabel: string;
     permission?: string | null;
     permissions?: string[];
+    superAdminOnly?: boolean;
   }> = [
     { id: 'overview', label: 'Church Overview', icon: Activity, shortLabel: 'Overview', permission: null },
     { id: 'events', label: 'Events & Calendar', icon: CalendarIcon, shortLabel: 'Events', permission: 'manage_events' },
@@ -233,11 +236,13 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
     { id: 'streaming', label: 'Live Broadcasts', icon: Video, shortLabel: 'Streams', permission: 'manage_streams' },
     { id: 'multitenant', label: 'Branches & Districts', icon: Layers, shortLabel: 'Branches', permission: 'manage_branches' },
     { id: 'audit', label: 'Governance Audit Logs', icon: ClipboardList, shortLabel: 'Audit', permission: 'view_audit_logs' },
+    { id: 'cms', label: 'Website CMS', icon: Globe, shortLabel: 'CMS', permission: null, superAdminOnly: true },
     { id: 'settings', label: 'Church Settings', icon: Settings, shortLabel: 'Settings', permission: 'manage_branches' }
   ];
 
   const tabs = allTabs.filter(t =>
-    t.permissions ? t.permissions.some(p => can(p)) : !t.permission || can(t.permission)
+    (!t.superAdminOnly || Boolean(resolution?.isSuperAdmin)) &&
+    (t.permissions ? t.permissions.some(p => can(p)) : !t.permission || can(t.permission))
   );
 
   // Phone (< sm) shows 4 primary tabs + More = 5 uncluttered slots; tablet (sm..<md) retains 6 primary tabs + More
@@ -404,6 +409,9 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
             can('view_audit_logs')
               ? <AuditLogsAdminTab refreshTrigger={auditRefreshTick} onRefreshingChange={setAuditRefreshing} />
               : <PermissionRestrictedCard requiredPermission="view_audit_logs" profile={profile} resolution={resolution} />
+          )}
+          {currentTab === 'cms' && (
+            <WebsiteCmsAdminTab profile={profile} isSuperAdmin={Boolean(resolution?.isSuperAdmin)} />
           )}
           {currentTab === 'settings' && (
             can('manage_branches') ? <ChurchSettingsTab /> : <PermissionRestrictedCard requiredPermission="manage_branches" profile={profile} resolution={resolution} />
@@ -5222,6 +5230,7 @@ const ChurchSettingsTab = () => {
     try {
       saveChurchProfile(updatedProfile);
       setProfileData(updatedProfile);
+      void syncChurchSettingsLogoToWebsiteCms(updatedProfile.logo_url);
       showToast(`Church Profile, GPS Location & Geofence Radius (${normalizedRadius} m) saved.`);
     } catch (err: any) {
       showError(err?.message || 'Unable to save church profile settings.');
@@ -5244,7 +5253,8 @@ const ChurchSettingsTab = () => {
       saveChurchProfile(updatedProfile);
       setProfileData(updatedProfile);
       setLogoPreviewError(false);
-      showToast('Church logo uploaded and saved.');
+      void syncChurchSettingsLogoToWebsiteCms(dataUrl);
+      showToast('Church logo uploaded, saved, and synced.');
     } catch (err: any) {
       showError(err?.message || 'Unable to upload the selected church logo.');
     } finally {

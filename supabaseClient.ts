@@ -1196,6 +1196,8 @@ function loadLocalDatabase() {
       if (!Array.isArray(parsed.stream_join_requests)) parsed.stream_join_requests = [];
       if (!Array.isArray(parsed.stream_recordings)) parsed.stream_recordings = [];
       if (!Array.isArray(parsed.stream_operational_events)) parsed.stream_operational_events = [];
+      if (!Array.isArray(parsed.public_website_cms)) parsed.public_website_cms = [];
+      if (!Array.isArray(parsed.public_website_leaders)) parsed.public_website_leaders = [];
       if (!Array.isArray(parsed.audit_logs)) parsed.audit_logs = [];
       if (!Array.isArray(parsed.stream_credentials)) {
         parsed.stream_credentials = [];
@@ -1319,6 +1321,8 @@ function loadLocalDatabase() {
     stream_join_requests: [],
     stream_recordings: [],
     stream_operational_events: [],
+    public_website_cms: [],
+    public_website_leaders: [],
     audit_logs: []
   };
 
@@ -1509,8 +1513,7 @@ function notifyStreamsFeedListeners(eventType: 'INSERT' | 'UPDATE' | 'DELETE', p
 class LocalQueryBuilder {
   private tableName: string;
   private filters: ((row: any) => boolean)[] = [];
-  private orderField?: string;
-  private orderAscending = true;
+  private orderClauses: Array<{ field: string; ascending: boolean }> = [];
   private limitCount?: number;
   private rangeFrom?: number;
   private rangeTo?: number;
@@ -1568,8 +1571,7 @@ class LocalQueryBuilder {
   }
 
   order(field: string, options?: { ascending?: boolean }) {
-    this.orderField = field;
-    this.orderAscending = options?.ascending ?? true;
+    this.orderClauses.push({ field, ascending: options?.ascending ?? true });
     return this;
   }
 
@@ -1641,6 +1643,17 @@ class LocalQueryBuilder {
       resolve({
         data: null,
         error: { code: '42501', message: 'Church member records cannot be deleted. Archive the membership record instead.' }
+      });
+      return;
+    }
+
+    if (
+      (this.tableName === 'public_website_cms' || this.tableName === 'public_website_leaders') &&
+      (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)
+    ) {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Use save_public_website_cms / save_public_website_leader / delete_public_website_leader RPCs to manage public website content.' }
       });
       return;
     }
@@ -1771,13 +1784,18 @@ class LocalQueryBuilder {
     let result = rows.filter(row => this.filters.every(f => f(row)));
     const totalCount = result.length;
 
-    if (this.orderField) {
-      const field = this.orderField;
+    if (this.orderClauses.length > 0) {
+      const clauses = [...this.orderClauses];
       result.sort((a, b) => {
-        const valA = a[field];
-        const valB = b[field];
-        if (valA < valB) return this.orderAscending ? -1 : 1;
-        if (valA > valB) return this.orderAscending ? 1 : -1;
+        for (const { field, ascending } of clauses) {
+          const valA = a[field];
+          const valB = b[field];
+          if (valA === valB) continue;
+          if (valA === null || valA === undefined) return ascending ? 1 : -1;
+          if (valB === null || valB === undefined) return ascending ? -1 : 1;
+          if (valA < valB) return ascending ? -1 : 1;
+          if (valA > valB) return ascending ? 1 : -1;
+        }
         return 0;
       });
     }
@@ -1949,6 +1967,29 @@ class LocalQueryBuilder {
             (!stream.branch_id || caller.branch_id === stream.branch_id || callerHasPerm('view_streams', stream.branch_id))
           );
         });
+      }
+    } else if (this.tableName === 'public_website_leaders') {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      const nowTs = Date.now();
+      const callerIsSuperAdmin = Boolean(
+        caller &&
+        (!caller.portal_access_status || caller.portal_access_status === 'active') &&
+        caller.status !== 'suspended' &&
+        caller.record_status !== 'archived' &&
+        (localDb.profile_role_assignments || []).some((a: any) => {
+          if (a.profile_id !== caller.id || !a.is_active) return false;
+          if (a.scope_type !== 'church' || a.branch_id || a.district_id) return false;
+          if (a.assigned_at && new Date(a.assigned_at).getTime() > nowTs) return false;
+          if (a.expires_at && new Date(a.expires_at).getTime() <= nowTs) return false;
+          return (localDb.roles || []).some((r: any) => r.id === a.role_id && r.is_active && r.name === 'super_admin');
+        })
+      );
+      if (!callerIsSuperAdmin) {
+        result = result.filter(row => row.is_published !== false);
       }
     }
 
@@ -2616,6 +2657,17 @@ export const supabase = {
 
     const actorCanManageScope = (scopeType: string, branchId: string | null, districtId: string | null) =>
       actorCanManageScopeWith(actorAssignments, scopeType, branchId, districtId);
+
+    const isSuperAdminActor = () =>
+      (localDb.profile_role_assignments || []).some((assignment: any) => {
+        if (assignment.profile_id !== actor.id || !assignment.is_active) return false;
+        if (assignment.scope_type !== 'church' || assignment.branch_id || assignment.district_id) return false;
+        if (assignment.assigned_at && new Date(assignment.assigned_at).getTime() > Date.now()) return false;
+        if (assignment.expires_at && new Date(assignment.expires_at).getTime() <= Date.now()) return false;
+        return (localDb.roles || []).some(
+          (role: any) => role.id === assignment.role_id && role.is_active && role.name === 'super_admin'
+        );
+      });
 
     const actorCanManageTargetRole = (roleName: string | undefined) => {
       if (!roleName) return false;
@@ -7612,6 +7664,171 @@ export const supabase = {
         },
         error: null
       };
+    }
+
+    if (functionName === 'save_public_website_cms') {
+      if (!isSuperAdminActor()) {
+        return {
+          data: null,
+          error: { code: '42501', message: 'Only church-wide Super Admins can update public website content.' }
+        };
+      }
+      const pContent = args.p_content;
+      if (!pContent || typeof pContent !== 'object' || Array.isArray(pContent)) {
+        return { data: null, error: { code: '22023', message: 'Website CMS payload must be a JSON object.' } };
+      }
+      const serialized = JSON.stringify(pContent);
+      if (serialized.length > 3_500_000) {
+        return { data: null, error: { code: '22023', message: 'Website CMS content exceeds maximum allowed size.' } };
+      }
+      const now = new Date().toISOString();
+      const existingRows = Array.isArray(localDb.public_website_cms) ? localDb.public_website_cms : [];
+      const existing = existingRows.find((r: any) => r.id === 1);
+      const nextRow = {
+        id: 1,
+        content: pContent,
+        updated_by_profile_id: actor.id,
+        created_at: existing?.created_at || now,
+        updated_at: now
+      };
+      localDb.public_website_cms = [
+        ...existingRows.filter((r: any) => r.id !== 1),
+        nextRow
+      ];
+      saveLocalDatabase(localDb);
+      return { data: nextRow, error: null };
+    }
+
+    if (functionName === 'save_public_website_leader') {
+      if (!isSuperAdminActor()) {
+        return {
+          data: null,
+          error: { code: '42501', message: 'Only church-wide Super Admins can manage public leadership profiles.' }
+        };
+      }
+      const fullName = String(args.p_full_name || '').trim();
+      const roleTitle = String(args.p_role_title || '').trim();
+      const ministryFocus = String(args.p_ministry_focus || '').trim();
+      const bio = String(args.p_bio || '').trim();
+      const rawPortraitUrl = args.p_portrait_url === null || args.p_portrait_url === undefined
+        ? ''
+        : String(args.p_portrait_url).trim();
+      const crestKind = args.p_crest_kind === null || args.p_crest_kind === undefined
+        ? null
+        : String(args.p_crest_kind).trim() || null;
+      const actionLabel = String(args.p_action_label || '').trim() || 'Connect with Ministry';
+      const actionTo = String(args.p_action_to || '').trim() || '/contact';
+      const sortOrder = Number.isFinite(Number(args.p_sort_order)) ? Number(args.p_sort_order) : 0;
+      const isPublished = args.p_is_published !== false;
+
+      if (!fullName || fullName.length > 120 || !roleTitle || roleTitle.length > 120) {
+        return {
+          data: null,
+          error: { code: '22023', message: 'Leader full name and role title are required (up to 120 characters).' }
+        };
+      }
+      if (ministryFocus.length > 180 || bio.length > 8000 || actionLabel.length > 80) {
+        return {
+          data: null,
+          error: { code: '22023', message: 'Leader profile field exceeds maximum length.' }
+        };
+      }
+      if (crestKind !== null && crestKind !== 'presbytery' && crestKind !== 'council') {
+        return { data: null, error: { code: '22023', message: 'Invalid leader crest kind.' } };
+      }
+      if (
+        actionTo.length > 300 ||
+        !(
+          (actionTo.startsWith('/') && !actionTo.startsWith('//')) ||
+          /^(https?:\/\/|mailto:|tel:)/i.test(actionTo)
+        )
+      ) {
+        return {
+          data: null,
+          error: { code: '22023', message: 'Action link must be an internal path (/...), https:// URL, or mailto: address.' }
+        };
+      }
+      if (rawPortraitUrl) {
+        const isUrlOrPath = rawPortraitUrl.length <= 2048 && (/^https?:\/\//i.test(rawPortraitUrl) || rawPortraitUrl.startsWith('/'));
+        const isAllowedDataUrl =
+          rawPortraitUrl.length <= 1_400_000 &&
+          /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/i.test(rawPortraitUrl);
+        if (!isUrlOrPath && !isAllowedDataUrl) {
+          return {
+            data: null,
+            error: { code: '22023', message: 'Portrait image must be a valid URL or uploaded JPG, PNG, WEBP, or GIF image.' }
+          };
+        }
+      }
+
+      const now = new Date().toISOString();
+      const leadersList = Array.isArray(localDb.public_website_leaders) ? [...localDb.public_website_leaders] : [];
+      const requestedId = args.p_leader_id ? String(args.p_leader_id).trim() : '';
+
+      if (!requestedId) {
+        const created = {
+          id: createMockUuid(),
+          full_name: fullName,
+          role_title: roleTitle,
+          ministry_focus: ministryFocus,
+          bio,
+          portrait_url: rawPortraitUrl || null,
+          crest_kind: crestKind,
+          action_label: actionLabel,
+          action_to: actionTo,
+          sort_order: sortOrder,
+          is_published: isPublished,
+          created_at: now,
+          updated_at: now
+        };
+        localDb.public_website_leaders = [...leadersList, created];
+        saveLocalDatabase(localDb);
+        return { data: created, error: null };
+      }
+
+      const existingIdx = leadersList.findIndex((item: any) => item.id === requestedId);
+      if (existingIdx < 0) {
+        return {
+          data: null,
+          error: { code: 'P0002', message: 'The selected leader profile could not be found.' }
+        };
+      }
+      const updated = {
+        ...leadersList[existingIdx],
+        full_name: fullName,
+        role_title: roleTitle,
+        ministry_focus: ministryFocus,
+        bio,
+        portrait_url: rawPortraitUrl || null,
+        crest_kind: crestKind,
+        action_label: actionLabel,
+        action_to: actionTo,
+        sort_order: Number.isFinite(Number(args.p_sort_order)) ? Number(args.p_sort_order) : leadersList[existingIdx].sort_order,
+        is_published: isPublished,
+        updated_at: now
+      };
+      leadersList[existingIdx] = updated;
+      localDb.public_website_leaders = leadersList;
+      saveLocalDatabase(localDb);
+      return { data: updated, error: null };
+    }
+
+    if (functionName === 'delete_public_website_leader') {
+      if (!isSuperAdminActor()) {
+        return {
+          data: null,
+          error: { code: '42501', message: 'Only church-wide Super Admins can delete public leadership profiles.' }
+        };
+      }
+      const targetId = args.p_leader_id ? String(args.p_leader_id).trim() : '';
+      const leadersList = Array.isArray(localDb.public_website_leaders) ? localDb.public_website_leaders : [];
+      const nextList = leadersList.filter((item: any) => item.id !== targetId);
+      const deleted = nextList.length !== leadersList.length;
+      if (deleted) {
+        localDb.public_website_leaders = nextList;
+        saveLocalDatabase(localDb);
+      }
+      return { data: deleted, error: null };
     }
 
     return { data: null, error: { message: `Mock RPC function not implemented: ${functionName}` } };

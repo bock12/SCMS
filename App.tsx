@@ -7,7 +7,7 @@ import {
   ShieldCheck, MapPin, Share2, ClipboardList, AlertCircle, Search, Filter, Plus, 
   CheckCircle2, Clock, Play, Radio, MessageSquare, Send, BookOpen, Heart, Sparkles, ChevronRight, ChevronLeft, ChevronDown, ArrowRight,
   Building2, Layers, Church, Gift, FileText, Download, Check, ShieldAlert, Award, Trophy, Star,
-  Printer, Upload, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft, ExternalLink, WifiOff
+  Printer, Upload, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft, ExternalLink, WifiOff, Globe
 } from 'lucide-react';
 import { supabase, resetLocalDatabase } from './supabaseClient';
 import { resolveMemberDataClient, supabaseAuthEnabled, supabaseDataClient, supabaseIntegrationEnabled } from './supabaseIntegration';
@@ -165,6 +165,7 @@ const getPortalPageMeta = (pathname: string, search: string): { section: string;
       streaming: 'Broadcast Studio',
       multitenant: 'Branches & Districts',
       audit: 'Governance Audit Logs',
+      cms: 'Website CMS',
       settings: 'Church Settings'
     };
     return {
@@ -579,7 +580,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     ] : [])
   ];
 
-  const allAdminLinks: Array<{ to: string; icon: any; label: string; isDefault: boolean; permission?: string; permissions?: string[] }> = [
+  const allAdminLinks: Array<{ to: string; icon: any; label: string; isDefault: boolean; permission?: string; permissions?: string[]; superAdminOnly?: boolean }> = [
     { to: '/portal/admin?tab=overview', icon: LayoutDashboard, label: 'Admin Overview', isDefault: true },
     { to: '/portal/admin?tab=events', icon: Calendar, label: 'Events & Calendar', isDefault: false, permission: 'manage_events' },
     { to: '/portal/admin?tab=resources', icon: FileText, label: 'Church Resources', isDefault: false, permission: 'manage_resources' },
@@ -591,10 +592,12 @@ const Sidebar: React.FC<SidebarProps> = ({
     { to: '/portal/admin?tab=streaming', icon: Video, label: 'Broadcast Studio', isDefault: false, permission: 'manage_streams' },
     { to: '/portal/admin?tab=multitenant', icon: Layers, label: 'Branches & Districts', isDefault: false, permission: 'manage_branches' },
     { to: '/portal/admin?tab=audit', icon: ClipboardList, label: 'Audit Logs', isDefault: false, permission: 'view_audit_logs' },
+    { to: '/portal/admin?tab=cms', icon: Globe, label: 'Website CMS', isDefault: false, superAdminOnly: true },
     { to: '/portal/admin?tab=settings', icon: Settings, label: 'Church Settings', isDefault: false, permission: 'manage_branches' }
   ];
   const adminLinks = allAdminLinks.filter(link =>
-    link.permissions ? link.permissions.some(p => can(p)) : !link.permission || can(link.permission)
+    (!link.superAdminOnly || Boolean(resolution?.isSuperAdmin)) &&
+    (link.permissions ? link.permissions.some(p => can(p)) : !link.permission || can(link.permission))
   );
 
   const consoleConfig: Record<

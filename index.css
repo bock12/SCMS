@@ -240,3 +240,36 @@ html {
   .fhbc-team-arrow{right:calc(50% - 82px);top:128px;width:44px;height:44px}
   .fhbc-team-caption{top:194px}
 }
+
+/* Public Website CMS Sections (Media, News, Contact, Giving) */
+.fhbc-contact-link{color:var(--fhbc-navy);font-weight:700;text-decoration:none}
+.fhbc-contact-link:hover{color:var(--fhbc-red);text-decoration:underline}
+.fhbc-cms-media-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.fhbc-cms-media-card{border:1px solid #e6eaf0;background:#fff;display:flex;flex-direction:column;overflow:hidden}
+.fhbc-cms-media-card>img,.fhbc-cms-media-placeholder{width:100%;height:190px;object-fit:cover;display:grid;place-items:center;background:#edf1f6;color:var(--fhbc-red)}
+.fhbc-cms-media-body{padding:22px;display:flex;flex-direction:column;flex:1}
+.fhbc-cms-media-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--fhbc-red)}
+.fhbc-cms-media-top time{color:#64748b;font-weight:700;letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums}
+.fhbc-cms-media-body h3{font-size:18px;line-height:1.35;color:var(--fhbc-navy);margin:10px 0 6px}
+.fhbc-cms-media-speaker{font-size:12px;font-weight:750;color:#475569;margin:0 0 8px}
+.fhbc-cms-media-body p{font-size:12px;line-height:1.7;color:var(--fhbc-muted);margin:0 0 8px}
+.fhbc-cms-media-body .fhbc-text-link{margin-top:auto;padding-top:10px}
+.fhbc-cms-news-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.fhbc-cms-news-card{padding:28px;border:1px solid #e6eaf0;background:#fff}
+.fhbc-cms-news-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.fhbc-cms-news-meta span{font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:var(--fhbc-red)}
+.fhbc-cms-news-meta time{font-size:11px;color:#64748b;font-weight:700;font-variant-numeric:tabular-nums}
+.fhbc-cms-news-card h3{font-size:21px;line-height:1.3;color:var(--fhbc-navy);margin:0 0 10px}
+.fhbc-cms-news-summary{font-size:13px;font-weight:700;color:#334155;line-height:1.65;margin:0 0 12px}
+.fhbc-cms-news-card p{font-size:13px;line-height:1.75;color:var(--fhbc-muted);margin:0 0 10px}
+.fhbc-cms-giving-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;max-width:920px;margin:0 auto}
+.fhbc-cms-giving-card{padding:28px;border:1px solid #e6eaf0;border-top:3px solid var(--fhbc-navy);background:#fff;display:flex;flex-direction:column;gap:8px}
+.fhbc-cms-giving-card h3{font-size:19px;color:var(--fhbc-navy);margin:0}
+.fhbc-cms-giving-card strong{font-size:12px;color:#475569}
+.fhbc-cms-giving-card code{display:inline-block;padding:10px 12px;background:#f4f6f9;border:1px solid #e2e8f0;color:var(--fhbc-navy);font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
+.fhbc-cms-giving-card p{font-size:12px;line-height:1.7;color:var(--fhbc-muted);margin:4px 0 0}
+.fhbc-cms-notice{max-width:920px;margin:26px auto 0;padding:14px 18px;background:#f6f8fb;border-left:3px solid var(--fhbc-gold);display:flex;align-items:center;gap:10px;font-size:12px;color:#475569;font-weight:650}
+.fhbc-cms-notice svg{color:var(--fhbc-navy);flex-shrink:0}
+@media(max-width:900px){.fhbc-cms-media-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.fhbc-cms-media-grid,.fhbc-cms-news-grid,.fhbc-cms-giving-grid{grid-template-columns:1fr}}
+

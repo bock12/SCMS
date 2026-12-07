@@ -1170,3 +1170,175 @@ export interface EventSurveyAnswer {
   answer_value: string | number | boolean | string[];
   created_at: string;
 }
+
+// WEB-CMS-001: Public Website Content Management System (Super Admin only)
+export type PublicWebsitePageKey =
+  | '/about'
+  | '/leadership'
+  | '/locations'
+  | '/ministries'
+  | '/events'
+  | '/media'
+  | '/news'
+  | '/contact'
+  | '/give';
+
+export interface PublicWebsiteHeroConfig {
+  eyebrow: string;
+  titleLine1: string;
+  titleHighlight: string;
+  titleLine2: string;
+  description: string;
+  backgroundImageUrl: string;
+  primaryCtaLabel: string;
+  secondaryCtaLabel: string;
+  bottomNote: string;
+  badgeTop: string;
+  badgeBottom: string;
+}
+
+export interface PublicWebsiteWelcomeConfig {
+  eyebrow: string;
+  headingLine1: string;
+  headingLine2: string;
+  headingHighlight: string;
+  paragraphs: string[];
+  imageUrl: string;
+  imageCaption: string;
+  ctaLabel: string;
+}
+
+export interface PublicWebsiteWorshipConfig {
+  eyebrow: string;
+  headingLine1: string;
+  headingLine2: string;
+  headingHighlight: string;
+  description: string;
+  ctaLabel: string;
+  cardTitle: string;
+  cardDescription: string;
+  cardLinkLabel: string;
+}
+
+export interface PublicWebsiteCtaConfig {
+  eyebrow: string;
+  headingLine1: string;
+  headingLine2: string;
+  description: string;
+  primaryButtonLabel: string;
+  secondaryLinkLabel: string;
+}
+
+export interface PublicWebsiteAboutValue {
+  id: string;
+  title: string;
+  description: string;
+}
+
+export interface PublicWebsiteAboutConfig {
+  eyebrow: string;
+  title: string;
+  history: string;
+  vision: string;
+  mission: string;
+  values: PublicWebsiteAboutValue[];
+}
+
+export interface PublicWebsiteLeadershipSectionConfig {
+  eyebrow: string;
+  lead: string;
+}
+
+export interface PublicWebsiteLeader {
+  id: string;
+  full_name: string;
+  role_title: string;
+  ministry_focus: string;
+  bio: string;
+  portrait_url: string | null;
+  crest_kind: 'presbytery' | 'council' | null;
+  action_label: string;
+  action_to: string;
+  sort_order: number;
+  is_published: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface PublicWebsiteMediaItem {
+  id: string;
+  title: string;
+  speaker: string;
+  series: string;
+  published_date: string;
+  media_type: 'video' | 'audio' | 'sermon_notes';
+  media_url: string;
+  thumbnail_url: string;
+  summary: string;
+  is_published: boolean;
+}
+
+export interface PublicWebsiteNewsItem {
+  id: string;
+  title: string;
+  category: string;
+  published_date: string;
+  summary: string;
+  body: string;
+  is_published: boolean;
+}
+
+export interface PublicWebsiteGivingChannel {
+  id: string;
+  title: string;
+  account_label: string;
+  details: string;
+  instructions: string;
+  is_published: boolean;
+}
+
+export interface PublicWebsiteContactConfig {
+  eyebrow: string;
+  title: string;
+  description: string;
+  email: string;
+  phone: string;
+  officeAddress: string;
+  officeHours: string;
+  enquiryTitle: string;
+  enquiryBody: string;
+}
+
+export interface PublicWebsiteGivingConfig {
+  eyebrow: string;
+  title: string;
+  introText: string;
+  verifiedNotice: string;
+  channels: PublicWebsiteGivingChannel[];
+}
+
+export interface PublicWebsiteSiteBranding {
+  logoUrl: string;
+  brandTitle: string;
+  brandSubtitle: string;
+  syncWithChurchSettings: boolean;
+}
+
+export interface PublicWebsiteCmsContent {
+  siteBranding: PublicWebsiteSiteBranding;
+  pageSubtitles: Record<PublicWebsitePageKey, string>;
+  homeHero: PublicWebsiteHeroConfig;
+  homeWelcome: PublicWebsiteWelcomeConfig;
+  homeWorship: PublicWebsiteWorshipConfig;
+  homeCta: PublicWebsiteCtaConfig;
+  about: PublicWebsiteAboutConfig;
+  leadershipSection: PublicWebsiteLeadershipSectionConfig;
+  mediaItems: PublicWebsiteMediaItem[];
+  newsItems: PublicWebsiteNewsItem[];
+  contact: PublicWebsiteContactConfig;
+  giving: PublicWebsiteGivingConfig;
+  footerTagline: string;
+  footerOfficeNote: string;
+  updated_at?: string;
+}
+
