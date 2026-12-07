@@ -124,3 +124,21 @@ html {
 .fhbc-social-group-content small svg{color:#e7bd7e}
 @media(max-width:760px){.fhbc-social-group-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px}.fhbc-social-group{min-height:170px}}
 @media(max-width:520px){.fhbc-social-group-grid{grid-template-columns:1fr;gap:18px}.fhbc-social-group{aspect-ratio:1.8;min-height:180px}.fhbc-social-group-content h3{font-size:18px}}
+
+/* Leadership directory — portrait-led grid inspired by the supplied reference. */
+.fhbc-leadership-intro{text-align:center;max-width:620px;margin:0 auto 52px}
+.fhbc-leadership-intro>span{display:block;font-size:11px;letter-spacing:.32em;font-weight:700;color:#596273;margin-bottom:24px}
+.fhbc-leadership-intro p{font-size:14px;line-height:1.8;color:#626b78;margin:0}
+.fhbc-leadership-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:38px 30px;max-width:1120px;margin:0 auto}
+.fhbc-leader-card{min-width:0}
+.fhbc-leader-portrait{width:132px;height:132px;margin:0 auto 30px;position:relative}
+.fhbc-leader-avatar{width:100%;height:100%;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#f3f4f6;background:radial-gradient(circle at 50% 35%,#8b929a,#272d35 72%);filter:grayscale(1)}
+.fhbc-leader-arrow{position:absolute;right:-3px;bottom:8px;width:40px;height:40px;border-radius:50%;background:#fff;color:#1689ad;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 14px #0f172a18}
+.fhbc-leader-copy{position:relative;padding-left:13px}
+.fhbc-leader-dot{position:absolute;left:0;top:4px;width:6px;height:6px;border:1px solid #8a929c;border-radius:50%}
+.fhbc-leader-copy h3{font-size:13px;line-height:1.4;font-weight:800;color:#18212e;margin:0 0 3px}
+.fhbc-leader-copy p{font-size:11px;line-height:1.55;color:#626b78;margin:0}
+.fhbc-leader-copy small{display:block;margin-top:8px;font-size:9px;letter-spacing:.04em;color:#a0a6ae}
+@media(max-width:900px){.fhbc-leadership-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:34px 24px}}
+@media(max-width:620px){.fhbc-leadership-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 18px}.fhbc-leader-portrait{width:116px;height:116px}}
+@media(max-width:380px){.fhbc-leadership-grid{grid-template-columns:1fr 1fr;gap:26px 12px}.fhbc-leader-portrait{width:100px;height:100px}}
