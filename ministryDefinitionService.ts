@@ -70,3 +70,20 @@ export async function archiveMinistryDefinition(ministryId: string): Promise<Min
   if (!data) throw new Error('The ministry definition was not archived.');
   return data as Ministry;
 }
+
+
+/** Set or clear a ministry/social fellowship photograph. The database RPC enforces scope permissions. */
+export async function setMinistryImageUrl(ministryId: string, imageUrl: string | null): Promise<Ministry> {
+  const client = getMinistryDefinitionWriteClient();
+  const normalizedUrl = imageUrl?.trim() || null;
+  if (normalizedUrl && (!/^https:\/\//i.test(normalizedUrl) || normalizedUrl.length > 2048)) {
+    throw new Error('Enter an HTTPS image URL no longer than 2048 characters.');
+  }
+  const { data, error } = await client.rpc('set_ministry_image_url', {
+    p_ministry_id: ministryId,
+    p_image_url: normalizedUrl
+  });
+  if (error) throw error;
+  if (!data) throw new Error('The ministry image was not updated.');
+  return data as Ministry;
+}
