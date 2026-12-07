@@ -2677,6 +2677,34 @@ export const supabase = {
       return mockFinanceRpc.rpc(functionName, args);
     }
 
+    if (functionName === 'get_public_church_broadcasts') {
+      const rows = (localDb.streams || [])
+        .filter((item: any) =>
+          (item.visibility || item.privacy) === 'public' &&
+          ['scheduled', 'live', 'ended'].includes(item.status) &&
+          item.platform === 'youtube' &&
+          Boolean(item.stream_url || item.embed_url)
+        )
+        .map((item: any) => ({
+          stream_id: item.id,
+          branch_id: item.branch_id || null,
+          title: item.title || '',
+          description: item.description || '',
+          platform: item.platform,
+          status: item.status,
+          playback_url: item.embed_url || item.stream_url,
+          thumbnail_url: item.thumbnail_url || null,
+          scheduled_start: item.scheduled_start || null,
+          started_at: item.started_at || null,
+          ended_at: item.ended_at || null
+        }))
+        .sort((a: any, b: any) =>
+          (a.status === 'live' ? 0 : a.status === 'scheduled' ? 1 : 2) -
+          (b.status === 'live' ? 0 : b.status === 'scheduled' ? 1 : 2)
+        );
+      return { data: rows, error: null };
+    }
+
     if (functionName === 'increment_stream_view_count') {
       const { p_stream_id } = args;
       const streams = localDb.streams || [];
