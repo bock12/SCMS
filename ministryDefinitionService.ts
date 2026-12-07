@@ -76,8 +76,11 @@ export async function archiveMinistryDefinition(ministryId: string): Promise<Min
 export async function setMinistryImageUrl(ministryId: string, imageUrl: string | null): Promise<Ministry> {
   const client = getMinistryDefinitionWriteClient();
   const normalizedUrl = imageUrl?.trim() || null;
-  if (normalizedUrl && (!/^https:\/\//i.test(normalizedUrl) || normalizedUrl.length > 2048)) {
-    throw new Error('Enter an HTTPS image URL no longer than 2048 characters.');
+  if (normalizedUrl && !(
+    (/^https:\/\//i.test(normalizedUrl) && normalizedUrl.length <= 2048) ||
+    (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(normalizedUrl) && normalizedUrl.length <= 1400000)
+  )) {
+    throw new Error('Choose a JPG, PNG or WebP image up to 1 MB, or enter a valid HTTPS image URL.');
   }
   const { data, error } = await client.rpc('set_ministry_image_url', {
     p_ministry_id: ministryId,
