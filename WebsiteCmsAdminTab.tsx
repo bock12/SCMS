@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   CheckCircle2,
   Church,
@@ -16,6 +17,7 @@ import {
   Image as ImageIcon,
   Info,
   Mail,
+  MapPin,
   Newspaper,
   PlayCircle,
   Plus,
@@ -27,6 +29,8 @@ import {
   Users,
   X
 } from 'lucide-react';
+import { supabase } from './supabaseClient';
+import { supabaseDataClient, supabaseMemberIntegrationEnabled } from './supabaseIntegration';
 import type {
   Profile,
   PublicWebsiteCmsContent,
@@ -55,7 +59,7 @@ import {
   sanitizeChurchLogoUrl
 } from './churchProfileService';
 
-type CmsSectionTab = 'home' | 'leadership' | 'about' | 'media_news' | 'contact_giving';
+type CmsSectionTab = 'home' | 'leadership' | 'groups_locations' | 'about' | 'media_news' | 'contact_giving';
 
 const SUBPAGE_LABELS: Array<{ key: PublicWebsitePageKey; label: string }> = [
   { key: '/about', label: 'About Us (/about)' },
@@ -82,6 +86,8 @@ const ACTION_ROUTE_PRESETS = [
 interface WebsiteCmsAdminTabProps {
   profile: Profile | null;
   isSuperAdmin: boolean;
+  onOpenMinistries?: () => void;
+  onOpenLocations?: () => void;
 }
 
 type LeaderDraft = {
@@ -99,13 +105,23 @@ type LeaderDraft = {
   is_published: boolean;
 };
 
-export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({ isSuperAdmin }) => {
+export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
+  isSuperAdmin,
+  onOpenMinistries,
+  onOpenLocations
+}) => {
   const [activeSubTab, setActiveSubTab] = useState<CmsSectionTab>('home');
   const [cms, setCms] = useState<PublicWebsiteCmsContent>(() =>
     structuredClone(DEFAULT_PUBLIC_WEBSITE_CMS)
   );
   const [leaders, setLeaders] = useState<PublicWebsiteLeader[]>([]);
   const [leadersSource, setLeadersSource] = useState<'database' | 'defaults'>('defaults');
+  const [directoryCounts, setDirectoryCounts] = useState({
+    socialGroups: 0,
+    districts: 0,
+    branches: 0,
+    publicSchedules: 0
+  });
   const [loading, setLoading] = useState(true);
   const [savingCms, setSavingCms] = useState(false);
   const [leaderBusyId, setLeaderBusyId] = useState<string | null>(null);
@@ -133,10 +149,30 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({ isSuperA
   const refreshCms = async () => {
     setLoading(true);
     try {
-      const state = await loadPublicWebsiteCmsState({ includeUnpublished: true });
+      const readClient: any =
+        supabaseMemberIntegrationEnabled && supabaseDataClient ? supabaseDataClient : supabase;
+      const [state, ministriesRes, districtsRes, branchesRes, schedulesRes] = await Promise.all([
+        loadPublicWebsiteCmsState({ includeUnpublished: true }),
+        readClient.from('ministries').select('id,type,entity_type,status'),
+        readClient.from('districts').select('id,status'),
+        readClient.from('church_branches').select('id,status'),
+        readClient.from('branch_service_schedules').select('id,is_active,is_public')
+      ]);
       setCms(state.content);
       setLeaders(state.leaders);
       setLeadersSource(state.leadersSource);
+      const activeSocial = ((ministriesRes.data || []) as any[]).filter(
+        m => (!m.status || m.status === 'active') && (m.type === 'social_fellowship' || m.entity_type === 'fellowship')
+      ).length;
+      const activeDistricts = ((districtsRes.data || []) as any[]).filter(d => !d.status || d.status === 'active').length;
+      const activeBranches = ((branchesRes.data || []) as any[]).filter(b => !b.status || b.status === 'active').length;
+      const publicSchedules = ((schedulesRes.data || []) as any[]).filter(s => s.is_active && s.is_public).length;
+      setDirectoryCounts({
+        socialGroups: activeSocial,
+        districts: activeDistricts,
+        branches: activeBranches,
+        publicSchedules
+      });
     } catch (err: any) {
       showToast('error', err?.message || 'Unable to load website CMS content.');
     } finally {
@@ -620,6 +656,7 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({ isSuperA
           [
             { id: 'home', label: 'Home & Footer', icon: Home },
             { id: 'leadership', label: `Leadership (${leaders.length})`, icon: Users },
+            { id: 'groups_locations', label: 'Groups & Locations', icon: MapPin },
             { id: 'about', label: 'About Us', icon: Info },
             { id: 'media_news', label: `Media & News (${cms.mediaItems.length + cms.newsItems.length})`, icon: Newspaper },
             { id: 'contact_giving', label: 'Contact, Giving & Sub-pages', icon: Mail }
@@ -1554,6 +1591,403 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({ isSuperA
                     })}
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB: SOCIAL GROUPS & LOCATIONS */}
+          {activeSubTab === 'groups_locations' && (
+            <div className="space-y-5">
+              {/* Source-of-Truth Architecture Card */}
+              <div className="bg-indigo-50/70 rounded-2xl border border-indigo-200/80 p-4 sm:p-6 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1.5 max-w-2xl">
+                    <h3 className="text-base font-black text-slate-900">
+                      How Social Groups &amp; Locations Are Managed
+                    </h3>
+                    <p className="text-xs text-slate-700 leading-relaxed">
+                      To prevent duplicate data entry and preserve branch permissions, operational records stay in their dedicated modules—<strong>Social Groups</strong> (photos, meeting times, leaders, join requests) live in <strong>Ministries &amp; Fellowships</strong>, and <strong>Districts, Branches, GPS &amp; Service Schedules</strong> live in <strong>Districts &amp; Branches</strong>. Use the CMS controls below to manage public page headings, filters, and visitor calls to action.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    {onOpenMinistries && (
+                      <button
+                        type="button"
+                        onClick={onOpenMinistries}
+                        className="min-h-[40px] px-4 py-2 bg-white hover:bg-slate-50 border border-indigo-200 text-indigo-800 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <HeartHandshake size={14} />
+                        <span>Manage in Ministries ({directoryCounts.socialGroups})</span>
+                        <ArrowRight size={13} />
+                      </button>
+                    )}
+                    {onOpenLocations && (
+                      <button
+                        type="button"
+                        onClick={onOpenLocations}
+                        className="min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <MapPin size={14} />
+                        <span>Manage Districts &amp; Branches ({directoryCounts.branches})</span>
+                        <ArrowRight size={13} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Social Groups Page CMS Framing */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 text-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-base font-black text-slate-900">Social Groups Page (/ministries)</h3>
+                    <p className="text-xs text-slate-500">
+                      Live operational source: <strong>{directoryCounts.socialGroups}</strong> active social fellowships in the Ministry module.
+                    </p>
+                  </div>
+                  <Link
+                    to="/ministries"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline shrink-0"
+                  >
+                    <span>Preview /ministries</span>
+                    <ExternalLink size={13} />
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Section Eyebrow</label>
+                    <input
+                      type="text"
+                      value={cms.socialGroupsSection.eyebrow}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          socialGroupsSection: { ...prev.socialGroupsSection, eyebrow: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Section Title</label>
+                    <input
+                      type="text"
+                      value={cms.socialGroupsSection.title}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          socialGroupsSection: { ...prev.socialGroupsSection, title: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1.5">Introduction Copy</label>
+                    <textarea
+                      rows={2}
+                      value={cms.socialGroupsSection.lead}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          socialGroupsSection: { ...prev.socialGroupsSection, lead: e.target.value }
+                        }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-5 pt-1">
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.socialGroupsSection.showCategoryFilter}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          socialGroupsSection: {
+                            ...prev.socialGroupsSection,
+                            showCategoryFilter: e.target.checked
+                          }
+                        }))
+                      }
+                    />
+                    <span>Show search, category &amp; branch filters</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.socialGroupsSection.showBranchInfo}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          socialGroupsSection: {
+                            ...prev.socialGroupsSection,
+                            showBranchInfo: e.target.checked
+                          }
+                        }))
+                      }
+                    />
+                    <span>Show hosting branch label on cards</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.socialGroupsSection.showMeetingSchedule}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          socialGroupsSection: {
+                            ...prev.socialGroupsSection,
+                            showMeetingSchedule: e.target.checked
+                          }
+                        }))
+                      }
+                    />
+                    <span>Show meeting schedules on cards</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Bottom Callout Heading</label>
+                    <input
+                      type="text"
+                      value={cms.socialGroupsSection.joinCtaTitle}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          socialGroupsSection: { ...prev.socialGroupsSection, joinCtaTitle: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Callout Button Label</label>
+                    <input
+                      type="text"
+                      value={cms.socialGroupsSection.joinCtaButtonLabel}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          socialGroupsSection: { ...prev.socialGroupsSection, joinCtaButtonLabel: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1.5">Bottom Callout Description</label>
+                    <textarea
+                      rows={2}
+                      value={cms.socialGroupsSection.joinCtaBody}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          socialGroupsSection: { ...prev.socialGroupsSection, joinCtaBody: e.target.value }
+                        }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Locations Page CMS Framing */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 text-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-base font-black text-slate-900">Locations Page (/locations)</h3>
+                    <p className="text-xs text-slate-500">
+                      Live operational source: <strong>{directoryCounts.districts}</strong> districts,{' '}
+                      <strong>{directoryCounts.branches}</strong> branches, and{' '}
+                      <strong>{directoryCounts.publicSchedules}</strong> public service schedules.
+                    </p>
+                  </div>
+                  <Link
+                    to="/locations"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline shrink-0"
+                  >
+                    <span>Preview /locations</span>
+                    <ExternalLink size={13} />
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Section Eyebrow</label>
+                    <input
+                      type="text"
+                      value={cms.locationsSection.eyebrow}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: { ...prev.locationsSection, eyebrow: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Section Title</label>
+                    <input
+                      type="text"
+                      value={cms.locationsSection.title}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: { ...prev.locationsSection, title: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1.5">Introduction Copy</label>
+                    <textarea
+                      rows={2}
+                      value={cms.locationsSection.lead}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: { ...prev.locationsSection, lead: e.target.value }
+                        }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Standalone Branches Heading</label>
+                    <input
+                      type="text"
+                      value={cms.locationsSection.standaloneHeading}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: { ...prev.locationsSection, standaloneHeading: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Standalone Branches Subtext</label>
+                    <input
+                      type="text"
+                      value={cms.locationsSection.standaloneSubtext}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: { ...prev.locationsSection, standaloneSubtext: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-5 pt-1">
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.locationsSection.showDirectoryMetrics}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: {
+                            ...prev.locationsSection,
+                            showDirectoryMetrics: e.target.checked
+                          }
+                        }))
+                      }
+                    />
+                    <span>Show directory metrics summary strip</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.locationsSection.showSearchFilter}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: {
+                            ...prev.locationsSection,
+                            showSearchFilter: e.target.checked
+                          }
+                        }))
+                      }
+                    />
+                    <span>Show search bar &amp; district filter tabs</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.locationsSection.showServiceTimes}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: {
+                            ...prev.locationsSection,
+                            showServiceTimes: e.target.checked
+                          }
+                        }))
+                      }
+                    />
+                    <span>Show public branch service schedules</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Visitor Callout Heading</label>
+                    <input
+                      type="text"
+                      value={cms.locationsSection.visitCtaTitle}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: { ...prev.locationsSection, visitCtaTitle: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Visitor Button Label</label>
+                    <input
+                      type="text"
+                      value={cms.locationsSection.visitCtaButtonLabel}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: { ...prev.locationsSection, visitCtaButtonLabel: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1.5">Visitor Callout Description</label>
+                    <textarea
+                      rows={2}
+                      value={cms.locationsSection.visitCtaBody}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          locationsSection: { ...prev.locationsSection, visitCtaBody: e.target.value }
+                        }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           )}

@@ -411,7 +411,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
               : <PermissionRestrictedCard requiredPermission="view_audit_logs" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'cms' && (
-            <WebsiteCmsAdminTab profile={profile} isSuperAdmin={Boolean(resolution?.isSuperAdmin)} />
+            <WebsiteCmsAdminTab
+              profile={profile}
+              isSuperAdmin={Boolean(resolution?.isSuperAdmin)}
+              onOpenMinistries={() => setTab('ministries')}
+              onOpenLocations={() => setTab('multitenant')}
+            />
           )}
           {currentTab === 'settings' && (
             can('manage_branches') ? <ChurchSettingsTab /> : <PermissionRestrictedCard requiredPermission="manage_branches" profile={profile} resolution={resolution} />
@@ -3411,7 +3416,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
     }
 
     try {
-      const updatedMin = await updateMinistryDefinition(editingMinistry.id, {
+      let updatedMin = await updateMinistryDefinition(editingMinistry.id, {
         name: editingMinistry.name,
         description: editingMinistry.description || '',
         category: editingMinistry.category || 'General',

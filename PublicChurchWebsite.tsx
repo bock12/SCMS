@@ -19,6 +19,7 @@ import {
   ChevronRight,
   Church,
   Clock3,
+  Compass,
   Cross,
   FileText,
   HeartHandshake,
@@ -27,7 +28,9 @@ import {
   Menu,
   Phone,
   PlayCircle,
+  Search,
   ShieldCheck,
+  Users,
   X
 } from 'lucide-react';
 import {
@@ -42,6 +45,10 @@ import {
   sanitizeCmsLogoUrl
 } from './websiteCmsService';
 import { DEFAULT_CHURCH_PROFILE, getChurchProfile } from './churchProfileService';
+import socialGroupGeneralImg from './src/assets/images/social_group_fellowship_general_1796666884824.jpg';
+import socialGroupMenImg from './src/assets/images/social_group_men_1796666884882.jpg';
+import socialGroupWomenImg from './src/assets/images/social_group_women_1796666884666.jpg';
+import socialGroupYouthImg from './src/assets/images/social_group_youth_1796666885792.jpg';
 
 const NAV = [
   ['Home', '/'], ['About Us', '/about'], ['Leadership', '/leadership'],
@@ -61,14 +68,15 @@ const pageTitles: Record<string, string> = {
   '/give': 'Giving'
 };
 
-const socialGroupImages = [
-  'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=1000&q=85',
-  'https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=1000&q=85',
-  'https://images.unsplash.com/photo-1528605248644-14dd04022da1?auto=format&fit=crop&w=1000&q=85',
-  'https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?auto=format&fit=crop&w=1000&q=85',
-  'https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=1000&q=85',
-  'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=1000&q=85'
-];
+function resolveSocialGroupImage(ministry: Ministry): string {
+  const uploaded = sanitizeCmsImageUrl((ministry as Ministry & { image_url?: string }).image_url);
+  if (uploaded) return uploaded;
+  const descriptor = `${ministry.category || ''} ${ministry.name || ''}`.toLowerCase();
+  if (/\b(women|woman|sister|lady|ladies|mothers)\b/.test(descriptor)) return socialGroupWomenImg;
+  if (/\b(men|man|brother|brotherhood|fathers)\b/.test(descriptor)) return socialGroupMenImg;
+  if (/\b(youth|young|teen|campus|student|nextgen)\b/.test(descriptor)) return socialGroupYouthImg;
+  return socialGroupGeneralImg;
+}
 
 function resolvePublicBrandLogo(cms: PublicWebsiteCmsContent, localChurchLogo: string): string {
   const cmsLogo = sanitizeCmsLogoUrl(cms.siteBranding?.logoUrl);
@@ -838,12 +846,21 @@ function usePublicChurchData(): PublicChurchData {
       setChurchSettingsLogo(getChurchProfile().logo_url || '');
     };
 
+    const handleDirectoryUpdate = () => {
+      if (!active) return;
+      void load();
+    };
+
     window.addEventListener(PUBLIC_WEBSITE_CMS_UPDATED_EVENT, handleCmsUpdate);
     window.addEventListener('church-profile-updated', handleChurchProfileUpdate);
+    window.addEventListener('ministry_definitions_updated', handleDirectoryUpdate);
+    window.addEventListener('church_branches_updated', handleDirectoryUpdate);
     return () => {
       active = false;
       window.removeEventListener(PUBLIC_WEBSITE_CMS_UPDATED_EVENT, handleCmsUpdate);
       window.removeEventListener('church-profile-updated', handleChurchProfileUpdate);
+      window.removeEventListener('ministry_definitions_updated', handleDirectoryUpdate);
+      window.removeEventListener('church_branches_updated', handleDirectoryUpdate);
     };
   }, []);
 
@@ -885,8 +902,642 @@ function publicBranchDirections(branch: ChurchBranch): string {
   return query ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}` : '';
 }
 
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function formatScheduleTime(value: string): string {
+  const parts = String(value || '').split(':');
+  const hour = Number(parts[0]);
+  const minute = Number(parts[1] || '0');
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return String(value || '').slice(0, 5);
+  const period = hour >= 12 ? 'PM' : 'AM';
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
+}
+
+function LocationsDirectory({ data }: { data: PublicChurchData }) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedDistrictId, setSelectedDistrictId] = useState<string>('all');
+  const section = data.cms.locationsSection;
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const branchMatches = (branch: ChurchBranch) => {
+    if (!normalizedQuery) return true;
+    const haystack = [
+      branch.name,
+      branch.address,
+      branch.city,
+      branch.state,
+      branch.state_or_region,
+      branch.country
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(normalizedQuery);
+  };
+
+  const activeDistrictGroups = data.districts
+    .map(district => ({
+      district,
+      branches: data.branches.filter(b => b.district_id === district.id)
+    }))
+    .filter(group => group.branches.length > 0);
+
+  const standaloneBranches = data.branches.filter(b => !b.district_id);
+
+  const filteredDistrictGroups = activeDistrictGroups
+    .filter(group => selectedDistrictId === 'all' || selectedDistrictId === group.district.id)
+    .map(group => ({
+      district: group.district,
+      branches: group.branches.filter(branchMatches)
+    }))
+    .filter(group => group.branches.length > 0);
+
+  const filteredStandaloneBranches =
+    selectedDistrictId === 'all' || selectedDistrictId === 'standalone'
+      ? standaloneBranches.filter(branchMatches)
+      : [];
+
+  const totalMatchingBranches =
+    filteredDistrictGroups.reduce((sum, group) => sum + group.branches.length, 0) +
+    filteredStandaloneBranches.length;
+
+  const gpsConfiguredCount = data.branches.filter(
+    b => typeof b.latitude === 'number' && typeof b.longitude === 'number'
+  ).length;
+
+  const renderBranchCard = (branch: ChurchBranch) => {
+    const schedules = data.serviceSchedules.filter(s => s.branch_id === branch.id);
+    const hasCoords = typeof branch.latitude === 'number' && typeof branch.longitude === 'number';
+    const directionsUrl = publicBranchDirections(branch);
+    const addressLine = publicBranchAddress(branch) || 'Address to be confirmed';
+
+    return (
+      <article className="fhbc-public-card" key={branch.id}>
+        <span className="fhbc-public-card-icon" aria-hidden="true">
+          <Church size={20} />
+        </span>
+        <div className="fhbc-public-card-body">
+          <div className="fhbc-public-card-kicker">
+            <span>{branch.is_main_branch ? 'Main Congregation' : 'Local Congregation'}</span>
+            {hasCoords && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>GPS Verified</span>
+              </>
+            )}
+          </div>
+          <h4>{branch.name}</h4>
+          <p className="fhbc-branch-address">
+            <MapPin size={13} aria-hidden="true" />
+            <span>{addressLine}</span>
+          </p>
+          {section.showServiceTimes && schedules.length > 0 && (
+            <div className="fhbc-branch-service-list">
+              <strong>Weekly Service Schedule</strong>
+              {schedules.map(schedule => (
+                <div key={schedule.id}>
+                  <span>
+                    {WEEKDAY_NAMES[schedule.day_of_week] || 'Weekly'} · {schedule.title}
+                  </span>
+                  <time>
+                    {formatScheduleTime(schedule.start_time)}
+                    {schedule.end_time ? ` – ${formatScheduleTime(schedule.end_time)}` : ''}
+                  </time>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="fhbc-branch-actions">
+            {directionsUrl && (
+              <a href={directionsUrl} target="_blank" rel="noreferrer" className="fhbc-branch-action-primary">
+                <Compass size={14} aria-hidden="true" />
+                <span>Get directions</span>
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </a>
+            )}
+            <Link to={`/events?branch=${encodeURIComponent(branch.id)}`} className="fhbc-branch-action-secondary">
+              <CalendarDays size={14} aria-hidden="true" />
+              <span>Branch events</span>
+            </Link>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <>
+      <SectionHeading eyebrow={section.eyebrow} title={section.title} text={section.lead} />
+      <PublicDataNotice loading={data.loading} error={data.error} />
+
+      {!data.loading && !data.error && data.branches.length > 0 && (
+        <>
+          {section.showDirectoryMetrics && (
+            <dl className="fhbc-directory-metrics" aria-label="Church directory overview">
+              <div>
+                <dt>Districts</dt>
+                <dd>{activeDistrictGroups.length}</dd>
+              </div>
+              <div>
+                <dt>Active Congregations</dt>
+                <dd>{data.branches.length}</dd>
+              </div>
+              <div>
+                <dt>Public Service Schedules</dt>
+                <dd>{data.serviceSchedules.length}</dd>
+              </div>
+              <div>
+                <dt>Map-Verified Locations</dt>
+                <dd>{gpsConfiguredCount}</dd>
+              </div>
+            </dl>
+          )}
+
+          {section.showSearchFilter && (
+            <div className="fhbc-directory-toolbar">
+              <div className="fhbc-directory-search">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Search branch name, street, or city…"
+                  aria-label="Search church branches by name, street, or city"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear location search"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <div className="fhbc-filter-tabs" role="tablist" aria-label="Filter locations by district">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedDistrictId === 'all'}
+                  onClick={() => setSelectedDistrictId('all')}
+                  className={selectedDistrictId === 'all' ? 'is-active' : ''}
+                >
+                  All ({data.branches.length})
+                </button>
+                {activeDistrictGroups.map(({ district, branches }) => (
+                  <button
+                    key={district.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedDistrictId === district.id}
+                    onClick={() => setSelectedDistrictId(district.id)}
+                    className={selectedDistrictId === district.id ? 'is-active' : ''}
+                  >
+                    {district.name} ({branches.length})
+                  </button>
+                ))}
+                {standaloneBranches.length > 0 && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedDistrictId === 'standalone'}
+                    onClick={() => setSelectedDistrictId('standalone')}
+                    className={selectedDistrictId === 'standalone' ? 'is-active' : ''}
+                  >
+                    Central ({standaloneBranches.length})
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {totalMatchingBranches === 0 ? (
+            <div className="fhbc-empty">
+              <div className="fhbc-empty-icon">
+                <MapPin size={24} />
+              </div>
+              <h3>No branches match your search</h3>
+              <p>Try a different city or branch name, or view all church districts.</p>
+              <button
+                type="button"
+                className="fhbc-empty-reset"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedDistrictId('all');
+                }}
+              >
+                Show all locations
+              </button>
+            </div>
+          ) : (
+            <>
+              {filteredDistrictGroups.map(({ district, branches }) => (
+                <section className="fhbc-public-district" key={district.id}>
+                  <div className="fhbc-public-district-heading">
+                    <div>
+                      <span>DISTRICT</span>
+                      <h3>{district.name}</h3>
+                      <p>
+                        {[district.region, district.country].filter(Boolean).join(' · ') ||
+                          'Regional Fellowship District'}
+                        {district.description ? ` — ${district.description}` : ''}
+                      </p>
+                    </div>
+                    <span className="fhbc-branch-count">
+                      {branches.length} {branches.length === 1 ? 'branch' : 'branches'}
+                    </span>
+                  </div>
+                  <div className="fhbc-public-branch-grid">{branches.map(renderBranchCard)}</div>
+                </section>
+              ))}
+
+              {filteredStandaloneBranches.length > 0 && (
+                <section className="fhbc-public-district">
+                  <div className="fhbc-public-district-heading">
+                    <div>
+                      <span>CHURCH FAMILY</span>
+                      <h3>{section.standaloneHeading}</h3>
+                      <p>{section.standaloneSubtext}</p>
+                    </div>
+                    <span className="fhbc-branch-count">
+                      {filteredStandaloneBranches.length}{' '}
+                      {filteredStandaloneBranches.length === 1 ? 'branch' : 'branches'}
+                    </span>
+                  </div>
+                  <div className="fhbc-public-branch-grid">
+                    {filteredStandaloneBranches.map(renderBranchCard)}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+
+          {section.visitCtaTitle && (
+            <div className="fhbc-page-callout">
+              <div>
+                <h3>{section.visitCtaTitle}</h3>
+                <p>{section.visitCtaBody}</p>
+              </div>
+              <Link to="/contact" className="fhbc-button fhbc-button-red">
+                {section.visitCtaButtonLabel || 'Contact Church Office'} <ArrowRight size={16} />
+              </Link>
+            </div>
+          )}
+        </>
+      )}
+
+      {!data.loading && !data.error && data.branches.length === 0 && (
+        <EmptyPublicState
+          title="Branch information coming soon"
+          text="Branch locations will appear here when they have been added to the church directory."
+        />
+      )}
+    </>
+  );
+}
+
+function SocialGroupsDirectory({ data }: { data: PublicChurchData }) {
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedBranchId, setSelectedBranchId] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeGroup, setActiveGroup] = useState<Ministry | null>(null);
+  const section = data.cms.socialGroupsSection;
+
+  const allSocialGroups = data.ministries.filter(
+    ministry => ministry.entity_type === 'fellowship' || ministry.type === 'social_fellowship'
+  );
+
+  const categories = Array.from(
+    new Set(allSocialGroups.map(g => (g.category || '').trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const groupBranchIds = Array.from(
+    new Set(allSocialGroups.map(g => g.branch_id).filter((id): id is string => Boolean(id)))
+  );
+  const branchOptions = data.branches.filter(b => groupBranchIds.includes(b.id));
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const visibleGroups = allSocialGroups.filter(group => {
+    const matchesCat =
+      selectedCategory === 'All' ||
+      (group.category || '').trim().toLowerCase() === selectedCategory.toLowerCase();
+    const matchesBranch = selectedBranchId === 'all' || group.branch_id === selectedBranchId;
+    const matchesSearch =
+      !normalizedQuery ||
+      [group.name, group.description, group.category, group.meeting_time, group.leader_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(normalizedQuery);
+    return matchesCat && matchesBranch && matchesSearch;
+  });
+
+  useEffect(() => {
+    if (!activeGroup) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActiveGroup(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeGroup]);
+
+  const getBranchName = (branchId?: string | null) =>
+    branchId ? data.branches.find(b => b.id === branchId)?.name || 'Church-wide Fellowship' : 'Church-wide Fellowship';
+
+  return (
+    <>
+      <SectionHeading eyebrow={section.eyebrow} title={section.title} text={section.lead} />
+      <PublicDataNotice loading={data.loading} error={data.error} />
+
+      {!data.loading && !data.error && allSocialGroups.length > 0 ? (
+        <>
+          {section.showCategoryFilter && (
+            <div className="fhbc-directory-toolbar">
+              <div className="fhbc-directory-search">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Search fellowships by focus, day, or leader…"
+                  aria-label="Search social groups"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear social group search"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <div className="fhbc-toolbar-controls">
+                <div className="fhbc-filter-tabs" role="tablist" aria-label="Filter social groups by category">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedCategory === 'All'}
+                    onClick={() => setSelectedCategory('All')}
+                    className={selectedCategory === 'All' ? 'is-active' : ''}
+                  >
+                    All ({allSocialGroups.length})
+                  </button>
+                  {categories.map(category => {
+                    const count = allSocialGroups.filter(
+                      g => (g.category || '').trim().toLowerCase() === category.toLowerCase()
+                    ).length;
+                    return (
+                      <button
+                        key={category}
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedCategory === category}
+                        onClick={() => setSelectedCategory(category)}
+                        className={selectedCategory === category ? 'is-active' : ''}
+                      >
+                        {category} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {branchOptions.length > 1 && (
+                  <select
+                    aria-label="Filter social groups by branch"
+                    value={selectedBranchId}
+                    onChange={e => setSelectedBranchId(e.target.value)}
+                    className="fhbc-toolbar-select"
+                  >
+                    <option value="all">All branches</option>
+                    {branchOptions.map(branch => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+          )}
+
+          {visibleGroups.length > 0 ? (
+            <div className="fhbc-social-editorial-grid">
+              {visibleGroups.map(ministry => {
+                const image = resolveSocialGroupImage(ministry);
+                const branchLabel = getBranchName(ministry.branch_id);
+                const metaParts = [
+                  ministry.category || 'Fellowship',
+                  section.showBranchInfo ? branchLabel : ''
+                ].filter(Boolean);
+
+                return (
+                  <article className="fhbc-social-card" key={ministry.id}>
+                    <button
+                      type="button"
+                      className="fhbc-social-card-trigger"
+                      onClick={() => setActiveGroup(ministry)}
+                      aria-label={`View details for ${ministry.name}`}
+                    >
+                      <div className="fhbc-social-card-media">
+                        <img
+                          src={image}
+                          alt={ministry.name}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={e => {
+                            if (e.currentTarget.src !== socialGroupGeneralImg) {
+                              e.currentTarget.src = socialGroupGeneralImg;
+                            }
+                          }}
+                        />
+                        <div className="fhbc-social-card-scrim" aria-hidden="true" />
+                      </div>
+                      <div className="fhbc-social-card-body">
+                        <div className="fhbc-social-card-meta">
+                          {metaParts.map((part, idx) => (
+                            <React.Fragment key={part}>
+                              {idx > 0 && <span aria-hidden="true">·</span>}
+                              <span>{part}</span>
+                            </React.Fragment>
+                          ))}
+                        </div>
+                        <h3>{ministry.name}</h3>
+                        <p>
+                          {ministry.description ||
+                            'Gathering together for Scripture encouragement, prayer, and Christian friendship.'}
+                        </p>
+                        <div className="fhbc-social-card-footer">
+                          {section.showMeetingSchedule && ministry.meeting_time ? (
+                            <span className="fhbc-social-schedule">
+                              <Clock3 size={13} aria-hidden="true" />
+                              <span>{ministry.meeting_time}</span>
+                            </span>
+                          ) : (
+                            <span className="fhbc-social-schedule">
+                              <Users size={13} aria-hidden="true" />
+                              <span>Open fellowship</span>
+                            </span>
+                          )}
+                          <span className="fhbc-social-more">
+                            Details <ArrowRight size={13} aria-hidden="true" />
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="fhbc-empty">
+              <div className="fhbc-empty-icon">
+                <HeartHandshake size={24} />
+              </div>
+              <h3>No social groups match your filter</h3>
+              <p>Try clearing your search or choosing another fellowship category.</p>
+              <button
+                type="button"
+                className="fhbc-empty-reset"
+                onClick={() => {
+                  setSelectedCategory('All');
+                  setSelectedBranchId('all');
+                  setSearchQuery('');
+                }}
+              >
+                Show all fellowships
+              </button>
+            </div>
+          )}
+
+          {section.joinCtaTitle && (
+            <div className="fhbc-page-callout">
+              <div>
+                <h3>{section.joinCtaTitle}</h3>
+                <p>{section.joinCtaBody}</p>
+              </div>
+              <Link to="/auth" className="fhbc-button fhbc-button-red">
+                {section.joinCtaButtonLabel || 'Open Member Portal'} <ArrowRight size={16} />
+              </Link>
+            </div>
+          )}
+        </>
+      ) : !data.loading && !data.error ? (
+        <EmptyPublicState
+          title="Social groups coming soon"
+          text="Our social groups will appear here once branch leaders publish active fellowships in the Ministry workspace."
+        />
+      ) : null}
+
+      {activeGroup && (
+        <div
+          className="fhbc-group-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fhbc-group-modal-title"
+          onClick={event => {
+            if (event.target === event.currentTarget) setActiveGroup(null);
+          }}
+        >
+          <div className="fhbc-group-modal">
+            <button
+              type="button"
+              className="fhbc-group-modal-close"
+              onClick={() => setActiveGroup(null)}
+              aria-label="Close group details"
+              autoFocus
+            >
+              <X size={19} strokeWidth={2.5} />
+            </button>
+            <div className="fhbc-group-modal-media">
+              <img
+                src={resolveSocialGroupImage(activeGroup)}
+                alt={activeGroup.name}
+                referrerPolicy="no-referrer"
+                onError={e => {
+                  if (e.currentTarget.src !== socialGroupGeneralImg) {
+                    e.currentTarget.src = socialGroupGeneralImg;
+                  }
+                }}
+              />
+            </div>
+            <div className="fhbc-group-modal-body">
+              <div className="fhbc-social-card-meta">
+                <span>{activeGroup.category || 'Fellowship'}</span>
+                <span aria-hidden="true">·</span>
+                <span>{getBranchName(activeGroup.branch_id)}</span>
+              </div>
+              <h3 id="fhbc-group-modal-title">{activeGroup.name}</h3>
+              <p className="fhbc-group-modal-desc">
+                {activeGroup.description ||
+                  'Welcome to our church fellowship group where members encourage one another in faith and prayer.'}
+              </p>
+
+              <dl className="fhbc-group-modal-facts">
+                {activeGroup.meeting_time && (
+                  <div>
+                    <dt>Meeting Schedule</dt>
+                    <dd>{activeGroup.meeting_time}</dd>
+                  </div>
+                )}
+                {activeGroup.leader_name && (
+                  <div>
+                    <dt>Group Coordinator</dt>
+                    <dd>{activeGroup.leader_name}</dd>
+                  </div>
+                )}
+                {typeof activeGroup.member_count === 'number' && activeGroup.member_count > 0 && (
+                  <div>
+                    <dt>Active Members</dt>
+                    <dd>{activeGroup.member_count}</dd>
+                  </div>
+                )}
+              </dl>
+
+              {Array.isArray(activeGroup.roles_and_responsibilities) &&
+                activeGroup.roles_and_responsibilities.length > 0 && (
+                  <div className="fhbc-group-modal-focus">
+                    <strong>Fellowship Focus Areas</strong>
+                    <ul>
+                      {activeGroup.roles_and_responsibilities.slice(0, 6).map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+              <div className="fhbc-group-modal-actions">
+                <Link to="/auth" className="fhbc-button fhbc-button-red" onClick={() => setActiveGroup(null)}>
+                  Request to Join in Portal <ArrowRight size={15} />
+                </Link>
+                <Link to="/contact" className="fhbc-text-link" onClick={() => setActiveGroup(null)}>
+                  Ask the Church Office <ArrowRight size={15} />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
+  const location = useLocation();
   const [selectedEventBranch, setSelectedEventBranch] = useState('all');
+
+  useEffect(() => {
+    if (path !== '/events') return;
+    const params = new URLSearchParams(location.search);
+    const branchParam = params.get('branch');
+    if (branchParam) {
+      setSelectedEventBranch(branchParam);
+    }
+  }, [path, location.search]);
+
   const visibleEvents = data.events.filter(event => selectedEventBranch === 'all' || event.branch_id === selectedEventBranch);
   const title = pageTitles[path] || 'Faith Healing Bible Church';
   const subtitle =
@@ -920,78 +1571,7 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
         {path === '/leadership' ? (
           <LeadershipDirectory data={data} />
         ) : path === '/locations' ? (
-          <>
-            <SectionHeading
-              eyebrow="ONE CHURCH • UNITED IN FAITH"
-              title="Districts & Branches"
-              text="Our church is one family organised into districts, with each district bringing together its local branches. Choose a branch to view its address, service times and directions."
-            />
-            <PublicDataNotice loading={data.loading} error={data.error} />
-            {!data.loading &&
-              !data.error &&
-              data.districts.map(district => {
-                const districtBranches = data.branches.filter(branch => branch.district_id === district.id);
-                return districtBranches.length ? (
-                  <section className="fhbc-public-district" key={district.id}>
-                    <div className="fhbc-public-district-heading">
-                      <div>
-                        <span>DISTRICT</span>
-                        <h3>{district.name}</h3>
-                        <p>{[district.region, district.country].filter(Boolean).join(' · ')}</p>
-                      </div>
-                      <span className="fhbc-branch-count">
-                        {districtBranches.length} {districtBranches.length === 1 ? 'branch' : 'branches'}
-                      </span>
-                    </div>
-                    <div className="fhbc-public-branch-grid">
-                      {districtBranches.map(branch => (
-                        <article className="fhbc-public-card" key={branch.id}>
-                          <span className="fhbc-public-card-icon">
-                            <Church />
-                          </span>
-                          <div className="fhbc-public-card-body">
-                            <div className="fhbc-branch-badges">
-                              {branch.is_main_branch && <span className="fhbc-main-branch">Main branch</span>}
-                            </div>
-                            <h4>{branch.name}</h4>
-                            <p>{publicBranchAddress(branch) || 'Address to be confirmed'}</p>
-                            {data.serviceSchedules.filter(schedule => schedule.branch_id === branch.id).length > 0 && (
-                              <div className="fhbc-branch-service-list">
-                                <strong>Service times</strong>
-                                {data.serviceSchedules
-                                  .filter(schedule => schedule.branch_id === branch.id)
-                                  .map(schedule => (
-                                    <div key={schedule.id}>
-                                      <span>
-                                        {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][schedule.day_of_week]} · {schedule.title}
-                                      </span>
-                                      <time>
-                                        {schedule.start_time.slice(0, 5)}
-                                        {schedule.end_time ? '–' + schedule.end_time.slice(0, 5) : ''}
-                                      </time>
-                                    </div>
-                                  ))}
-                              </div>
-                            )}
-                            {publicBranchDirections(branch) && (
-                              <a href={publicBranchDirections(branch)} target="_blank" rel="noreferrer">
-                                Get directions <ArrowUpRight size={15} />
-                              </a>
-                            )}
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  </section>
-                ) : null;
-              })}
-            {!data.loading && !data.error && data.branches.length === 0 && (
-              <EmptyPublicState
-                title="Branch information coming soon"
-                text="Branch locations will appear here when they have been added to the church directory."
-              />
-            )}
-          </>
+          <LocationsDirectory data={data} />
         ) : path === '/events' ? (
           <>
             <SectionHeading
@@ -1065,50 +1645,7 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
             ) : null}
           </>
         ) : path === '/ministries' ? (
-          <>
-            <SectionHeading
-              eyebrow="GROW IN CHRIST TOGETHER"
-              title="Find your community"
-              text="Faith grows through friendship, encouragement and sharing life together. Explore the social groups that help our church family build meaningful connections."
-            />
-            <PublicDataNotice loading={data.loading} error={data.error} />
-            {!data.loading &&
-            !data.error &&
-            data.ministries.filter(ministry => ministry.entity_type === 'fellowship' || ministry.type === 'social_fellowship').length >
-              0 ? (
-              <div className="fhbc-social-group-grid">
-                {data.ministries
-                  .filter(ministry => ministry.entity_type === 'fellowship' || ministry.type === 'social_fellowship')
-                  .map((ministry, index) => {
-                    const image =
-                      (ministry as Ministry & { image_url?: string }).image_url ||
-                      socialGroupImages[index % socialGroupImages.length];
-                    return (
-                      <article className="fhbc-social-group" key={ministry.id}>
-                        <img src={image} alt="" loading="lazy" />
-                        <div className="fhbc-social-group-overlay" />
-                        <div className="fhbc-social-group-content">
-                          <span>CONNECT • GROW • BELONG</span>
-                          <h3>{ministry.name}</h3>
-                          {ministry.description && <p>{ministry.description}</p>}
-                          {ministry.meeting_time && (
-                            <small>
-                              <Clock3 size={13} />
-                              {ministry.meeting_time}
-                            </small>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-              </div>
-            ) : !data.loading && !data.error ? (
-              <EmptyPublicState
-                title="Social groups coming soon"
-                text="Our social groups will appear here as their information is added and published."
-              />
-            ) : null}
-          </>
+          <SocialGroupsDirectory data={data} />
         ) : path === '/media' ? (
           <>
             <SectionHeading

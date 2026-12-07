@@ -18,7 +18,8 @@ import {
   LayoutGrid,
   Compass,
   RefreshCw,
-  ExternalLink
+  ExternalLink,
+  Clock3
 } from 'lucide-react';
 import { LocationMap } from './LocationMap';
 import {
@@ -33,7 +34,12 @@ import {
   getValidCoordinatePair,
   validateOptionalCoordinatePair
 } from './branchLocationService';
-import type { ChurchBranch, District, Profile } from './types';
+import type { BranchServiceSchedule, ChurchBranch, District, Profile } from './types';
+import {
+  getBranchServiceSchedules,
+  saveBranchServiceSchedule,
+  deactivateBranchServiceSchedule
+} from './branchServiceScheduleService';
 import {
   getBranchGovernanceData,
   createDistrict,
@@ -136,6 +142,22 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
   const [leaderTitle, setLeaderTitle] = useState('Pastor');
   const [leaderResponsibilities, setLeaderResponsibilities] = useState('');
   const [leaderModalError, setLeaderModalError] = useState<string | null>(null);
+
+  // Branch Service Schedules Modal State
+  const [scheduleBranch, setScheduleBranch] = useState<ChurchBranch | null>(null);
+  const [branchSchedules, setBranchSchedules] = useState<BranchServiceSchedule[]>([]);
+  const [schedulesLoading, setSchedulesLoading] = useState(false);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [scheduleModalError, setScheduleModalError] = useState<string | null>(null);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [scheduleTitle, setScheduleTitle] = useState('');
+  const [scheduleType, setScheduleType] = useState<BranchServiceSchedule['service_type']>('sunday_service');
+  const [scheduleDay, setScheduleDay] = useState<number>(0);
+  const [scheduleStart, setScheduleStart] = useState('09:00');
+  const [scheduleEnd, setScheduleEnd] = useState('11:30');
+  const [scheduleTimezone, setScheduleTimezone] = useState('Africa/Freetown');
+  const [scheduleDescription, setScheduleDescription] = useState('');
+  const [scheduleIsPublic, setScheduleIsPublic] = useState(true);
 
   const onRefreshingChangeRef = useRef(onRefreshingChange);
   onRefreshingChangeRef.current = onRefreshingChange;
@@ -729,6 +751,95 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
       setError(cause instanceof Error ? cause.message : 'Unable to end leadership appointment.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const resetScheduleDraft = () => {
+    setEditingScheduleId(null);
+    setScheduleTitle('');
+    setScheduleType('sunday_service');
+    setScheduleDay(0);
+    setScheduleStart('09:00');
+    setScheduleEnd('11:30');
+    setScheduleTimezone('Africa/Freetown');
+    setScheduleDescription('');
+    setScheduleIsPublic(true);
+    setScheduleModalError(null);
+  };
+
+  const openBranchSchedulesModal = async (branch: ChurchBranch) => {
+    setScheduleBranch(branch);
+    resetScheduleDraft();
+    setSchedulesLoading(true);
+    try {
+      const items = await getBranchServiceSchedules(branch.id);
+      setBranchSchedules(items.filter(item => item.is_active));
+    } catch (cause) {
+      setBranchSchedules([]);
+      setScheduleModalError(cause instanceof Error ? cause.message : 'Unable to load service schedules.');
+    } finally {
+      setSchedulesLoading(false);
+    }
+  };
+
+  const handleEditScheduleRow = (schedule: BranchServiceSchedule) => {
+    setEditingScheduleId(schedule.id);
+    setScheduleTitle(schedule.title);
+    setScheduleType(schedule.service_type);
+    setScheduleDay(schedule.day_of_week);
+    setScheduleStart(schedule.start_time.slice(0, 5));
+    setScheduleEnd(schedule.end_time ? schedule.end_time.slice(0, 5) : '');
+    setScheduleTimezone(schedule.timezone || 'Africa/Freetown');
+    setScheduleDescription(schedule.description || '');
+    setScheduleIsPublic(Boolean(schedule.is_public));
+    setScheduleModalError(null);
+  };
+
+  const handleSaveBranchSchedule = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!scheduleBranch) return;
+    setSavingSchedule(true);
+    setScheduleModalError(null);
+    try {
+      await saveBranchServiceSchedule({
+        id: editingScheduleId,
+        branch_id: scheduleBranch.id,
+        title: scheduleTitle,
+        service_type: scheduleType,
+        day_of_week: scheduleDay,
+        start_time: scheduleStart,
+        end_time: scheduleEnd || null,
+        timezone: scheduleTimezone,
+        description: scheduleDescription || null,
+        is_public: scheduleIsPublic
+      });
+      const updated = await getBranchServiceSchedules(scheduleBranch.id);
+      setBranchSchedules(updated.filter(item => item.is_active));
+      resetScheduleDraft();
+      setNotice(`Saved service schedule for "${scheduleBranch.name}".`);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_branches_updated'));
+    } catch (cause) {
+      setScheduleModalError(cause instanceof Error ? cause.message : 'Unable to save service schedule.');
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const handleDeactivateSchedule = async (scheduleId: string) => {
+    if (!scheduleBranch) return;
+    setSavingSchedule(true);
+    setScheduleModalError(null);
+    try {
+      await deactivateBranchServiceSchedule(scheduleId);
+      const updated = await getBranchServiceSchedules(scheduleBranch.id);
+      setBranchSchedules(updated.filter(item => item.is_active));
+      if (editingScheduleId === scheduleId) resetScheduleDraft();
+      setNotice(`Removed service schedule from "${scheduleBranch.name}".`);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_branches_updated'));
+    } catch (cause) {
+      setScheduleModalError(cause instanceof Error ? cause.message : 'Unable to remove service schedule.');
+    } finally {
+      setSavingSchedule(false);
     }
   };
 
@@ -1574,13 +1685,22 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                         {/* Card Footer Actions */}
                         <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                           {canEditBranch && (
-                            <button
-                              type="button"
-                              onClick={() => openEditBranch(branch)}
-                              className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                            >
-                              <Edit3 size={14} /> Edit Branch
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditBranch(branch)}
+                                className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                              >
+                                <Edit3 size={14} /> Edit Branch
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void openBranchSchedulesModal(branch)}
+                                className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                              >
+                                <Clock3 size={14} /> Service Times
+                              </button>
+                            </>
                           )}
 
                           {canAssignLeadership && (
@@ -1748,13 +1868,22 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
 
                     <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                       {canEditBranch && (
-                        <button
-                          type="button"
-                          onClick={() => openEditBranch(branch)}
-                          className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                        >
-                          <Edit3 size={14} /> Edit Branch
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditBranch(branch)}
+                            className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          >
+                            <Edit3 size={14} /> Edit Branch
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void openBranchSchedulesModal(branch)}
+                            className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          >
+                            <Clock3 size={14} /> Service Times
+                          </button>
+                        </>
                       )}
                       {canAssignLeadership && (
                         <button
@@ -2425,6 +2554,223 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Branch Service Schedules Modal */}
+      {scheduleBranch && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-0 sm:p-4"
+          onClick={() => { if (!savingSchedule) setScheduleBranch(null); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="branch-schedule-modal-title"
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden"
+          >
+            <div className="p-4 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3 id="branch-schedule-modal-title" className="text-lg font-extrabold text-slate-900 truncate">
+                  Service Times · {scheduleBranch.name}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Schedules marked public appear on the public Locations page (/locations) alongside this branch.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingSchedule}
+                onClick={() => setScheduleBranch(null)}
+                aria-label="Close service schedule modal"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1">
+              {scheduleModalError && (
+                <div role="alert" className="p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
+                  {scheduleModalError}
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                  Active Schedules ({branchSchedules.length})
+                </div>
+                {schedulesLoading ? (
+                  <p className="text-xs text-slate-500 py-3">Loading service schedules…</p>
+                ) : branchSchedules.length === 0 ? (
+                  <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                    No active service times recorded for this branch yet. Add one below.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {branchSchedules.map(item => (
+                      <div
+                        key={item.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-extrabold text-slate-900">
+                            {item.title}{' '}
+                            <span className="font-semibold text-slate-500">
+                              · {item.is_public ? 'Public on Website' : 'Internal Only'}
+                            </span>
+                          </div>
+                          <div className="text-slate-600 mt-0.5 tabular-nums">
+                            {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][item.day_of_week]} ·{' '}
+                            {item.start_time.slice(0, 5)}
+                            {item.end_time ? `–${item.end_time.slice(0, 5)}` : ''} ({item.timezone})
+                          </div>
+                          {item.description && <p className="text-slate-500 mt-1">{item.description}</p>}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={savingSchedule}
+                            onClick={() => handleEditScheduleRow(item)}
+                            className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-bold text-slate-700 cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSchedule}
+                            onClick={() => void handleDeactivateSchedule(item.id)}
+                            className="min-h-[34px] px-3 py-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 font-bold text-rose-600 cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <form onSubmit={handleSaveBranchSchedule} className="pt-4 border-t border-slate-200 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-black text-slate-900">
+                    {editingScheduleId ? 'Edit Service Schedule' : 'Add Service Schedule'}
+                  </span>
+                  {editingScheduleId && (
+                    <button
+                      type="button"
+                      onClick={resetScheduleDraft}
+                      className="text-xs font-bold text-indigo-600 hover:underline cursor-pointer"
+                    >
+                      Cancel edit
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block font-bold text-slate-700">
+                    Schedule Title *
+                    <input
+                      required
+                      maxLength={120}
+                      value={scheduleTitle}
+                      onChange={e => setScheduleTitle(e.target.value)}
+                      placeholder="e.g. Sunday Morning Celebration"
+                      className="mt-1 w-full min-h-[40px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    />
+                  </label>
+                  <label className="block font-bold text-slate-700">
+                    Service Type
+                    <select
+                      value={scheduleType}
+                      onChange={e => setScheduleType(e.target.value as BranchServiceSchedule['service_type'])}
+                      className="mt-1 w-full min-h-[40px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    >
+                      <option value="sunday_service">Sunday Service</option>
+                      <option value="midweek_service">Midweek Service</option>
+                      <option value="bible_study">Bible Study</option>
+                      <option value="prayer_meeting">Prayer Meeting</option>
+                      <option value="other">Other Gathering</option>
+                    </select>
+                  </label>
+                  <label className="block font-bold text-slate-700">
+                    Day of Week
+                    <select
+                      value={scheduleDay}
+                      onChange={e => setScheduleDay(Number(e.target.value))}
+                      className="mt-1 w-full min-h-[40px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    >
+                      {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((day, idx) => (
+                        <option key={day} value={idx}>
+                          {day}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block font-bold text-slate-700">
+                    Timezone
+                    <input
+                      required
+                      maxLength={80}
+                      value={scheduleTimezone}
+                      onChange={e => setScheduleTimezone(e.target.value)}
+                      placeholder="Africa/Freetown or America/New_York"
+                      className="mt-1 w-full min-h-[40px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    />
+                  </label>
+                  <label className="block font-bold text-slate-700">
+                    Start Time *
+                    <input
+                      required
+                      type="time"
+                      value={scheduleStart}
+                      onChange={e => setScheduleStart(e.target.value)}
+                      className="mt-1 w-full min-h-[40px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    />
+                  </label>
+                  <label className="block font-bold text-slate-700">
+                    End Time (optional)
+                    <input
+                      type="time"
+                      value={scheduleEnd}
+                      onChange={e => setScheduleEnd(e.target.value)}
+                      className="mt-1 w-full min-h-[40px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    />
+                  </label>
+                  <label className="sm:col-span-2 block font-bold text-slate-700">
+                    Brief Description (optional)
+                    <input
+                      type="text"
+                      value={scheduleDescription}
+                      onChange={e => setScheduleDescription(e.target.value)}
+                      placeholder="e.g. Praise, Scripture exposition, and children's church."
+                      className="mt-1 w-full min-h-[40px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                    />
+                  </label>
+                </div>
+
+                <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={scheduleIsPublic}
+                    onChange={e => setScheduleIsPublic(e.target.checked)}
+                  />
+                  <span>Publish this schedule on the public Locations page (/locations)</span>
+                </label>
+
+                <div className="pt-2 flex justify-end gap-2">
+                  <button
+                    type="submit"
+                    disabled={savingSchedule || !scheduleTitle.trim()}
+                    className="min-h-[40px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-extrabold cursor-pointer"
+                  >
+                    {savingSchedule ? 'Saving…' : editingScheduleId ? 'Update Schedule' : 'Add Service Time'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
         </div>
       )}
     </div>

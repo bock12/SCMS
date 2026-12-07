@@ -169,6 +169,30 @@ export const DEFAULT_PUBLIC_WEBSITE_CMS: PublicWebsiteCmsContent = {
     eyebrow: 'LEADERSHIP',
     lead: "We're led by a team devoted to faithful teaching, pastoral care, and equipping every branch to thrive in Christ."
   },
+  socialGroupsSection: {
+    eyebrow: 'GROW IN CHRIST TOGETHER',
+    title: 'Find your community',
+    lead: 'Faith grows through friendship, encouragement and sharing life together. Explore our active social fellowships—managed directly with local branch leaders so schedules and group details stay current.',
+    showCategoryFilter: true,
+    showBranchInfo: true,
+    showMeetingSchedule: true,
+    joinCtaTitle: 'Ready to belong to a fellowship?',
+    joinCtaBody: 'Sign in to the SCMS member portal to request membership in a branch social group, view gathering reminders, or connect with the group coordinator.',
+    joinCtaButtonLabel: 'Open Member Portal'
+  },
+  locationsSection: {
+    eyebrow: 'ONE CHURCH • UNITED IN FAITH',
+    title: 'Districts & Branches',
+    lead: 'Our church is one family organised into districts, with each district bringing together local congregations. Search by city or district to view verified addresses, public service times, and directions.',
+    standaloneHeading: 'Central & Standalone Congregations',
+    standaloneSubtext: 'Additional congregations serving communities directly under central church administration.',
+    showSearchFilter: true,
+    showServiceTimes: true,
+    showDirectoryMetrics: true,
+    visitCtaTitle: 'Planning your first Sunday visit?',
+    visitCtaBody: 'Have questions about accessibility, children’s ministry, or connecting with a local pastor before arriving? Our church office is happy to welcome you.',
+    visitCtaButtonLabel: 'Contact Church Office'
+  },
   mediaItems: [],
   newsItems: [],
   contact: {
@@ -600,6 +624,24 @@ export function mergePublicWebsiteCmsWithDefaults(
     leadershipSection: {
       ...DEFAULT_PUBLIC_WEBSITE_CMS.leadershipSection,
       ...(input.leadershipSection || {})
+    },
+    socialGroupsSection: {
+      ...DEFAULT_PUBLIC_WEBSITE_CMS.socialGroupsSection,
+      ...(input.socialGroupsSection && typeof input.socialGroupsSection === 'object'
+        ? input.socialGroupsSection
+        : {}),
+      showCategoryFilter: input.socialGroupsSection?.showCategoryFilter !== false,
+      showBranchInfo: input.socialGroupsSection?.showBranchInfo !== false,
+      showMeetingSchedule: input.socialGroupsSection?.showMeetingSchedule !== false
+    },
+    locationsSection: {
+      ...DEFAULT_PUBLIC_WEBSITE_CMS.locationsSection,
+      ...(input.locationsSection && typeof input.locationsSection === 'object'
+        ? input.locationsSection
+        : {}),
+      showSearchFilter: input.locationsSection?.showSearchFilter !== false,
+      showServiceTimes: input.locationsSection?.showServiceTimes !== false,
+      showDirectoryMetrics: input.locationsSection?.showDirectoryMetrics !== false
     },
     mediaItems: sanitizeMediaItems(input.mediaItems),
     newsItems: sanitizeNewsItems(input.newsItems),

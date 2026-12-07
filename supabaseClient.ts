@@ -1,4 +1,4 @@
-import type { Profile, District, ChurchBranch, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, EventRegistration } from './types';
+import type { Profile, District, ChurchBranch, BranchServiceSchedule, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, EventRegistration } from './types';
 import { createBrowserMockFinanceStorage, createMockFinanceRpc, expandMockFinancePermissions } from './mockFinanceRpc';
 import { validateOptionalCoordinatePair } from './branchLocationService';
 
@@ -27,6 +27,74 @@ const initialBranches: ChurchBranch[] = [
   { id: 'branch-2', district_id: 'dist-1', name: 'Living Waters Sanctuary', address: '45 River Road', city: 'Philadelphia', state: 'PA', is_main_branch: false, latitude: null, longitude: null },
   { id: 'branch-3', district_id: 'dist-2', name: 'New Hope Community Chapel', address: '880 Sunset Blvd', city: 'Los Angeles', state: 'CA', is_main_branch: false, latitude: null, longitude: null },
   { id: 'branch-4', district_id: 'dist-3', name: 'Cornerstone Praise Center', address: '312 Michigan Ave', city: 'Chicago', state: 'IL', is_main_branch: false, latitude: null, longitude: null }
+];
+
+const initialBranchServiceSchedules: BranchServiceSchedule[] = [
+  {
+    id: 'sched-b1-sun',
+    branch_id: 'branch-1',
+    title: 'Sunday Celebration Service',
+    service_type: 'sunday_service',
+    day_of_week: 0,
+    start_time: '09:00:00',
+    end_time: '11:30:00',
+    timezone: 'America/New_York',
+    description: 'Corporate worship, Bible teaching, and communion on first Sundays.',
+    is_active: true,
+    is_public: true
+  },
+  {
+    id: 'sched-b1-wed',
+    branch_id: 'branch-1',
+    title: 'Midweek Bible Study & Prayer',
+    service_type: 'bible_study',
+    day_of_week: 3,
+    start_time: '18:30:00',
+    end_time: '20:00:00',
+    timezone: 'America/New_York',
+    description: 'Verse-by-verse Scripture study and congregational intercession.',
+    is_active: true,
+    is_public: true
+  },
+  {
+    id: 'sched-b2-sun',
+    branch_id: 'branch-2',
+    title: 'Sunday Morning Worship',
+    service_type: 'sunday_service',
+    day_of_week: 0,
+    start_time: '09:30:00',
+    end_time: '11:30:00',
+    timezone: 'America/New_York',
+    description: 'Family worship service and children’s Sunday School.',
+    is_active: true,
+    is_public: true
+  },
+  {
+    id: 'sched-b3-sun',
+    branch_id: 'branch-3',
+    title: 'Sunday Worship Gathering',
+    service_type: 'sunday_service',
+    day_of_week: 0,
+    start_time: '10:00:00',
+    end_time: '12:00:00',
+    timezone: 'America/Los_Angeles',
+    description: 'Sunday worship, teaching, and fellowship hour.',
+    is_active: true,
+    is_public: true
+  },
+  {
+    id: 'sched-b4-sun',
+    branch_id: 'branch-4',
+    title: 'Sunday Celebration & Word',
+    service_type: 'sunday_service',
+    day_of_week: 0,
+    start_time: '09:30:00',
+    end_time: '11:30:00',
+    timezone: 'America/Chicago',
+    description: 'Morning worship service and prayer ministry.',
+    is_active: true,
+    is_public: true
+  }
 ];
 
 const initialSystemRoles = [
@@ -1153,7 +1221,13 @@ function loadLocalDatabase() {
       if (!parsed.events || parsed.events.length === 0) parsed.events = initialEvents;
       if (!parsed.event_registrations || parsed.event_registrations.length === 0) parsed.event_registrations = initialEventRegistrations;
       if (!Array.isArray(parsed.ministry_members)) parsed.ministry_members = [];
+      let seededSchedules = false;
       if (!Array.isArray(parsed.branch_service_schedules)) parsed.branch_service_schedules = [];
+      if (!parsed.branch_service_schedules_seeded_v1 && parsed.branch_service_schedules.length === 0) {
+        parsed.branch_service_schedules = initialBranchServiceSchedules;
+        parsed.branch_service_schedules_seeded_v1 = true;
+        seededSchedules = true;
+      }
       let seededMinistryMembers = false;
       if (!parsed.ministry_members_seeded_v1) {
         const existingPairs = new Set(
@@ -1260,7 +1334,7 @@ function loadLocalDatabase() {
       }
 
       const migrated = migrateUnifiedDirectoryData(parsed);
-      if (migrated.changed || migratedLegacyRoleAssignments || seededMinistryMembers) {
+      if (migrated.changed || migratedLegacyRoleAssignments || seededMinistryMembers || seededSchedules) {
         saveLocalDatabase(migrated.db);
       }
       return migrated.db;
@@ -1272,7 +1346,8 @@ function loadLocalDatabase() {
   const initialDb = {
     districts: initialDistricts,
     church_branches: initialBranches,
-    branch_service_schedules: [],
+    branch_service_schedules: initialBranchServiceSchedules,
+    branch_service_schedules_seeded_v1: true,
     profiles: initialProfiles.map(p => sanitizeProfileRecord(p)),
     roles: initialSystemRoles,
     permissions: initialPermissions,
@@ -1654,6 +1729,17 @@ class LocalQueryBuilder {
       resolve({
         data: null,
         error: { code: '42501', message: 'Use save_public_website_cms / save_public_website_leader / delete_public_website_leader RPCs to manage public website content.' }
+      });
+      return;
+    }
+
+    if (
+      this.tableName === 'branch_service_schedules' &&
+      (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)
+    ) {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Use save_branch_service_schedule / deactivate_branch_service_schedule RPCs to manage branch service schedules.' }
       });
       return;
     }
@@ -7829,6 +7915,124 @@ export const supabase = {
         saveLocalDatabase(localDb);
       }
       return { data: deleted, error: null };
+    }
+
+    if (functionName === 'save_branch_service_schedule') {
+      const branchId = String(args.p_branch_id || '').trim();
+      const scheduleId = args.p_schedule_id ? String(args.p_schedule_id).trim() : null;
+      const title = String(args.p_title || '').trim();
+      const serviceType = String(args.p_service_type || '').trim();
+      const dayOfWeek = Number(args.p_day_of_week);
+      const startTime = String(args.p_start_time || '').trim();
+      const endTime = args.p_end_time ? String(args.p_end_time).trim() : null;
+      const timezone = String(args.p_timezone || 'Africa/Freetown').trim();
+      const description = args.p_description ? String(args.p_description).trim() || null : null;
+      const isPublic = Boolean(args.p_is_public);
+
+      const branch = (localDb.church_branches || []).find((b: any) => b.id === branchId);
+      if (!branch) {
+        return { data: null, error: { code: '23503', message: 'The selected branch does not exist.' } };
+      }
+
+      const hasChurchBranchPerm = actorBranchAssignments.some((a: any) => a.scope_type === 'church');
+      if (!branch.district_id) {
+        if (!hasChurchBranchPerm) {
+          return { data: null, error: { code: '42501', message: 'Church-wide manage_branches permission is required for this standalone branch.' } };
+        }
+      } else if (!actorCanManageScopeWith(actorBranchAssignments, 'branch', branch.id, branch.district_id)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to manage schedules for this branch.' } };
+      }
+
+      const validTypes = ['sunday_service', 'midweek_service', 'prayer_meeting', 'bible_study', 'other'];
+      if (
+        !title ||
+        title.length > 120 ||
+        !validTypes.includes(serviceType) ||
+        !Number.isInteger(dayOfWeek) ||
+        dayOfWeek < 0 ||
+        dayOfWeek > 6 ||
+        !startTime ||
+        !timezone ||
+        timezone.length > 80 ||
+        (endTime && endTime <= startTime)
+      ) {
+        return { data: null, error: { code: '22023', message: 'Service schedule details are invalid.' } };
+      }
+
+      const schedules = Array.isArray(localDb.branch_service_schedules) ? [...localDb.branch_service_schedules] : [];
+
+      if (!scheduleId) {
+        const created: BranchServiceSchedule = {
+          id: createMockUuid(),
+          branch_id: branchId,
+          title,
+          service_type: serviceType as BranchServiceSchedule['service_type'],
+          day_of_week: dayOfWeek,
+          start_time: startTime.length === 5 ? `${startTime}:00` : startTime,
+          end_time: endTime ? (endTime.length === 5 ? `${endTime}:00` : endTime) : null,
+          timezone,
+          description,
+          is_active: true,
+          is_public: isPublic
+        };
+        localDb.branch_service_schedules = [...schedules, created];
+        saveLocalDatabase(localDb);
+        return { data: created, error: null };
+      }
+
+      const existingIdx = schedules.findIndex((s: any) => s.id === scheduleId && s.branch_id === branchId);
+      if (existingIdx < 0) {
+        return { data: null, error: { code: '42501', message: 'The schedule does not belong to the selected branch.' } };
+      }
+      const updated: BranchServiceSchedule = {
+        ...schedules[existingIdx],
+        title,
+        service_type: serviceType as BranchServiceSchedule['service_type'],
+        day_of_week: dayOfWeek,
+        start_time: startTime.length === 5 ? `${startTime}:00` : startTime,
+        end_time: endTime ? (endTime.length === 5 ? `${endTime}:00` : endTime) : null,
+        timezone,
+        description,
+        is_active: true,
+        is_public: isPublic
+      };
+      schedules[existingIdx] = updated;
+      localDb.branch_service_schedules = schedules;
+      saveLocalDatabase(localDb);
+      return { data: updated, error: null };
+    }
+
+    if (functionName === 'deactivate_branch_service_schedule') {
+      const scheduleId = String(args.p_schedule_id || '').trim();
+      const schedules = Array.isArray(localDb.branch_service_schedules) ? [...localDb.branch_service_schedules] : [];
+      const existingIdx = schedules.findIndex((s: any) => s.id === scheduleId);
+      if (existingIdx < 0) {
+        return { data: false, error: null };
+      }
+      const existing = schedules[existingIdx];
+      const branch = (localDb.church_branches || []).find((b: any) => b.id === existing.branch_id);
+      if (!branch) {
+        return { data: false, error: { code: '23503', message: 'The selected branch does not exist.' } };
+      }
+
+      const hasChurchBranchPerm = actorBranchAssignments.some((a: any) => a.scope_type === 'church');
+      if (!branch.district_id) {
+        if (!hasChurchBranchPerm) {
+          return { data: null, error: { code: '42501', message: 'Church-wide manage_branches permission is required.' } };
+        }
+      } else if (!actorCanManageScopeWith(actorBranchAssignments, 'branch', branch.id, branch.district_id)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to manage schedules for this branch.' } };
+      }
+
+      schedules[existingIdx] = {
+        ...existing,
+        is_active: false,
+        is_public: false,
+        updated_at: new Date().toISOString()
+      };
+      localDb.branch_service_schedules = schedules;
+      saveLocalDatabase(localDb);
+      return { data: true, error: null };
     }
 
     return { data: null, error: { message: `Mock RPC function not implemented: ${functionName}` } };

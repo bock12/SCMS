@@ -1324,6 +1324,32 @@ export interface PublicWebsiteSiteBranding {
   syncWithChurchSettings: boolean;
 }
 
+export interface PublicWebsiteSocialGroupsSectionConfig {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  showCategoryFilter: boolean;
+  showBranchInfo: boolean;
+  showMeetingSchedule: boolean;
+  joinCtaTitle: string;
+  joinCtaBody: string;
+  joinCtaButtonLabel: string;
+}
+
+export interface PublicWebsiteLocationsSectionConfig {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  standaloneHeading: string;
+  standaloneSubtext: string;
+  showSearchFilter: boolean;
+  showServiceTimes: boolean;
+  showDirectoryMetrics: boolean;
+  visitCtaTitle: string;
+  visitCtaBody: string;
+  visitCtaButtonLabel: string;
+}
+
 export interface PublicWebsiteCmsContent {
   siteBranding: PublicWebsiteSiteBranding;
   pageSubtitles: Record<PublicWebsitePageKey, string>;
@@ -1333,6 +1359,8 @@ export interface PublicWebsiteCmsContent {
   homeCta: PublicWebsiteCtaConfig;
   about: PublicWebsiteAboutConfig;
   leadershipSection: PublicWebsiteLeadershipSectionConfig;
+  socialGroupsSection: PublicWebsiteSocialGroupsSectionConfig;
+  locationsSection: PublicWebsiteLocationsSectionConfig;
   mediaItems: PublicWebsiteMediaItem[];
   newsItems: PublicWebsiteNewsItem[];
   contact: PublicWebsiteContactConfig;

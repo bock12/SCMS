@@ -43,6 +43,11 @@ const {
   savePublicWebsiteLeaderProfile,
   syncChurchSettingsLogoToWebsiteCms
 } = await import('./websiteCmsService');
+const {
+  deactivateBranchServiceSchedule,
+  getBranchServiceSchedules,
+  saveBranchServiceSchedule
+} = await import('./branchServiceScheduleService');
 
 beforeEach(() => {
   memoryStorage.clear();
@@ -313,5 +318,113 @@ describe('public website CMS service & super-admin authorization', () => {
     expect(afterDetached.content.siteBranding.logoUrl).toBe(
       'https://cdn.example.org/cms-only-logo.png'
     );
+  });
+
+  test('persists socialGroupsSection and locationsSection CMS framing and display toggles', async () => {
+    await signInSuperAdmin();
+
+    const nextCms = structuredClone(DEFAULT_PUBLIC_WEBSITE_CMS);
+    nextCms.socialGroupsSection = {
+      eyebrow: 'DISCIPLESHIP & FELLOWSHIP',
+      title: 'Fellowship Ministries Across Branches',
+      lead: 'Connect with a ministry circle matched to your campus and season of life.',
+      ctaTitle: 'Looking to serve?',
+      ctaText: 'Join a fellowship group or speak with your branch coordinator.',
+      ctaButtonLabel: 'Open Member Portal',
+      ctaButtonTo: '/auth',
+      showCategoryFilter: true,
+      showBranchInfo: false,
+      showMeetingSchedule: true
+    };
+    nextCms.locationsSection = {
+      eyebrow: 'DISTRICTS & CAMPUSES',
+      title: 'Our Congregations',
+      lead: 'Explore district churches, weekly service times, and directions.',
+      standaloneHeading: 'Central Assemblies',
+      standaloneSubtext: 'Independent congregations directly under central oversight.',
+      ctaTitle: 'Visiting soon?',
+      ctaText: 'Message our hospitality desk before Sunday service.',
+      ctaButtonLabel: 'Plan a Visit',
+      ctaButtonTo: '/contact',
+      showSearchFilter: true,
+      showServiceTimes: true,
+      showDirectoryMetrics: false
+    };
+
+    const saved = await savePublicWebsiteCmsContent(nextCms);
+    expect(saved.socialGroupsSection.title).toBe('Fellowship Ministries Across Branches');
+    expect(saved.socialGroupsSection.showBranchInfo).toBe(false);
+    expect(saved.locationsSection.standaloneHeading).toBe('Central Assemblies');
+    expect(saved.locationsSection.showDirectoryMetrics).toBe(false);
+
+    await supabase.auth.signOut();
+    const publicState = await loadPublicWebsiteCmsState({ includeUnpublished: false });
+    expect(publicState.content.socialGroupsSection.eyebrow).toBe('DISCIPLESHIP & FELLOWSHIP');
+    expect(publicState.content.socialGroupsSection.showBranchInfo).toBe(false);
+    expect(publicState.content.locationsSection.title).toBe('Our Congregations');
+    expect(publicState.content.locationsSection.showDirectoryMetrics).toBe(false);
+  });
+
+  test('blocks direct writes to branch_service_schedules and enforces manage_branches scope in RPCs', async () => {
+    await signInSuperAdmin();
+
+    const directScheduleInsert = await supabase.from('branch_service_schedules').insert({
+      branch_id: 'branch-1',
+      title: 'Bypass Attempt',
+      service_type: 'sunday_service',
+      day_of_week: 0,
+      start_time: '08:00'
+    });
+    expect(directScheduleInsert.error?.code).toBe('42501');
+
+    // District Admin (dist-1) can manage schedules on branch-1 (dist-1), but is rejected on branch-3 (dist-2)
+    await signInDistrictAdmin();
+    const createdInOwnDistrict = await saveBranchServiceSchedule({
+      branch_id: 'branch-1',
+      title: 'Evening Revival Hour',
+      service_type: 'prayer_meeting',
+      day_of_week: 5,
+      start_time: '18:30',
+      end_time: '20:00',
+      timezone: 'America/New_York',
+      description: 'Weekly district prayer gathering.',
+      is_public: true
+    });
+    expect(createdInOwnDistrict.branch_id).toBe('branch-1');
+    expect(createdInOwnDistrict.title).toBe('Evening Revival Hour');
+
+    await expect(
+      saveBranchServiceSchedule({
+        branch_id: 'branch-3',
+        title: 'Cross-District Attempt',
+        service_type: 'sunday_service',
+        day_of_week: 0,
+        start_time: '10:00'
+      })
+    ).rejects.toThrow(/permission to manage schedules/i);
+
+    // Super Admin can edit and deactivate schedules across any branch
+    await signInSuperAdmin();
+    const updatedSchedule = await saveBranchServiceSchedule({
+      id: createdInOwnDistrict.id,
+      branch_id: 'branch-1',
+      title: 'Friday Prayer & Deliverance',
+      service_type: 'prayer_meeting',
+      day_of_week: 5,
+      start_time: '19:00',
+      end_time: '20:30',
+      timezone: 'America/New_York',
+      description: 'Updated evening schedule.',
+      is_public: true
+    });
+    expect(updatedSchedule.title).toBe('Friday Prayer & Deliverance');
+
+    const deactivated = await deactivateBranchServiceSchedule(updatedSchedule.id);
+    expect(deactivated).toBe(true);
+
+    const remaining = await getBranchServiceSchedules('branch-1');
+    const deactivatedRow = remaining.find(s => s.id === updatedSchedule.id);
+    expect(deactivatedRow?.is_active).toBe(false);
+    expect(deactivatedRow?.is_public).toBe(false);
   });
 });
