@@ -842,6 +842,7 @@ function usePublicChurchData(): PublicChurchData {
             .eq('is_public', true)
             .order('day_of_week', { ascending: true })
             .order('start_time', { ascending: true }),
+          supabase.rpc('get_public_church_broadcasts'),
           loadPublicWebsiteCmsState({ includeUnpublished: false })
         ]);
         const failed = [districtResult, branchResult, eventResult, ministryResult, scheduleResult].find(result => result.error);
@@ -1791,10 +1792,12 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
                 })}
               </div>
             ) : (
+              {data.broadcasts.length === 0 ? (
               <EmptyPublicState
                 title="Media library coming soon"
                 text="Published sermons, audio messages and videos will appear here."
               />
+            ) : null}
             )}
           </>
         ) : path === '/news' ? (
