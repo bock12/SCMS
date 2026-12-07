@@ -41,6 +41,8 @@ export interface GovernanceAssignmentRow {
   is_active?: boolean;
 }
 
+export type GovernanceBranchLike = { id: string; district_id?: string | null };
+
 export interface ResolveActorGovernanceScopeInput {
   profileId?: string | null;
   profileBranchId?: string | null;
@@ -48,7 +50,7 @@ export interface ResolveActorGovernanceScopeInput {
   roles: GovernanceRoleRow[];
   permissions: GovernancePermissionRow[];
   rolePermissions: GovernanceRolePermissionRow[];
-  branches: ChurchBranch[];
+  branches: GovernanceBranchLike[];
   now?: Date;
 }
 
@@ -69,7 +71,7 @@ export interface ActorGovernanceScope {
     options?: { permissionKey?: string; allowChurchWide?: boolean }
   ) => boolean;
   filterDistricts: (districts: District[], permissionKey?: string) => District[];
-  filterBranches: (branches: ChurchBranch[], permissionKey?: string) => ChurchBranch[];
+  filterBranches: <T extends GovernanceBranchLike>(branches: T[], permissionKey?: string) => T[];
   filterByBranchScope: <T extends { branch_id?: string | null }>(
     items: T[],
     options?: { permissionKey?: string; includeChurchWideForNonSuper?: boolean }
@@ -245,7 +247,7 @@ export function resolveActorGovernanceScope(input: ResolveActorGovernanceScopeIn
     return districts.filter(d => allowed.has(d.id));
   };
 
-  const filterBranches = (list: ChurchBranch[], permissionKey?: string): ChurchBranch[] => {
+  const filterBranches = <T extends GovernanceBranchLike>(list: T[], permissionKey?: string): T[] => {
     if (hasChurchAccess(permissionKey)) return list;
     const allowed = new Set(getBranchIdsForPermission(permissionKey));
     if (allowed.size === 0 && profileBranchId && !permissionKey) {
@@ -308,7 +310,7 @@ export function resolveActorGovernanceScope(input: ResolveActorGovernanceScopeIn
 
 export async function loadActorGovernanceScope(
   profile?: Pick<Profile, 'id' | 'branch_id'> | null,
-  preloadedBranches?: ChurchBranch[]
+  preloadedBranches?: GovernanceBranchLike[]
 ): Promise<ActorGovernanceScope> {
   const client: any = resolveMemberDataClient(supabase);
   const profileId = profile?.id ?? null;
