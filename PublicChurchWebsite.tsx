@@ -763,7 +763,43 @@ function LeadershipDirectory({ data }: { data: PublicChurchData }) {
   );
 }
 
+type PublicPublicBroadcast = {
+  stream_id: string;
+  branch_id: string | null;
+  title: string;
+  description: string;
+  platform: string;
+  status: 'scheduled' | 'live' | 'ended';
+  playback_url: string;
+  thumbnail_url: string | null;
+  scheduled_start: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+};
+
+function getYouTubeEmbedUrl(value: string | null | undefined): string {
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/^www\\./, '');
+    let videoId = '';
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      if (url.pathname.startsWith('/embed/')) videoId = url.pathname.split('/')[2] || '';
+      else if (url.pathname === '/watch') videoId = url.searchParams.get('v') || '';
+      else if (url.pathname.startsWith('/live/')) videoId = url.pathname.split('/')[2] || '';
+    } else if (host === 'youtu.be') {
+      videoId = url.pathname.slice(1).split('/')[0] || '';
+    }
+    return /^[a-zA-Z0-9_-]{11}$/.test(videoId)
+      ? `https://www.youtube-nocookie.com/embed/${videoId}`
+      : '';
+  } catch {
+    return '';
+  }
+}
+
 type PublicChurchData = {
+  broadcasts: PublicPublicBroadcast[];
   districts: District[];
   branches: ChurchBranch[];
   events: ChurchEvent[];
@@ -781,7 +817,7 @@ function usePublicChurchData(): PublicChurchData {
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [events, setEvents] = useState<ChurchEvent[]>([]);
   const [ministries, setMinistries] = useState<Ministry[]>([]);
-  const [serviceSchedules, setServiceSchedules] = useState<BranchServiceSchedule[]>([]);
+  const [serviceSchedules, setServiceSchedules] = useState<BranchServiceSchedule[]>([]);\n  const [broadcasts, setBroadcasts] = useState<PublicPublicBroadcast[]>([]);
   const [cms, setCms] = useState<PublicWebsiteCmsContent>(() => DEFAULT_PUBLIC_WEBSITE_CMS);
   const [leaders, setLeaders] = useState<PublicWebsiteLeader[]>(() => DEFAULT_PUBLIC_WEBSITE_LEADERS);
   const [churchSettingsLogo, setChurchSettingsLogo] = useState<string>(() => getChurchProfile().logo_url || '');
@@ -794,7 +830,7 @@ function usePublicChurchData(): PublicChurchData {
       setLoading(true);
       setError(null);
       try {
-        const [districtResult, branchResult, eventResult, ministryResult, scheduleResult, cmsState] = await Promise.all([
+        const [districtResult, branchResult, eventResult, ministryResult, scheduleResult, broadcastResult, cmsState] = await Promise.all([
           supabase.from('districts').select('*').order('name', { ascending: true }),
           supabase.from('church_branches').select('*').order('name', { ascending: true }),
           supabase.from('events').select('*').order('start_time', { ascending: true }),
@@ -820,7 +856,7 @@ function usePublicChurchData(): PublicChurchData {
           )
         );
         setMinistries(((ministryResult.data || []) as Ministry[]).filter(row => !row.status || row.status === 'active'));
-        setServiceSchedules((scheduleResult.data || []) as BranchServiceSchedule[]);
+        setServiceSchedules((scheduleResult.data || []) as BranchServiceSchedule[]);\n        setBroadcasts((broadcastResult.data || []) as PublicPublicBroadcast[]);
         setCms(cmsState.content);
         setLeaders(cmsState.leaders);
       } catch (err) {
@@ -864,7 +900,7 @@ function usePublicChurchData(): PublicChurchData {
     };
   }, []);
 
-  return { districts, branches, events, ministries, serviceSchedules, cms, leaders, churchSettingsLogo, loading, error };
+  return { districts, branches, events, ministries, serviceSchedules, broadcasts, cms, leaders, churchSettingsLogo, loading, error };
 }
 
 function PublicDataNotice({ loading, error }: { loading: boolean; error: string | null }) {
@@ -1656,8 +1692,62 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
             <SectionHeading
               eyebrow="MESSAGES & RESOURCES"
               title="Watch, listen and grow"
-              text="Explore published sermons, Bible teachings, and worship media shared by Faith Healing Bible Church."
+              text="Join live services, catch upcoming broadcasts and explore published sermons and worship resources."
             />
+            {(() => {
+              const liveBroadcasts = data.broadcasts.filter(item => item.status === 'live' && getYouTubeEmbedUrl(item.playback_url));
+              const upcomingBroadcasts = data.broadcasts.filter(item => item.status === 'scheduled' && getYouTubeEmbedUrl(item.playback_url));
+              const featured = liveBroadcasts[0];
+              return (
+                <>
+                  {featured && (
+                    <section className="fhbc-public-live-section" aria-labelledby="fhbc-live-heading">
+                      <div className="fhbc-public-live-heading">
+                        <span className="fhbc-live-pill"><span /> LIVE NOW</span>
+                        <h2 id="fhbc-live-heading">{featured.title}</h2>
+                        {featured.description && <p>{featured.description}</p>}
+                        {featured.branch_id && <small>{data.branches.find(branch => branch.id === featured.branch_id)?.name || 'Faith Healing Bible Church'}</small>}
+                      </div>
+                      <div className="fhbc-public-live-player">
+                        <iframe
+                          src={getYouTubeEmbedUrl(featured.playback_url)}
+                          title={featured.title}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          allowFullScreen
+                        />
+                      </div>
+                      {liveBroadcasts.length > 1 && (
+                        <div className="fhbc-public-live-alternates">
+                          {liveBroadcasts.slice(1).map(item => (
+                            <a key={item.stream_id} href={item.playback_url} target="_blank" rel="noreferrer">
+                              {item.title} <ArrowUpRight size={14} />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  )}
+                  {upcomingBroadcasts.length > 0 && (
+                    <section className="fhbc-public-upcoming-section">
+                      <SectionHeading eyebrow="JOIN US" title="Upcoming live services" text="Plan to worship with us at an upcoming broadcast." />
+                      <div className="fhbc-public-broadcast-grid">
+                        {upcomingBroadcasts.map(item => (
+                          <article className="fhbc-public-broadcast-card" key={item.stream_id}>
+                            {item.thumbnail_url && <img src={sanitizeCmsImageUrl(item.thumbnail_url)} alt="" loading="lazy" />}
+                            <div>
+                              <span>{item.scheduled_start ? publicDate(item.scheduled_start) : 'Scheduled service'}</span>
+                              <h3>{item.title}</h3>
+                              {item.branch_id && <p>{data.branches.find(branch => branch.id === item.branch_id)?.name || 'Church branch'}</p>}
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </>
+              );
+            })()}
             {publishedMedia.length > 0 ? (
               <div className="fhbc-cms-media-grid">
                 {publishedMedia.map(item => {
