@@ -1555,7 +1555,12 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
 
   return (
     <main className="fhbc-inner-page">
-      <section className="fhbc-page-hero">
+      <section
+        className={`fhbc-page-hero ${path === '/contact' ? 'fhbc-contact-page-hero' : ''}`}
+        style={path === '/contact' ? {
+          backgroundImage: `linear-gradient(90deg, rgba(10,18,31,.82), rgba(10,18,31,.48)), url("${sanitizeCmsImageUrl(data.cms.homeHero.backgroundImageUrl) || 'https://images.unsplash.com/photo-1438232992991-995b7058bbb3?auto=format&fit=crop&w=2000&q=85'}")`
+        } : undefined}
+      >
         <div className="fhbc-container">
           <span className="fhbc-eyebrow fhbc-eyebrow-light">FAITH HEALING BIBLE CHURCH</span>
           <h1>{title}</h1>
@@ -1795,46 +1800,26 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
           </div>
         ) : path === '/contact' ? (
           <div className="fhbc-contact-grid">
-            <div>
+            <div className="fhbc-contact-information">
               <SectionHeading
                 eyebrow={data.cms.contact.eyebrow}
                 title={data.cms.contact.title}
                 text={data.cms.contact.description}
               />
               {data.cms.contact.email && (
-                <div className="fhbc-contact-detail">
-                  <Mail size={17} />
-                  <a href={`mailto:${data.cms.contact.email}`} className="fhbc-contact-link">
-                    {data.cms.contact.email}
-                  </a>
-                </div>
+                <div className="fhbc-contact-detail"><Mail size={17} /><a href={`mailto:${data.cms.contact.email}`} className="fhbc-contact-link">{data.cms.contact.email}</a></div>
               )}
               {data.cms.contact.phone && (
-                <div className="fhbc-contact-detail">
-                  <Phone size={17} />
-                  <a href={`tel:${data.cms.contact.phone.replace(/\s+/g, '')}`} className="fhbc-contact-link">
-                    {data.cms.contact.phone}
-                  </a>
-                </div>
+                <div className="fhbc-contact-detail"><Phone size={17} /><a href={`tel:${data.cms.contact.phone.replace(/\s+/g, '')}`} className="fhbc-contact-link">{data.cms.contact.phone}</a></div>
               )}
-              {data.cms.contact.officeAddress && (
-                <div className="fhbc-contact-detail">
-                  <MapPin size={17} /> <span>{data.cms.contact.officeAddress}</span>
-                </div>
-              )}
-              {data.cms.contact.officeHours && (
-                <div className="fhbc-contact-detail">
-                  <Clock3 size={17} /> <span>{data.cms.contact.officeHours}</span>
-                </div>
-              )}
+              {data.cms.contact.officeAddress && <div className="fhbc-contact-detail"><MapPin size={17} /><span>{data.cms.contact.officeAddress}</span></div>}
+              {data.cms.contact.officeHours && <div className="fhbc-contact-detail"><Clock3 size={17} /><span>{data.cms.contact.officeHours}</span></div>}
+              <div className="fhbc-contact-portal-note">
+                <h3>Church office</h3>
+                <p>For in-person assistance, visit or contact the church office using the details above.</p>
+              </div>
             </div>
-            <div className="fhbc-contact-placeholder">
-              <h3>{data.cms.contact.enquiryTitle}</h3>
-              <p>{data.cms.contact.enquiryBody}</p>
-              <Link to="/auth" className="fhbc-text-link">
-                SCMS Portal <ArrowRight size={16} />
-              </Link>
-            </div>
+            <ContactEnquiryForm email={data.cms.contact.email} />
           </div>
         ) : path === '/give' ? (
           <>
@@ -1877,6 +1862,45 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
         )}
       </section>
     </main>
+  );
+}
+
+function ContactEnquiryForm({ email }: { email: string }) {
+  const [form, setForm] = useState({ name: '', email: '', phone: '', subject: 'General enquiry', message: '' });
+  const [notice, setNotice] = useState('');
+  const submit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!email) {
+      setNotice('The church contact email has not been configured yet. Please use the phone number listed on this page.');
+      return;
+    }
+    const subject = encodeURIComponent(`Website enquiry: ${form.subject}`);
+    const body = encodeURIComponent(
+      `Name: ${form.name}\nEmail: ${form.email}\nPhone: ${form.phone || 'Not provided'}\nSubject: ${form.subject}\n\nMessage:\n${form.message}`
+    );
+    window.location.href = `mailto:${email}?subject=${subject}&body=${body}`;
+    setNotice('Your email application should open with your enquiry ready to send. Please send the message from your email application.');
+  };
+  return (
+    <form className="fhbc-contact-form" onSubmit={submit}>
+      <div className="fhbc-contact-form-heading">
+        <span>GET IN TOUCH</span>
+        <h3>Send us a message</h3>
+        <p>Have a question, need prayer or want to connect with the church? We'd love to hear from you.</p>
+      </div>
+      <div className="fhbc-contact-form-row">
+        <label>Full name<input required autoComplete="name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Your full name" /></label>
+        <label>Email address<input required type="email" autoComplete="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="you@example.com" /></label>
+      </div>
+      <div className="fhbc-contact-form-row">
+        <label>Phone number <span>(optional)</span><input type="tel" autoComplete="tel" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="Your phone number" /></label>
+        <label>Enquiry type<select value={form.subject} onChange={e => setForm({ ...form, subject: e.target.value })}><option>General enquiry</option><option>Prayer request</option><option>Visit a service</option><option>Social groups</option><option>Pastoral support</option><option>Other</option></select></label>
+      </div>
+      <label>Message<textarea required rows={5} value={form.message} onChange={e => setForm({ ...form, message: e.target.value })} placeholder="How can we help you?" /></label>
+      <button className="fhbc-button fhbc-button-red" type="submit">Send message <ArrowRight size={17} /></button>
+      {notice && <p className="fhbc-contact-form-notice" role="status">{notice}</p>}
+      <small>Your details will be included in an email addressed to the church. Please avoid sending sensitive personal information.</small>
+    </form>
   );
 }
 
