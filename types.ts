@@ -472,6 +472,7 @@ export interface Ministry {
   branch_id?: string | null;
   name: string;
   description: string;
+  image_url?: string | null;
   leader_name: string;
   leader_id?: string;
   meeting_time: string;
