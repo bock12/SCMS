@@ -45,6 +45,110 @@ export interface BranchMemberCountSnapshot {
   active: number;
 }
 
+const MAX_BRANCH_IMAGE_DATA_URL_LENGTH = 1_350_000;
+
+export function sanitizeBranchImageUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length <= 2048 && (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/'))) {
+    return trimmed;
+  }
+  if (
+    trimmed.length <= 1_400_000 &&
+    /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
+export function sanitizeBranchGalleryImages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    const valid = sanitizeBranchImageUrl(item);
+    if (valid && !seen.has(valid)) {
+      seen.add(valid);
+      cleaned.push(valid);
+      if (cleaned.length >= 12) break;
+    }
+  }
+  return cleaned;
+}
+
+export async function optimizeBranchImageFile(
+  file: File,
+  maxDimension = 1400
+): Promise<{ dataUrl: string; byteLength: number }> {
+  if (!file || typeof file !== 'object') {
+    throw new Error('Choose a valid image file.');
+  }
+  const allowedMime = /^image\/(jpeg|png|webp|gif)$/i.test(file.type || '');
+  if (!allowedMime) {
+    throw new Error('Choose a JPG, PNG, WebP, or GIF image.');
+  }
+
+  if (typeof document !== 'undefined' && typeof Image !== 'undefined' && file.type !== 'image/gif') {
+    const objectUrl =
+      typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(file)
+        : '';
+    try {
+      if (objectUrl) {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Unable to read image dimensions.'));
+          el.src = objectUrl;
+        });
+
+        const scale = Math.min(1, maxDimension / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+        const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, width, height);
+
+          const webp = canvas.toDataURL('image/webp', 0.84);
+          if (webp.startsWith('data:image/webp') && webp.length <= MAX_BRANCH_IMAGE_DATA_URL_LENGTH) {
+            return { dataUrl: webp, byteLength: webp.length };
+          }
+          const jpeg = canvas.toDataURL('image/jpeg', 0.82);
+          if (jpeg.startsWith('data:image/jpeg') && jpeg.length <= MAX_BRANCH_IMAGE_DATA_URL_LENGTH) {
+            return { dataUrl: jpeg, byteLength: jpeg.length };
+          }
+        }
+      }
+    } finally {
+      if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(objectUrl);
+      }
+    }
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === 'string'
+        ? resolve(reader.result)
+        : reject(new Error('Unable to read image file.'));
+    reader.onerror = () => reject(new Error('Unable to read image file.'));
+    reader.readAsDataURL(file);
+  });
+
+  const sanitized = sanitizeBranchImageUrl(rawDataUrl);
+  if (!sanitized || sanitized.length > MAX_BRANCH_IMAGE_DATA_URL_LENGTH) {
+    throw new Error('The selected image is too large. Try a smaller JPG, PNG, or WebP file.');
+  }
+  return { dataUrl: sanitized, byteLength: sanitized.length };
+}
+
 export function normalizeChurchBranch(row: any): ChurchBranch {
   const resolvedState = row.state ?? row.state_or_region ?? '';
   const coords = getValidCoordinatePair(row.latitude, row.longitude);
@@ -53,6 +157,11 @@ export function normalizeChurchBranch(row: any): ChurchBranch {
     district_id: row.district_id ?? null,
     state: resolvedState,
     state_or_region: row.state_or_region ?? resolvedState,
+    description: typeof row.description === 'string' ? row.description : null,
+    phone: typeof row.phone === 'string' ? row.phone : null,
+    email: typeof row.email === 'string' ? row.email : null,
+    image_url: sanitizeBranchImageUrl(row.image_url),
+    gallery_images: sanitizeBranchGalleryImages(row.gallery_images),
     is_main_branch: Boolean(row.is_main_branch),
     latitude: coords ? coords.lat : null,
     longitude: coords ? coords.lng : null
@@ -161,6 +270,37 @@ export async function deleteDistrict(districtId: string): Promise<boolean> {
   return Boolean(result.data);
 }
 
+export async function setChurchBranchDetails(input: {
+  branchId: string;
+  description?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  image_url?: string | null;
+  gallery_images?: string[];
+}): Promise<ChurchBranch> {
+  const client = resolveMemberDataClient(supabase);
+  const cleanImageUrl = input.image_url ? sanitizeBranchImageUrl(input.image_url) : null;
+  if (input.image_url && String(input.image_url).trim() && !cleanImageUrl) {
+    throw new Error('Branch cover photo must be a valid HTTPS URL or uploaded JPG, PNG, WebP, or GIF image.');
+  }
+  const cleanGallery = sanitizeBranchGalleryImages(input.gallery_images || []);
+
+  const result = await client.rpc('set_church_branch_details', {
+    p_branch_id: input.branchId,
+    p_description: input.description ? String(input.description).trim() : null,
+    p_phone: input.phone ? String(input.phone).trim() : null,
+    p_email: input.email ? String(input.email).trim() : null,
+    p_image_url: cleanImageUrl,
+    p_gallery_images: cleanGallery
+  });
+
+  if (result.error || !result.data) {
+    throw new Error(result.error?.message || 'Unable to save branch profile details and photos.');
+  }
+
+  return normalizeChurchBranch(result.data);
+}
+
 export async function createChurchBranch(input: {
   district_id: string | null;
   name: string;
@@ -170,6 +310,11 @@ export async function createChurchBranch(input: {
   is_main_branch?: boolean;
   latitude?: number | string | null;
   longitude?: number | string | null;
+  description?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  image_url?: string | null;
+  gallery_images?: string[];
 }): Promise<ChurchBranch> {
   const coordCheck = validateOptionalCoordinatePair(input.latitude, input.longitude);
   if (!coordCheck.valid) {
@@ -191,7 +336,26 @@ export async function createChurchBranch(input: {
     throw new Error(result.error?.message || 'Unable to create church branch.');
   }
 
-  return normalizeChurchBranch(result.data);
+  const created = normalizeChurchBranch(result.data);
+  const hasDetailsPayload =
+    input.description !== undefined ||
+    input.phone !== undefined ||
+    input.email !== undefined ||
+    input.image_url !== undefined ||
+    input.gallery_images !== undefined;
+
+  if (hasDetailsPayload) {
+    return setChurchBranchDetails({
+      branchId: created.id,
+      description: input.description ?? null,
+      phone: input.phone ?? null,
+      email: input.email ?? null,
+      image_url: input.image_url ?? null,
+      gallery_images: input.gallery_images ?? []
+    });
+  }
+
+  return created;
 }
 
 export async function updateChurchBranch(input: {
@@ -204,6 +368,11 @@ export async function updateChurchBranch(input: {
   is_main_branch?: boolean;
   latitude?: number | string | null;
   longitude?: number | string | null;
+  description?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  image_url?: string | null;
+  gallery_images?: string[];
 }): Promise<ChurchBranch> {
   const coordCheck = validateOptionalCoordinatePair(input.latitude, input.longitude);
   if (!coordCheck.valid) {
@@ -226,7 +395,26 @@ export async function updateChurchBranch(input: {
     throw new Error(result.error?.message || 'Unable to update church branch.');
   }
 
-  return normalizeChurchBranch(result.data);
+  const updated = normalizeChurchBranch(result.data);
+  const hasDetailsPayload =
+    input.description !== undefined ||
+    input.phone !== undefined ||
+    input.email !== undefined ||
+    input.image_url !== undefined ||
+    input.gallery_images !== undefined;
+
+  if (hasDetailsPayload) {
+    return setChurchBranchDetails({
+      branchId: updated.id,
+      description: input.description ?? null,
+      phone: input.phone ?? null,
+      email: input.email ?? null,
+      image_url: input.image_url ?? null,
+      gallery_images: input.gallery_images ?? []
+    });
+  }
+
+  return updated;
 }
 
 export async function resolveActorBranchGovernanceScope(

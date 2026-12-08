@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Building2,
   Map as MapIcon,
@@ -19,7 +20,11 @@ import {
   Compass,
   RefreshCw,
   ExternalLink,
-  Clock3
+  Clock3,
+  Image as ImageIcon,
+  Upload,
+  Phone,
+  Mail
 } from 'lucide-react';
 import { LocationMap } from './LocationMap';
 import {
@@ -47,6 +52,8 @@ import {
   deleteDistrict,
   createChurchBranch,
   updateChurchBranch,
+  optimizeBranchImageFile,
+  sanitizeBranchImageUrl,
   resolveActorBranchGovernanceScope,
   buildDistrictPortalSummaries,
   buildStandaloneBranchSummaries,
@@ -115,6 +122,12 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
   const [branchAddress, setBranchAddress] = useState('');
   const [branchCity, setBranchCity] = useState('');
   const [branchState, setBranchState] = useState('');
+  const [branchDescription, setBranchDescription] = useState('');
+  const [branchPhone, setBranchPhone] = useState('');
+  const [branchEmail, setBranchEmail] = useState('');
+  const [branchImageUrl, setBranchImageUrl] = useState('');
+  const [branchGalleryImages, setBranchGalleryImages] = useState<string[]>([]);
+  const [branchMediaBusy, setBranchMediaBusy] = useState(false);
   const [branchIsMain, setBranchIsMain] = useState(false);
   const [branchLatInput, setBranchLatInput] = useState('');
   const [branchLngInput, setBranchLngInput] = useState('');
@@ -479,6 +492,11 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     setBranchAddress('');
     setBranchCity('');
     setBranchState('');
+    setBranchDescription('');
+    setBranchPhone('');
+    setBranchEmail('');
+    setBranchImageUrl('');
+    setBranchGalleryImages([]);
     setBranchIsMain(false);
     setBranchLatInput('');
     setBranchLngInput('');
@@ -497,6 +515,11 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     setBranchAddress(branch.address);
     setBranchCity(branch.city);
     setBranchState(branch.state || branch.state_or_region || '');
+    setBranchDescription(branch.description || '');
+    setBranchPhone(branch.phone || '');
+    setBranchEmail(branch.email || '');
+    setBranchImageUrl(branch.image_url || '');
+    setBranchGalleryImages(Array.isArray(branch.gallery_images) ? branch.gallery_images : []);
     setBranchIsMain(branch.is_main_branch);
     const coords = getValidCoordinatePair(branch.latitude, branch.longitude);
     setBranchLatInput(coords ? String(coords.lat) : '');
@@ -661,12 +684,52 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     }
   };
 
+  const handleUploadBranchCover = async (file: File) => {
+    setBranchModalError(null);
+    setBranchMediaBusy(true);
+    try {
+      const optimized = await optimizeBranchImageFile(file);
+      setBranchImageUrl(optimized.dataUrl);
+    } catch (cause) {
+      setBranchModalError(cause instanceof Error ? cause.message : 'Unable to upload cover image.');
+    } finally {
+      setBranchMediaBusy(false);
+    }
+  };
+
+  const handleUploadBranchGalleryFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setBranchModalError(null);
+    setBranchMediaBusy(true);
+    try {
+      const next = [...branchGalleryImages];
+      for (const file of Array.from(files)) {
+        if (next.length >= 12) break;
+        const optimized = await optimizeBranchImageFile(file, 1200);
+        if (!next.includes(optimized.dataUrl)) {
+          next.push(optimized.dataUrl);
+        }
+      }
+      setBranchGalleryImages(next);
+    } catch (cause) {
+      setBranchModalError(cause instanceof Error ? cause.message : 'Unable to upload gallery photos.');
+    } finally {
+      setBranchMediaBusy(false);
+    }
+  };
+
   const handleSaveBranch = async (event: React.FormEvent) => {
     event.preventDefault();
     setBranchModalError(null);
     const coordCheck = validateOptionalCoordinatePair(branchLatInput, branchLngInput);
     if (!coordCheck.valid) {
       setBranchModalError(coordCheck.error);
+      return;
+    }
+
+    const trimmedCover = branchImageUrl.trim();
+    if (trimmedCover && !sanitizeBranchImageUrl(trimmedCover)) {
+      setBranchModalError('Cover image must be a valid HTTPS URL or uploaded JPG, PNG, WebP, or GIF file.');
       return;
     }
 
@@ -684,7 +747,12 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           state: branchState,
           is_main_branch: branchIsMain,
           latitude: coordCheck.latitude,
-          longitude: coordCheck.longitude
+          longitude: coordCheck.longitude,
+          description: branchDescription,
+          phone: branchPhone,
+          email: branchEmail,
+          image_url: trimmedCover || null,
+          gallery_images: branchGalleryImages
         });
         setShowBranchModal(false);
         setNotice(`Updated branch "${updated.name}".`);
@@ -697,7 +765,12 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           state: branchState,
           is_main_branch: branchIsMain,
           latitude: coordCheck.latitude,
-          longitude: coordCheck.longitude
+          longitude: coordCheck.longitude,
+          description: branchDescription,
+          phone: branchPhone,
+          email: branchEmail,
+          image_url: trimmedCover || null,
+          gallery_images: branchGalleryImages
         });
         setShowBranchModal(false);
         setNotice(`Created branch "${created.name}".`);
@@ -1578,6 +1651,21 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                         className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0"
                       >
                         <div className="space-y-3">
+                          {branch.image_url && (
+                            <div className="relative h-32 w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                              <img
+                                src={branch.image_url}
+                                alt={branch.name}
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                              />
+                              {(branch.gallery_images?.length || 0) > 0 && (
+                                <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-slate-900/80 text-white text-[10px] font-bold tabular-nums">
+                                  +{(branch.gallery_images?.length || 0)} photos
+                                </span>
+                              )}
+                            </div>
+                          )}
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
@@ -1588,10 +1676,22 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                                   </span>
                                 )}
                               </div>
+                              {branch.description && (
+                                <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">
+                                  {branch.description}
+                                </p>
+                              )}
                               <p className="text-xs text-slate-500 mt-1 flex items-start gap-1.5 min-w-0">
                                 <MapPin size={13} className="shrink-0 text-slate-400 mt-0.5" />
                                 <span className="break-words">{branch.address}, {branch.city}, {branch.state}</span>
                               </p>
+                              {(branch.phone || branch.email) && (
+                                <p className="text-[11px] text-slate-500 mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                                  {branch.phone && <span>{branch.phone}</span>}
+                                  {branch.phone && branch.email && <span aria-hidden="true">·</span>}
+                                  {branch.email && <span className="truncate">{branch.email}</span>}
+                                </p>
+                              )}
                               {(() => {
                                 const branchCoords = getValidCoordinatePair(branch.latitude, branch.longitude);
                                 return (
@@ -1703,6 +1803,13 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                             </>
                           )}
 
+                          <Link
+                            to={`/locations/${branch.id}`}
+                            className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                          >
+                            <ExternalLink size={14} /> Public Page
+                          </Link>
+
                           {canAssignLeadership && (
                             <button
                               type="button"
@@ -1761,6 +1868,21 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0"
                   >
                     <div className="space-y-3">
+                      {branch.image_url && (
+                        <div className="relative h-32 w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                          <img
+                            src={branch.image_url}
+                            alt={branch.name}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                          {(branch.gallery_images?.length || 0) > 0 && (
+                            <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-slate-900/80 text-white text-[10px] font-bold tabular-nums">
+                              +{(branch.gallery_images?.length || 0)} photos
+                            </span>
+                          )}
+                        </div>
+                      )}
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -1771,6 +1893,11 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                               </span>
                             )}
                           </div>
+                          {branch.description && (
+                            <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">
+                              {branch.description}
+                            </p>
+                          )}
                           <p className="text-xs text-slate-500 mt-1 flex items-start gap-1.5 min-w-0">
                             <MapPin size={13} className="shrink-0 text-slate-400 mt-0.5" />
                             <span className="break-words">
@@ -1885,6 +2012,12 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                           </button>
                         </>
                       )}
+                      <Link
+                        to={`/locations/${branch.id}`}
+                        className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      >
+                        <ExternalLink size={14} /> Public Page
+                      </Link>
                       {canAssignLeadership && (
                         <button
                           type="button"
@@ -2144,6 +2277,153 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                     className="mt-1 w-full min-w-0 min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
                   />
                 </label>
+              </div>
+
+              {/* Branch Overview, Public Contact & Campus Photographs */}
+              <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 min-w-0">
+                <div className="border-b border-slate-200/80 pb-2">
+                  <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                    <ImageIcon size={14} className="text-indigo-600 shrink-0" />
+                    <span>Branch Page Profile &amp; Campus Photos <span className="font-normal text-slate-500">(optional)</span></span>
+                  </span>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Displayed on this branch&apos;s dedicated public page alongside service times, local groups, and events.
+                  </p>
+                </div>
+
+                <label className="block text-xs font-bold text-slate-700 min-w-0">
+                  Campus Overview &amp; Welcome Message
+                  <textarea
+                    rows={3}
+                    maxLength={4000}
+                    value={branchDescription}
+                    onChange={e => setBranchDescription(e.target.value)}
+                    placeholder="Introduce this congregation, ministry emphasis, and what visitors can expect."
+                    className="mt-1 w-full min-w-0 px-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block text-xs font-bold text-slate-700 min-w-0">
+                    Public Contact Phone
+                    <div className="relative mt-1">
+                      <Phone size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={branchPhone}
+                        onChange={e => setBranchPhone(e.target.value)}
+                        placeholder="e.g. +1 (212) 555-0140"
+                        className="w-full min-w-0 min-h-[42px] pl-8 pr-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                      />
+                    </div>
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700 min-w-0">
+                    Public Contact Email
+                    <div className="relative mt-1">
+                      <Mail size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <input
+                        type="email"
+                        maxLength={160}
+                        value={branchEmail}
+                        onChange={e => setBranchEmail(e.target.value)}
+                        placeholder="e.g. campus@faithhealingbiblechurch.org"
+                        className="w-full min-w-0 min-h-[42px] pl-8 pr-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                      />
+                    </div>
+                  </label>
+                </div>
+
+                {/* Cover Photo Upload / URL */}
+                <div className="space-y-2 pt-1">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Cover Photograph
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={branchImageUrl}
+                      onChange={e => setBranchImageUrl(e.target.value)}
+                      placeholder="Paste HTTPS image URL or upload below"
+                      className="flex-1 min-w-0 min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                    />
+                    <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
+                      <Upload size={13} />
+                      <span>{branchMediaBusy ? 'Processing…' : 'Upload Cover'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        disabled={branchMediaBusy}
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (file) void handleUploadBranchCover(file);
+                          e.currentTarget.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    {branchImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setBranchImageUrl('')}
+                        className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 text-slate-600 font-bold text-xs cursor-pointer shrink-0"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  {branchImageUrl && sanitizeBranchImageUrl(branchImageUrl) && (
+                    <div className="relative h-36 w-full rounded-xl overflow-hidden border border-slate-200 bg-white">
+                      <img
+                        src={branchImageUrl}
+                        alt="Branch cover preview"
+                        className="w-full h-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Multi-Photo Gallery */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-700">
+                      Branch Photo Gallery ({branchGalleryImages.length}/12)
+                    </span>
+                    <label className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer">
+                      <Plus size={13} />
+                      <span>Add Photos</span>
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        disabled={branchMediaBusy || branchGalleryImages.length >= 12}
+                        onChange={e => {
+                          void handleUploadBranchGalleryFiles(e.target.files);
+                          e.currentTarget.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                  {branchGalleryImages.length > 0 && (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                      {branchGalleryImages.map((imgUrl, idx) => (
+                        <div key={`${idx}-${imgUrl.slice(0, 24)}`} className="relative group h-20 rounded-xl overflow-hidden border border-slate-200 bg-white">
+                          <img src={imgUrl} alt={`Branch gallery ${idx + 1}`} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                          <button
+                            type="button"
+                            onClick={() => setBranchGalleryImages(prev => prev.filter((_, i) => i !== idx))}
+                            aria-label={`Remove gallery photo ${idx + 1}`}
+                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/80 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Branch GPS Location Picker (Optional) */}

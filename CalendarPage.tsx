@@ -15,6 +15,7 @@ import {
   Filter,
   History,
   Landmark,
+  Layers,
   LocateFixed,
   MapPin,
   Navigation,
@@ -38,8 +39,10 @@ import {
   formatLocalDateKey,
   generateEventOccurrences,
   getEventAccount,
+  getEventLevelMeta,
   getEventTemporalStatus,
   getRecurrenceBadge,
+  resolveEventLevel,
   resolveOccurrencePreemption,
   syncPastRecurringEventsAutomatically
 } from './eventAccountService';
@@ -52,7 +55,7 @@ import {
 } from './churchProfileService';
 import { GeofenceD3Map } from './GeofenceD3Map';
 import { LocationMap } from './LocationMap';
-import type { ChurchBranch, ChurchEvent, EventOccurrence, EventRegistration, Profile } from './types';
+import type { ChurchBranch, ChurchEvent, District, EventLevel, EventOccurrence, EventRegistration, Profile } from './types';
 
 interface CalendarPageProps {
   profile: Profile | null;
@@ -189,6 +192,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   const [events, setEvents] = useState<ChurchEvent[]>([]);
   const [registrations, setRegistrations] = useState<EventRegistration[]>([]);
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
+  const [districts, setDistricts] = useState<District[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncTick, setSyncTick] = useState(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -209,6 +213,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   const [weekAnchorDate, setWeekAnchorDate] = useState<Date>(() => getStartOfWeek(today));
   const [selectedWeekDayKey, setSelectedWeekDayKey] = useState<string>('all');
 
+  const [selectedEventLevel, setSelectedEventLevel] = useState<'All' | EventLevel>('All');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedAudience, setSelectedAudience] = useState<string>('All');
   const [onlyMyRsvps, setOnlyMyRsvps] = useState<boolean>(false);
@@ -244,6 +249,28 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   const branchesById = useMemo(
     () => new Map(branches.map(branch => [branch.id, branch])),
     [branches]
+  );
+
+  const districtsById = useMemo(
+    () => new Map(districts.map(district => [district.id, district])),
+    [districts]
+  );
+
+  const getEventScopeLabel = useCallback(
+    (evt: ChurchEvent): string => {
+      const level = resolveEventLevel(evt);
+      const branch = evt.branch_id ? branchesById.get(evt.branch_id) : null;
+      const districtId = evt.district_id || branch?.district_id || null;
+      const district = districtId ? districtsById.get(districtId) : null;
+      if (level === 'church') {
+        return branch ? `General Church · Host: ${branch.name}` : 'General Church · All Branches';
+      }
+      if (level === 'district') {
+        return district ? `District Level · ${district.name}` : 'District Level';
+      }
+      return branch ? `Branch Level · ${branch.name}` : 'Branch Level';
+    },
+    [branchesById, districtsById]
   );
 
   const resolveCalendarLocation = useCallback(
@@ -305,20 +332,23 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
     if (!silent) setLoading(true);
     try {
       const branchClient: any = resolveMemberDataClient(supabase);
-      const [evtRes, regRes, branchRes] = await Promise.all([
+      const [evtRes, regRes, branchRes, distRes] = await Promise.all([
         supabase.from('events').select('*').order('start_time', { ascending: true }),
         supabase.from('event_registrations').select('*'),
-        branchClient.from('church_branches').select('*').order('name', { ascending: true })
+        branchClient.from('church_branches').select('*').order('name', { ascending: true }),
+        branchClient.from('districts').select('*').order('name', { ascending: true })
       ]);
       const rawEvents = (evtRes.data || []) as ChurchEvent[];
       const loadedEvents = await syncPastRecurringEventsAutomatically(rawEvents);
       const loadedRegs = (regRes.data || []) as EventRegistration[];
       const loadedBranches = ((branchRes.data || []) as any[]).map(normalizeChurchBranch);
+      const loadedDistricts = (distRes.data || []) as District[];
       const loadedBranchesById = new Map(loadedBranches.map(branch => [branch.id, branch]));
 
       setEvents(loadedEvents);
       setRegistrations(loadedRegs);
       setBranches(loadedBranches);
+      setDistricts(loadedDistricts);
       setSyncTick(t => t + 1);
 
       setSelectedEventDetail(prev => {
@@ -749,12 +779,13 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
         (evt.description || '').toLowerCase().includes(q) ||
         (evt.location || '').toLowerCase().includes(q) ||
         (evt.organizer_name || '').toLowerCase().includes(q);
+      const matchesLevel = selectedEventLevel === 'All' || resolveEventLevel(evt) === selectedEventLevel;
       const matchesCategory = selectedCategory === 'All' || evt.category === selectedCategory;
       const matchesAudience = selectedAudience === 'All' || evt.target_audience === selectedAudience;
       const matchesMyRsvp = !onlyMyRsvps || Boolean(getEventUserReg(evt));
-      return matchesSearch && matchesCategory && matchesAudience && matchesMyRsvp;
+      return matchesSearch && matchesLevel && matchesCategory && matchesAudience && matchesMyRsvp;
     });
-  }, [activeEvents, search, selectedCategory, selectedAudience, onlyMyRsvps, getEventUserReg]);
+  }, [activeEvents, search, selectedEventLevel, selectedCategory, selectedAudience, onlyMyRsvps, getEventUserReg]);
 
   const filteredEventIdSet = useMemo(
     () => new Set(filteredEvents.map(e => e.id)),
@@ -1038,12 +1069,14 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
 
   const hasActiveFilters =
     search.trim().length > 0 ||
+    selectedEventLevel !== 'All' ||
     selectedCategory !== 'All' ||
     selectedAudience !== 'All' ||
     onlyMyRsvps;
 
   const resetAllFilters = () => {
     setSearch('');
+    setSelectedEventLevel('All');
     setSelectedCategory('All');
     setSelectedAudience('All');
     setOnlyMyRsvps(false);
@@ -1301,6 +1334,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                       <span className="font-bold text-amber-300">Featured Program</span>
                     )}
                     <span aria-hidden="true" className="text-slate-400">·</span>
+                    <span className="text-amber-100 font-semibold">{getEventScopeLabel(featuredEvent)}</span>
+                    <span aria-hidden="true" className="text-slate-400">·</span>
                     <span className="text-slate-200">{rec.label}</span>
                     <span aria-hidden="true" className="text-slate-400">·</span>
                     <span className="tabular-nums text-white font-semibold">
@@ -1545,6 +1580,36 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
               ({myRsvpCount})
             </span>
           </button>
+        </div>
+
+        {/* Organizational Level Filter Strip */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+          <span className="hidden lg:inline-flex items-center gap-1 text-xs font-semibold text-slate-400 pr-1.5 shrink-0">
+            <Layers size={13} />
+            Level:
+          </span>
+          {([
+            { value: 'All' as const, label: 'All Levels' },
+            { value: 'church' as const, label: 'General Church' },
+            { value: 'district' as const, label: 'District Level' },
+            { value: 'branch' as const, label: 'Branch Level' }
+          ]).map(levelOpt => {
+            const active = selectedEventLevel === levelOpt.value;
+            return (
+              <button
+                key={levelOpt.value}
+                type="button"
+                onClick={() => setSelectedEventLevel(levelOpt.value)}
+                className={`min-h-[42px] sm:min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                }`}
+              >
+                {levelOpt.label}
+              </button>
+            );
+          })}
         </div>
 
         {/* Horizontal Scrollable Category Filter Strip */}
@@ -1900,8 +1965,14 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                     >
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-500">
-                          <span className={`font-semibold ${isPastOcc ? 'text-slate-500' : 'text-indigo-700'}`}>
-                            {evt.category}
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span className={`font-semibold ${isPastOcc ? 'text-slate-500' : 'text-indigo-700'}`}>
+                              {evt.category}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className={getEventLevelMeta(resolveEventLevel(evt)).textColor}>
+                              {getEventLevelMeta(resolveEventLevel(evt)).label}
+                            </span>
                           </span>
                           {isCancelledOcc ? (
                             <span className="font-bold text-slate-600">Updated / Merged</span>
@@ -2222,6 +2293,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-medium">
                           <span className={`font-semibold ${isPastOcc ? 'text-slate-500' : 'text-indigo-700'}`}>
                             {evt.category}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className={getEventLevelMeta(resolveEventLevel(evt)).textColor}>
+                            {getEventLevelMeta(resolveEventLevel(evt)).label}
                           </span>
                           {isCancelledOcc ? (
                             <>
@@ -2553,6 +2628,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                                 {evt.category}
                               </span>
                               <span aria-hidden="true">·</span>
+                              <span className={`font-semibold ${getEventLevelMeta(resolveEventLevel(evt)).textColor}`}>
+                                {getEventLevelMeta(resolveEventLevel(evt)).label}
+                              </span>
+                              <span aria-hidden="true">·</span>
                               <span>{rec.label}</span>
                               {isPastEvt && (
                                 <>
@@ -2748,6 +2827,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                 <div className="absolute bottom-3.5 left-4 right-4 text-white space-y-0.5">
                   <div className={`flex flex-wrap items-center gap-1.5 text-xs font-semibold ${detailIsPast ? 'text-slate-300' : 'text-amber-300'}`}>
                     <span>{evt.category}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{getEventScopeLabel(evt)}</span>
                     <span aria-hidden="true">·</span>
                     <span>{rec.label}</span>
                     {detailIsPast && (

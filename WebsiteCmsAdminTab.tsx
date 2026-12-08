@@ -331,26 +331,6 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
     }
   };
 
-  const handleNewsImageUpload = async (itemId: string, e: React.ChangeEvent<HTMLInputElement>) => {
-    const input = e.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
-    setUploadingImageTarget(`news-${itemId}`);
-    try {
-      const { dataUrl } = await optimizeCmsImageFile(file, 1200);
-      setCms(prev => ({
-        ...prev,
-        newsItems: prev.newsItems.map(item => item.id === itemId ? { ...item, image_url: dataUrl } : item)
-      }));
-      showToast('success', 'News cover image processed. Click Save Website Content to publish.');
-    } catch (err: any) {
-      showToast('error', err?.message || 'Unable to process news cover image.');
-    } finally {
-      input.value = '';
-      setUploadingImageTarget(null);
-    }
-  };
-
   const handleLeaderPortraitUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
@@ -2534,17 +2514,6 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                               }
                               className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl"
                             />
-                          </div>
-                          <div className="sm:col-span-4">
-                            <label className="font-bold text-slate-700 block mb-1">Cover Photograph (optional)</label>
-                            <div className="flex flex-wrap items-center gap-3">
-                              <label className="min-h-[38px] px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 font-bold cursor-pointer inline-flex items-center gap-2">
-                                <Upload size={14}/>{uploadingImageTarget === `news-${item.id}` ? 'Processing...' : 'Upload Cover Image'}
-                                <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploadingImageTarget === `news-${item.id}`} onChange={e => void handleNewsImageUpload(item.id, e)} />
-                              </label>
-                              {item.image_url && <button type="button" onClick={() => setCms(prev => ({ ...prev, newsItems: prev.newsItems.map(n => n.id === item.id ? { ...n, image_url: '' } : n) }))} className="text-rose-600 font-bold">Remove image</button>}
-                            </div>
-                            {item.image_url && <img src={item.image_url} alt="News cover preview" className="mt-2 h-28 w-48 object-cover rounded-lg border border-slate-200"/>}
                           </div>
                           <div className="sm:col-span-4">
                             <label className="font-bold text-slate-700 block mb-1">Full Announcement Copy</label>

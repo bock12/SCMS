@@ -72,7 +72,6 @@ on:
       - "supabase/migrations/20261202000700_stream_prayer_and_stage_workflows.sql"
       - "supabase/migrations/20261202000800_livekit_stage_token_authorization.sql"
       - "supabase/migrations/20261203000100_live_broadcast_reliability_and_history.sql"
-      - "supabase/migrations/20261207000100_public_live_broadcast_read.sql"
       - "supabase/migrations/20261204000100_mem_02_directory_self_service_and_pagination.sql"
       - "supabase/migrations/20261205000100_mem_03_membership_lifecycle_and_audit.sql"
       - "supabase/migrations/20261205000200_mem_04_portal_access_hardening.sql"
@@ -96,7 +95,6 @@ on:
       - "supabase/tests/live_broadcasting_prayer_and_stage.sql"
       - "supabase/tests/live_broadcasting_livekit_tokens.sql"
       - "supabase/tests/live_broadcasting_reliability_history.sql"
-      - "supabase/tests/public_live_broadcast_read.sql"
       - "scripts/build-supabase-baseline.mjs"
       - "scripts/build-supabase-baseline.test.mjs"
       - ".github/workflows/test-supabase-baseline-postgres.yml"
@@ -1626,7 +1624,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000700_stream_prayer_and_stage_workflows.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000800_livekit_stage_token_authorization.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261203000100_live_broadcast_reliability_and_history.sql
-          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207000100_public_live_broadcast_read.sql
 
       - name: Verify live broadcasting Phase 1 foundation schema, RLS, permissions, and audit logs
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_phase1_foundation.sql
@@ -1645,6 +1642,3 @@ jobs:
 
       - name: Verify broadcast reliability, LiveKit webhooks, disconnect grace recovery, recording CRUD, and termination cleanup
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_reliability_history.sql
-
-      - name: Verify public broadcast playback projection and least-privilege access
-        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_live_broadcast_read.sql

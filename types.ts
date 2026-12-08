@@ -57,6 +57,11 @@ export interface ChurchBranch {
   state: string;
   state_or_region?: string;
   country?: string;
+  phone?: string | null;
+  email?: string | null;
+  description?: string | null;
+  image_url?: string | null;
+  gallery_images?: string[];
   status?: 'active' | 'inactive' | 'archived';
   is_main_branch: boolean;
   district?: District;
@@ -100,10 +105,14 @@ export interface ChurchProfile {
   secondary_color?: string;
 }
 
+export type EventLevel = 'branch' | 'district' | 'church';
+
 export interface ChurchEvent {
   id: string;
   /** Stable UUID bridge for canonical finance in the local mock event store. */
   finance_event_id?: string;
+  event_level?: EventLevel;
+  district_id?: string | null;
   branch_id?: string;
   title: string;
   description: string;
@@ -600,6 +609,9 @@ export interface EventOccurrence {
   id: string; // e.g. evt-1_2026-11-08
   event_id: string;
   event_title: string;
+  event_level?: EventLevel;
+  district_id?: string | null;
+  branch_id?: string | null;
   occurrence_date: string; // YYYY-MM-DD
   start_time: string; // ISO string
   end_time: string; // ISO string
@@ -1285,7 +1297,6 @@ export interface PublicWebsiteNewsItem {
   published_date: string;
   summary: string;
   body: string;
-  image_url?: string;
   is_published: boolean;
 }
 

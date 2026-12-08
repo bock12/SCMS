@@ -9,7 +9,7 @@ import {
   resolveEventLocation,
   validateOptionalCoordinatePair
 } from './branchLocationService';
-import { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamAnalyticsSummary, StreamDestination, ChatMessage, Ministry, MinistryJoinRequest, FinancialRecord, ChurchEvent, EventRegistration, EventCategory, EventTargetAudience, GivingConfig, EventRecurrence, EventOccurrence, OccurrenceOverride, EventRecurrenceRuleConfig, MonthRecurrenceOverride, ChurchProfile, MembershipStatus, PortalAccountStatus } from './types';
+import { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamAnalyticsSummary, StreamDestination, ChatMessage, Ministry, MinistryJoinRequest, FinancialRecord, ChurchEvent, EventRegistration, EventCategory, EventLevel, EventTargetAudience, GivingConfig, EventRecurrence, EventOccurrence, OccurrenceOverride, EventRecurrenceRuleConfig, MonthRecurrenceOverride, ChurchProfile, MembershipStatus, PortalAccountStatus } from './types';
 import { EventWorkspaceModal } from './EventWorkspaceModal';
 import { MemberTransfersAdminTab } from './MemberTransfersAdminTab';
 import { registerEventMember, registerEventGuest, cancelEventRegistration } from './eventRegistrationService';
@@ -54,7 +54,7 @@ import { hasEffectivePermission, hasAnyEffectivePermission, ADMIN_DASHBOARD_PERM
 import { usePermissionResolution } from './usePermissionResolution';
 import { resolveHeaderSubtle } from './headerSubtitleService';
 import { useBranchName } from './useBranchName';
-import { getRecurrenceBadge, getEventAccount, getAllEventAccounts, calculateNextRecurrenceDate, syncPastRecurringEventsAutomatically, detectScheduleConflicts, generateEventOccurrences, saveOccurrenceOverride, saveOccurrenceAttendance, resolveOccurrencePreemption, getEventTemporalStatus } from './eventAccountService';
+import { getRecurrenceBadge, getEventAccount, getAllEventAccounts, calculateNextRecurrenceDate, syncPastRecurringEventsAutomatically, detectScheduleConflicts, generateEventOccurrences, saveOccurrenceOverride, saveOccurrenceAttendance, resolveOccurrencePreemption, getEventTemporalStatus, resolveEventLevel, getEventLevelMeta } from './eventAccountService';
 import { LocationMap } from './LocationMap';
 import {
   getChurchProfile,
@@ -2912,28 +2912,73 @@ const UsersTab = ({
 
 // --- Ministries & Teams Admin Tab ---
 
-const readSocialGroupImage = (file: File, onLoaded: (value: string) => void, onError: (message: string) => void) => {
+const optimizeSocialGroupImageFile = async (file: File): Promise<string> => {
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
   if (!allowedTypes.includes(file.type)) {
-    onError('Please choose a JPG, PNG or WebP image.');
-    return;
+    throw new Error('Please choose a JPG, PNG or WebP image.');
   }
-  if (file.size > 1024 * 1024) {
-    onError('Image must be 1 MB or smaller.');
-    return;
+  const MAX_DATA_URL_LEN = 1_350_000;
+  if (typeof document !== 'undefined' && typeof Image !== 'undefined') {
+    const objectUrl =
+      typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(file)
+        : '';
+    try {
+      if (objectUrl) {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Unable to read image dimensions.'));
+          el.src = objectUrl;
+        });
+        const maxDim = 1280;
+        const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+        const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, width, height);
+          const webp = canvas.toDataURL('image/webp', 0.84);
+          if (webp.startsWith('data:image/webp') && webp.length <= MAX_DATA_URL_LEN) return webp;
+          const jpeg = canvas.toDataURL('image/jpeg', 0.82);
+          if (jpeg.startsWith('data:image/jpeg') && jpeg.length <= MAX_DATA_URL_LEN) return jpeg;
+        }
+      }
+    } finally {
+      if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(objectUrl);
+      }
+    }
   }
-  const reader = new FileReader();
-  reader.onload = () => {
-    if (typeof reader.result === 'string') onLoaded(reader.result);
-    else onError('Unable to read the selected image.');
-  };
-  reader.onerror = () => onError('Unable to read the selected image.');
-  reader.readAsDataURL(file);
+  const raw = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === 'string'
+        ? resolve(reader.result)
+        : reject(new Error('Unable to read the selected image.'));
+    reader.onerror = () => reject(new Error('Unable to read the selected image.'));
+    reader.readAsDataURL(file);
+  });
+  if (raw.length > MAX_DATA_URL_LEN) {
+    throw new Error('Image is too large even after compression. Try a smaller JPG, PNG or WebP file.');
+  }
+  return raw;
+};
+
+const readSocialGroupImage = (file: File, onLoaded: (value: string) => void, onError: (message: string) => void) => {
+  void optimizeSocialGroupImageFile(file)
+    .then(onLoaded)
+    .catch(err => onError(err instanceof Error ? err.message : 'Unable to process image.'));
 };
 
 const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
   const [ministries, setMinistries] = useState<Ministry[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [ministryBranches, setMinistryBranches] = useState<ChurchBranch[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedType, setSelectedType] = useState<'All' | 'social_fellowship' | 'service_department'>('All');
   
@@ -2957,6 +3002,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
   // Add Ministry Form state
   const [newMinistry, setNewMinistry] = useState({
+    branch_id: profile?.branch_id || '',
     name: '',
     description: '',
     image_url: '',
@@ -3010,14 +3056,19 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
   const fetchMinistriesAndProfiles = async () => {
     try {
-      const [minList, memberResult] = await Promise.all([
+      const client: any = resolveMemberDataClient(supabase);
+      const [minList, memberResult, branchRes] = await Promise.all([
         getMinistriesList(),
-        getMembers()
+        getMembers(),
+        client.from('church_branches').select('*').order('name', { ascending: true })
       ]);
       setMinistries(minList);
       const eligible = memberResult.filter(isMemberEligibleForRoster);
       setProfiles(eligible);
       setChurchMembers(eligible);
+      if (branchRes?.data) {
+        setMinistryBranches(branchRes.data as ChurchBranch[]);
+      }
     } catch (error: any) {
       console.error('Unable to load ministry membership directory:', error);
       setRosterNotice(error?.message || 'Unable to load ministries and member directory.');
@@ -3079,15 +3130,18 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
     }
   };
 
-  const handleOpenDepartmentDetail = async (m: Ministry) => {
+  const handleOpenDepartmentDetail = async (
+    m: Ministry,
+    initialTab: 'members' | 'leadership' | 'settings' = 'members'
+  ) => {
     setShowInlineCategoryAdd(false);
     setInlineCategoryInput('');
     setRosterNotice(null);
     setRosterSuccessNotice(null);
     setEditingRosterItem(null);
     setAdminJoinTab('pending');
-    setDetailModalTab('members');
-    setEditingMinistry(m);
+    setDetailModalTab(initialTab);
+    setEditingMinistry({ ...m });
     setDeptRoster([]);
     setSelectedRosterMemberId('');
     setAddMemberDutyInput('');
@@ -3358,19 +3412,20 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
     if (!newMinistry.name.trim()) return;
     setMinistryFormError(null);
 
+    const targetBranchId = newMinistry.branch_id ? newMinistry.branch_id : null;
     const leaderProfile = profiles.find(p => p.id === newMinistry.leader_id);
     if (leaderProfile && !isMemberEligibleForRoster(leaderProfile)) {
       setMinistryFormError('Only active church members can be appointed as ministry leader.');
       return;
     }
-    if (leaderProfile && profile?.branch_id && leaderProfile.branch_id !== profile.branch_id) {
-      setMinistryFormError('The selected leader must belong to this branch.');
+    if (leaderProfile && targetBranchId && leaderProfile.branch_id !== targetBranchId) {
+      setMinistryFormError('The selected leader must belong to the selected branch.');
       return;
     }
 
     try {
       const createdMinistry = await createMinistryDefinition({
-        branch_id: profile?.branch_id || null,
+        branch_id: targetBranchId,
         name: newMinistry.name.trim(),
         description: newMinistry.description.trim(),
         category: newMinistry.category,
@@ -3383,6 +3438,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
       window.dispatchEvent(new CustomEvent(MINISTRY_JOIN_REQUESTS_UPDATED_EVENT));
       setShowAddMinistryModal(false);
       setNewMinistry({
+        branch_id: profile?.branch_id || '',
         name: '',
         description: '',
         image_url: '',
@@ -3393,6 +3449,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
         type: 'service_department',
         roles: ['Department Team Lead', 'Volunteer Coordinator', 'Service Duty Member']
       });
+      setRosterSuccessNotice(`Created "${createdMinistry.name}".`);
       await fetchMinistriesAndProfiles();
     } catch (error: any) {
       setMinistryFormError(error?.message || 'Unable to create department.');
@@ -3415,6 +3472,10 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
       return;
     }
 
+    const originalMinistry = ministries.find(item => item.id === editingMinistry.id);
+    const nextImageUrl = (editingMinistry.image_url || '').trim() || null;
+    const prevImageUrl = (originalMinistry?.image_url || '').trim() || null;
+
     try {
       let updatedMin = await updateMinistryDefinition(editingMinistry.id, {
         name: editingMinistry.name,
@@ -3425,9 +3486,12 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
         roles_and_responsibilities: editingMinistry.roles_and_responsibilities || [],
         leader_id: editingMinistry.leader_id || null
       });
-      updatedMin = await setMinistryImageUrl(updatedMin.id, editingMinistry.image_url || null);
+      if (nextImageUrl !== prevImageUrl) {
+        updatedMin = await setMinistryImageUrl(updatedMin.id, nextImageUrl);
+      }
       window.dispatchEvent(new CustomEvent(MINISTRY_JOIN_REQUESTS_UPDATED_EVENT, { detail: { ministryId: editingMinistry.id } }));
       setMinistries(prev => prev.map(item => item.id === updatedMin.id ? updatedMin : item));
+      setRosterSuccessNotice(`Saved changes to "${updatedMin.name}".`);
       setEditingMinistry(null);
     } catch (error: any) {
       setRosterNotice(error?.message || 'Unable to save department changes.');
@@ -3580,10 +3644,31 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
         </button>
       </div>
 
+      {/* Top-level success/error feedback banner */}
+      {!editingMinistry && rosterSuccessNotice && (
+        <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-xs font-bold flex items-center justify-between gap-2">
+          <span>{rosterSuccessNotice}</span>
+          <button type="button" onClick={() => setRosterSuccessNotice(null)} className="text-emerald-700 hover:text-emerald-900 p-1 cursor-pointer">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+      {!editingMinistry && rosterNotice && (
+        <div role="alert" className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl text-xs font-bold flex items-center justify-between gap-2">
+          <span>{rosterNotice}</span>
+          <button type="button" onClick={() => setRosterNotice(null)} className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* Ministries Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
         {filteredMinistries.map((m) => {
           const leaderProfile = profiles.find(p => p.id === m.leader_id);
+          const branchLabel = m.branch_id
+            ? ministryBranches.find(b => b.id === m.branch_id)?.name || 'Branch Scoped'
+            : 'Church-Wide (All Branches)';
           const rolesList = m.roles_and_responsibilities || [];
           const isSocial = m.type === 'social_fellowship';
           const deptPendingCount = allJoinRequests.filter(r =>
@@ -3695,14 +3780,26 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                 <button 
                   type="button"
-                  onClick={() => handleOpenDepartmentDetail(m)}
-                  className="w-full min-h-[44px] sm:min-h-0 py-2.5 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() => handleOpenDepartmentDetail(m, 'members')}
+                  className="flex-1 min-h-[44px] sm:min-h-0 py-2.5 px-3 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Eye size={14} />
-                  <span>
-                    {deptPendingCount > 0 ? `View & Review (${deptPendingCount} Pending)` : 'View & Manage Department'}
+                  <span className="truncate">
+                    {deptPendingCount > 0 ? `Manage (${deptPendingCount} Pending)` : 'Manage Roster'}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenDepartmentDetail(m, 'settings')}
+                  title={`Edit ${m.name}`}
+                  className="min-h-[44px] sm:min-h-0 px-3.5 py-2.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Edit size={14} />
+                  <span>Edit</span>
+                </button>
+              </div>
+              <div className="text-[11px] text-slate-400 font-semibold truncate">
+                Scope: {branchLabel}
               </div>
             </div>
           );
@@ -3831,6 +3928,27 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                   )}
                 </div>
               </div>
+
+              {/* Branch Scope Selection for New Ministry */}
+              {ministryBranches.length > 0 && (
+                <div className="min-w-0">
+                  <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
+                    Branch Scope
+                  </label>
+                  <select
+                    value={newMinistry.branch_id}
+                    onChange={(e) => setNewMinistry({ ...newMinistry, branch_id: e.target.value })}
+                    className="w-full min-w-0 truncate min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                  >
+                    <option value="">Church-Wide (All Branches)</option>
+                    {ministryBranches.map(b => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Ministry Classification Type */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
@@ -4710,10 +4828,21 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
                 <div className="min-w-0">
                   <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">Social group photograph URL (HTTPS)</label>
-                  <input type="text" placeholder="Optional HTTPS image URL" value={editingMinistry.image_url || ''} onChange={(e) => setEditingMinistry({ ...editingMinistry, image_url: e.target.value })} className="w-full min-w-0 min-h-[44px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500" />
-                  <label className="block text-xs font-bold text-slate-600 mt-2">Or upload a photograph (JPG, PNG, WebP · max 1 MB)</label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input type="text" placeholder="Optional HTTPS image URL" value={editingMinistry.image_url || ''} onChange={(e) => setEditingMinistry({ ...editingMinistry, image_url: e.target.value })} className="flex-1 min-w-0 min-h-[44px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500" />
+                    {editingMinistry.image_url && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingMinistry({ ...editingMinistry, image_url: '' })}
+                        className="min-h-[44px] px-3 py-2 bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-700 text-slate-600 font-bold rounded-xl text-xs cursor-pointer shrink-0"
+                      >
+                        Remove Photo
+                      </button>
+                    )}
+                  </div>
+                  <label className="block text-xs font-bold text-slate-600 mt-2">Or upload a photograph (JPG, PNG, WebP · auto-optimized)</label>
                   <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { const file = e.target.files?.[0]; if (file) readSocialGroupImage(file, value => setEditingMinistry(current => current ? ({ ...current, image_url: value }) : current), setRosterNotice); e.currentTarget.value = ''; }} className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:font-bold file:text-indigo-700" />
-                  {editingMinistry.image_url?.startsWith('data:image/') && <img src={editingMinistry.image_url} alt="Social group upload preview" className="mt-2 h-24 w-36 rounded-lg object-cover border border-slate-200" />}
+                  {editingMinistry.image_url && <img src={editingMinistry.image_url} alt="Social group preview" className="mt-2 h-24 w-36 rounded-lg object-cover border border-slate-200" />}
                   <p className="text-[10px] text-slate-400 mt-1">Optional. Clear the field to use the default public tile photograph.</p>
                 </div>
 
@@ -4757,7 +4886,7 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                   </div>
                 </div>
 
-                {/* Schedule & Description */}
+                {/* Schedule & Roster Count */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="min-w-0">
                     <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
@@ -4772,15 +4901,13 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
                   </div>
 
                   <div className="min-w-0">
-                    <label className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
-                      Active Member Count Override
-                    </label>
-                    <input 
-                      type="number" 
-                      value={editingMinistry.member_count}
-                      onChange={(e) => setEditingMinistry({ ...editingMinistry, member_count: Number(e.target.value) })}
-                      className="w-full min-w-0 min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 tabular-nums outline-none"
-                    />
+                    <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider block mb-1">
+                      Active Roster Servants
+                    </span>
+                    <div className="min-h-[44px] sm:min-h-0 p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 tabular-nums">{editingMinistry.member_count || deptRoster.length} Servants</span>
+                      <span className="text-[10px] text-slate-400">Synced from roster</span>
+                    </div>
                   </div>
                 </div>
 
@@ -7118,9 +7245,6 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
                     <option value="members_only">Members Only</option>
                     <option value="private">Private</option>
                   </select>
-                  <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">
-                    Public YouTube broadcasts can appear on the church website Media page. Members Only and Private broadcasts stay off the public website.
-                  </p>
                 </div>
 
                 <div>
@@ -7630,6 +7754,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
   // Filters & Search
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [selectedEventLevel, setSelectedEventLevel] = useState<'All' | EventLevel>('All');
   const [selectedAudience, setSelectedAudience] = useState<string>('All');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedRecurrence, setSelectedRecurrence] = useState<string>('All');
@@ -7646,6 +7771,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
   // Form State
   const [formTitle, setFormTitle] = useState('');
   const [formCategory, setFormCategory] = useState<EventCategory>('Worship Service');
+  const [formEventLevel, setFormEventLevel] = useState<EventLevel>('branch');
   const [formAudience, setFormAudience] = useState<EventTargetAudience>('All Congregation');
   const [formStartTime, setFormStartTime] = useState('');
   const [formEndTime, setFormEndTime] = useState('');
@@ -7764,6 +7890,11 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     };
   }, []);
 
+  const districtsById = React.useMemo(
+    () => new Map(districts.map(district => [district.id, district])),
+    [districts]
+  );
+
   const branchesById = React.useMemo(
     () => new Map(branches.map(branch => [branch.id, branch])),
     [branches]
@@ -7817,6 +7948,51 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     }
   };
 
+  const handleSelectEventLevel = (nextLevel: EventLevel) => {
+    setFormEventLevel(nextLevel);
+    if (nextLevel === 'church') {
+      setFormDistrictId('');
+      if (!formBranchId) {
+        const mainBranch = branches.find(b => b.is_main_branch) || getDefaultHostingBranch();
+        if (mainBranch && !editingEvent && !formVenueCustomOverride) {
+          setFormBranchId(mainBranch.id);
+          applyBranchLocationToForm(mainBranch, false);
+        }
+      }
+      return;
+    }
+
+    if (nextLevel === 'district') {
+      const targetDistrictId =
+        (formDistrictId && formDistrictId !== 'standalone' ? formDistrictId : '') ||
+        selectedHostingBranch?.district_id ||
+        districts[0]?.id ||
+        '';
+      setFormDistrictId(targetDistrictId);
+      if (formBranchId) {
+        const currentBranch = branchesById.get(formBranchId);
+        if (currentBranch && targetDistrictId && currentBranch.district_id !== targetDistrictId) {
+          setFormBranchId('');
+        }
+      }
+      return;
+    }
+
+    // Branch level
+    if (!formBranchId) {
+      const defaultBranch = getDefaultHostingBranch();
+      if (defaultBranch) {
+        setFormBranchId(defaultBranch.id);
+        setFormDistrictId(defaultBranch.district_id || 'standalone');
+        if (!editingEvent && !formVenueCustomOverride) {
+          applyBranchLocationToForm(defaultBranch, false);
+        }
+      }
+    } else if (selectedHostingBranch) {
+      setFormDistrictId(selectedHostingBranch.district_id || 'standalone');
+    }
+  };
+
   const handleSelectHostingDistrict = (nextDistrictId: string) => {
     setFormDistrictId(nextDistrictId);
     const matchingBranches = !nextDistrictId
@@ -7826,6 +8002,11 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
       : branches.filter(branch => branch.district_id === nextDistrictId);
 
     if (formBranchId && matchingBranches.some(branch => branch.id === formBranchId)) {
+      return;
+    }
+
+    if (formEventLevel !== 'branch') {
+      setFormBranchId('');
       return;
     }
 
@@ -7840,7 +8021,9 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     setFormBranchId(nextBranchId);
     const branch = nextBranchId ? branchesById.get(nextBranchId) || null : null;
     if (branch) {
-      setFormDistrictId(branch.district_id || (formDistrictId === 'standalone' ? 'standalone' : ''));
+      if (formEventLevel !== 'church') {
+        setFormDistrictId(branch.district_id || (formDistrictId === 'standalone' ? 'standalone' : ''));
+      }
       if (!editingEvent && !formVenueCustomOverride) {
         applyBranchLocationToForm(branch, true);
       }
@@ -7869,6 +8052,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     const endIso = toLocalDateTimeInput(endDt);
 
     const defaultBranch = getDefaultHostingBranch();
+    setFormEventLevel('branch');
     setFormDistrictId(defaultBranch?.district_id || '');
     setFormBranchId(defaultBranch?.id || '');
 
@@ -7909,6 +8093,8 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     setEditingEvent(evt);
     setFormTitle(evt.title);
     setFormCategory(evt.category);
+    const resolvedLevel = resolveEventLevel(evt);
+    setFormEventLevel(resolvedLevel);
     setFormAudience(evt.target_audience || 'All Congregation');
 
     const formatDt = (isoStr: string) => toLocalDateTimeInput(isoStr);
@@ -7917,7 +8103,11 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
     const matchedBranch = evt.branch_id ? branchesById.get(evt.branch_id) || null : null;
     setFormBranchId(evt.branch_id || '');
-    setFormDistrictId(matchedBranch?.district_id || '');
+    setFormDistrictId(
+      resolvedLevel === 'church'
+        ? ''
+        : evt.district_id || matchedBranch?.district_id || ''
+    );
 
     const coords = getValidCoordinatePair(evt.latitude, evt.longitude);
     const branchDefaultAddr = matchedBranch ? (formatBranchAddress(matchedBranch) || matchedBranch.name) : '';
@@ -8020,9 +8210,19 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
       return;
     }
 
+    const selectedBranchObj = formBranchId ? branchesById.get(formBranchId) || null : null;
+    const effectiveDistrictId =
+      formEventLevel === 'church'
+        ? null
+        : formEventLevel === 'district'
+        ? (formDistrictId && formDistrictId !== 'standalone' ? formDistrictId : selectedBranchObj?.district_id || null)
+        : (selectedBranchObj?.district_id || (formDistrictId && formDistrictId !== 'standalone' ? formDistrictId : null));
+
     const payload = {
       title: formTitle.trim(),
       category: formCategory,
+      event_level: formEventLevel,
+      district_id: effectiveDistrictId,
       target_audience: formAudience,
       start_time: startIso,
       end_time: endIso,
@@ -8222,18 +8422,20 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                           evt.location.toLowerCase().includes(search.toLowerCase()) ||
                           evt.description.toLowerCase().includes(search.toLowerCase());
     const matchesCategory = selectedCategory === 'All' || evt.category === selectedCategory;
+    const matchesLevel = selectedEventLevel === 'All' || resolveEventLevel(evt) === selectedEventLevel;
     const matchesAudience = selectedAudience === 'All' || evt.target_audience === selectedAudience;
     const matchesStatus = selectedStatus === 'all' || evt.status === selectedStatus;
     const matchesRecurrence = selectedRecurrence === 'All' || (evt.recurrence || 'one_time') === selectedRecurrence;
 
-    return matchesSearch && matchesCategory && matchesAudience && matchesStatus && matchesRecurrence;
+    return matchesSearch && matchesCategory && matchesLevel && matchesAudience && matchesStatus && matchesRecurrence;
   });
 
-  const isFilterActive = search !== '' || selectedCategory !== 'All' || selectedAudience !== 'All' || selectedStatus !== 'all' || selectedRecurrence !== 'All';
+  const isFilterActive = search !== '' || selectedCategory !== 'All' || selectedEventLevel !== 'All' || selectedAudience !== 'All' || selectedStatus !== 'all' || selectedRecurrence !== 'All';
 
   const resetFilters = () => {
     setSearch('');
     setSelectedCategory('All');
+    setSelectedEventLevel('All');
     setSelectedAudience('All');
     setSelectedStatus('all');
     setSelectedRecurrence('All');
@@ -8338,6 +8540,27 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
               {/* Body Content */}
               <div className="p-4 sm:p-5 space-y-3">
                 <div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-500 mb-1">
+                    {(() => {
+                      const level = resolveEventLevel(evt);
+                      const meta = getEventLevelMeta(level);
+                      const evtDistrict = evt.district_id ? districtsById.get(evt.district_id) : null;
+                      const evtBranch = evt.branch_id ? branchesById.get(evt.branch_id) : null;
+                      const scopeTarget =
+                        level === 'church'
+                          ? evtBranch ? `Host: ${evtBranch.name}` : 'All Districts & Branches'
+                          : level === 'district'
+                          ? (evtDistrict?.name || (evtBranch?.district_id ? districtsById.get(evtBranch.district_id)?.name : '') || 'District Scope')
+                          : (evtBranch?.name || 'Local Branch');
+                      return (
+                        <>
+                          <span className={meta.textColor}>{meta.label}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate text-slate-600 font-semibold">{scopeTarget}</span>
+                        </>
+                      );
+                    })()}
+                  </div>
                   <h4 className="font-extrabold text-slate-900 text-base leading-snug mb-1">{evt.title}</h4>
                   <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">{evt.description}</p>
                 </div>
@@ -8536,9 +8759,16 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                 <tr key={evt.id} className="hover:bg-slate-50/80 transition-colors">
                   <td className="p-4">
                     <div className="font-bold text-slate-900 text-sm">{evt.title}</div>
-                    <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold border ${getCategoryBadgeStyle(evt.category)}`}>
-                      {evt.category}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-bold">
+                      <span className={`px-2 py-0.5 rounded-md border ${getCategoryBadgeStyle(evt.category)}`}>
+                        {evt.category}
+                      </span>
+                      {(() => {
+                        const lvl = resolveEventLevel(evt);
+                        const meta = getEventLevelMeta(lvl);
+                        return <span className={meta.textColor}>{meta.label}</span>;
+                      })()}
+                    </div>
                   </td>
                   <td className="p-4 whitespace-nowrap">
                     <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border flex items-center gap-1 w-fit ${rec.badgeColor}`}>
@@ -8815,8 +9045,9 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                             (occ.location || '').toLowerCase().includes(q) ||
                             occ.occurrence_date.includes(q);
       const matchesCategory = selectedCategory === 'All' || occ.category === selectedCategory;
+      const matchesLevel = selectedEventLevel === 'All' || resolveEventLevel(occ) === selectedEventLevel;
       const matchesStatus = selectedStatus === 'all' || occ.status === selectedStatus;
-      return matchesSearch && matchesCategory && matchesStatus;
+      return matchesSearch && matchesCategory && matchesLevel && matchesStatus;
     });
 
     const monthNames = [
@@ -9195,6 +9426,9 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                               <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${getCategoryBadgeStyle(occ.category || 'Worship Service')}`}>
                                 {occ.category}
                               </span>
+                              <span className={`text-[10px] font-extrabold ${getEventLevelMeta(resolveEventLevel(occ)).textColor}`}>
+                                {getEventLevelMeta(resolveEventLevel(occ)).label}
+                              </span>
                               {occ.is_combined_service && (
                                 <span className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-200">
                                   ✨ Combined Service
@@ -9342,6 +9576,9 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                           <div className="flex flex-wrap items-center gap-1.5 mt-1">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${getCategoryBadgeStyle(occ.category || 'Worship Service')}`}>
                               {occ.category}
+                            </span>
+                            <span className={`text-[10px] font-extrabold ${getEventLevelMeta(resolveEventLevel(occ)).textColor}`}>
+                              {getEventLevelMeta(resolveEventLevel(occ)).label}
                             </span>
                             {occ.is_combined_service && (
                               <span className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-200">
@@ -9553,7 +9790,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
 
         {/* 2-COLUMN PER ROW ON MOBILE & TABLET SEARCH & FILTER GRID */}
         <div className="space-y-3">
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-2.5 w-full">
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-2 sm:gap-2.5 w-full">
             {/* Search Input (Full width on mobile/tablet, 1 col on desktop) */}
             <div className="relative col-span-2 lg:col-span-1 w-full min-w-0">
               <Search size={16} className="absolute left-3.5 top-3 text-slate-400" />
@@ -9564,6 +9801,22 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                 onChange={e => setSearch(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-indigo-500 focus:bg-white transition-all min-h-[44px] sm:min-h-[42px]"
               />
+            </div>
+
+            {/* Organizational Level Filter Dropdown */}
+            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold text-slate-700 min-h-[44px] sm:min-h-[42px] col-span-1 w-full min-w-0">
+              <Layers size={14} className="text-indigo-500 shrink-0" />
+              <select
+                aria-label="Filter by event level"
+                value={selectedEventLevel}
+                onChange={e => setSelectedEventLevel(e.target.value as 'All' | EventLevel)}
+                className="bg-transparent text-xs font-bold text-slate-800 outline-none w-full min-w-0 truncate cursor-pointer"
+              >
+                <option value="All">All Levels ({events.length})</option>
+                <option value="branch">Branch Level</option>
+                <option value="district">District Level</option>
+                <option value="church">General Church</option>
+              </select>
             </div>
 
             {/* Category Filter Dropdown (1 col in 2-col grid) */}
@@ -9813,6 +10066,48 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   />
                 </div>
 
+                <div className="min-w-0 space-y-2">
+                  <label className="font-extrabold text-slate-700 uppercase block">Event Level &amp; Organizational Scope *</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {([
+                      {
+                        level: 'branch' as EventLevel,
+                        title: 'Branch Level',
+                        hint: 'Weekly services & local branch programs'
+                      },
+                      {
+                        level: 'district' as EventLevel,
+                        title: 'District Level',
+                        hint: 'Quarterly combined & district-wide programs'
+                      },
+                      {
+                        level: 'church' as EventLevel,
+                        title: 'General Church',
+                        hint: 'Monthly combined, retreats, conferences & crusades'
+                      }
+                    ]).map(opt => {
+                      const active = formEventLevel === opt.level;
+                      return (
+                        <button
+                          key={opt.level}
+                          type="button"
+                          onClick={() => handleSelectEventLevel(opt.level)}
+                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer min-h-[44px] ${
+                            active
+                              ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                              : 'bg-white border-slate-200 text-slate-800 hover:border-indigo-300'
+                          }`}
+                        >
+                          <div className="font-extrabold text-xs">{opt.title}</div>
+                          <div className={`text-[10px] leading-snug mt-0.5 ${active ? 'text-indigo-100' : 'text-slate-500'}`}>
+                            {opt.hint}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
                   <div className="min-w-0">
                     <label className="font-extrabold text-slate-700 uppercase block mb-1">Event Category</label>
@@ -9885,31 +10180,54 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
-                  <div className="min-w-0">
-                    <label className="font-extrabold text-slate-700 uppercase block mb-1">Hosting District</label>
-                    <select
-                      value={formDistrictId}
-                      onChange={e => handleSelectHostingDistrict(e.target.value)}
-                      className="w-full min-w-0 truncate p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 transition-all min-h-[44px]"
-                    >
-                      <option value="">All Districts</option>
-                      {districts.map(d => (
-                        <option key={d.id} value={d.id}>{d.name}</option>
-                      ))}
-                      {branches.some(b => !b.district_id) && (
-                        <option value="standalone">Standalone Branches</option>
-                      )}
-                    </select>
-                  </div>
+                  {formEventLevel !== 'church' ? (
+                    <div className="min-w-0">
+                      <label className="font-extrabold text-slate-700 uppercase block mb-1">
+                        {formEventLevel === 'district' ? 'Organizing District *' : 'District Filter'}
+                      </label>
+                      <select
+                        value={formDistrictId}
+                        onChange={e => handleSelectHostingDistrict(e.target.value)}
+                        required={formEventLevel === 'district'}
+                        className="w-full min-w-0 truncate p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 transition-all min-h-[44px]"
+                      >
+                        <option value="">
+                          {formEventLevel === 'district' ? 'Select District…' : 'All Districts'}
+                        </option>
+                        {districts.map(d => (
+                          <option key={d.id} value={d.id}>{d.name}</option>
+                        ))}
+                        {formEventLevel === 'branch' && branches.some(b => !b.district_id) && (
+                          <option value="standalone">Standalone Branches</option>
+                        )}
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="min-w-0 p-3 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-col justify-center">
+                      <span className="font-extrabold text-amber-900 text-[11px] uppercase">General Church Scope</span>
+                      <span className="text-[11px] text-amber-800 mt-0.5">
+                        Applies church-wide across all districts and branches. Choose an optional host venue branch beside this.
+                      </span>
+                    </div>
+                  )}
 
                   <div className="min-w-0">
-                    <label className="font-extrabold text-slate-700 uppercase block mb-1">Hosting Branch</label>
+                    <label className="font-extrabold text-slate-700 uppercase block mb-1">
+                      {formEventLevel === 'branch' ? 'Organizing Branch *' : 'Host Venue Branch (Optional)'}
+                    </label>
                     <select
                       value={formBranchId}
                       onChange={e => handleSelectHostingBranch(e.target.value)}
+                      required={formEventLevel === 'branch' && branches.length > 0}
                       className="w-full min-w-0 truncate p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-slate-800 cursor-pointer focus:border-indigo-500 transition-all min-h-[44px]"
                     >
-                      <option value="">No specific hosting branch</option>
+                      <option value="">
+                        {formEventLevel === 'branch'
+                          ? 'Select Branch…'
+                          : formEventLevel === 'district'
+                          ? 'District-wide (No single host branch)'
+                          : 'Church-wide (No single host branch)'}
+                      </option>
                       {branchesForDistrictFilter.map(b => (
                         <option key={b.id} value={b.id}>
                           {b.name}{b.city ? ` (${b.city})` : ''}

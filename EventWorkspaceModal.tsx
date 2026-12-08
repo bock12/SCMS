@@ -24,7 +24,7 @@ import { getEventBudgetApproval } from './eventBudgetService';
 import { EventBudgetFinanceWorkspace } from './EventBudgetFinanceWorkspace';
 import { getChurchResources, getEventResourceReservations, saveEventResourceReservations, ChurchResource, EventResourceReservation } from './resourceService';
 import { getSurveyResponses, saveSurveyResponse, calculateSentimentSummary, SurveyResponse, SentimentSummary } from './surveyService';
-import { getEventAccount, fundEventAccount, disburseFromEventAccount, getRecurrenceBadge, calculateNextRecurrenceDate } from './eventAccountService';
+import { getEventAccount, fundEventAccount, disburseFromEventAccount, getRecurrenceBadge, calculateNextRecurrenceDate, resolveEventLevel, getEventLevelMeta } from './eventAccountService';
 import { getChurchProfile } from './churchProfileService';
 import { normalizeChurchBranch } from './branchManagementService';
 import { resolveEventLocation } from './branchLocationService';
@@ -1915,6 +1915,10 @@ Currency: SLE`;
             {event.category}
           </span>
 
+          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-sky-500/20 text-sky-200 border border-sky-400/30">
+            {getEventLevelMeta(resolveEventLevel(event)).label}
+          </span>
+
           {/* Recurrence Pattern Badge */}
           {(() => {
             const rec = getRecurrenceBadge(event.recurrence);
@@ -2222,6 +2226,13 @@ Currency: SLE`;
                 </p>
 
                 <div className="pt-4 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
+                  <div>
+                    <span className="font-bold text-slate-400 uppercase text-[10px]">Organizational Level</span>
+                    <p className="font-extrabold text-slate-800">
+                      {getEventLevelMeta(resolveEventLevel(event)).label}
+                      {resolvedHostingBranch ? ` · ${resolvedHostingBranch.name}` : ''}
+                    </p>
+                  </div>
                   <div>
                     <span className="font-bold text-slate-400 uppercase text-[10px]">Target Audience</span>
                     <p className="font-extrabold text-slate-800">{event.target_audience || 'All Congregation'}</p>

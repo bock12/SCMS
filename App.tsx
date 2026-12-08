@@ -13749,6 +13749,8 @@ const AppShell = () => {
         <Route path="/about" element={<PublicChurchWebsite />} />
         <Route path="/leadership" element={<PublicChurchWebsite />} />
         <Route path="/locations" element={<PublicChurchWebsite />} />
+        <Route path="/locations/:branchId" element={<PublicChurchWebsite />} />
+        <Route path="/branches/:branchId" element={<PublicChurchWebsite />} />
         <Route path="/ministries" element={<PublicChurchWebsite />} />
         <Route path="/events" element={<PublicChurchWebsite />} />
         <Route path="/media" element={<PublicChurchWebsite />} />

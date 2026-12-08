@@ -1,5 +1,57 @@
-import { EventAccount, EventFundingTransaction, EventRecurrence, ChurchEvent, EventOccurrence, OccurrenceOverride } from './types';
+import { EventAccount, EventFundingTransaction, EventRecurrence, ChurchEvent, EventOccurrence, OccurrenceOverride, EventLevel } from './types';
 import { supabase } from './supabaseClient';
+
+export const resolveEventLevel = (
+  evt: Partial<ChurchEvent> | Partial<EventOccurrence> | null | undefined
+): EventLevel => {
+  if (evt?.event_level === 'branch' || evt?.event_level === 'district' || evt?.event_level === 'church') {
+    return evt.event_level;
+  }
+  if (!evt?.branch_id && evt?.district_id) return 'district';
+  if (!evt?.branch_id) return 'church';
+  return 'branch';
+};
+
+export const getEventLevelMeta = (
+  level: EventLevel
+): {
+  level: EventLevel;
+  label: string;
+  shortLabel: string;
+  examples: string;
+  badgeClass: string;
+  textColor: string;
+} => {
+  switch (level) {
+    case 'church':
+      return {
+        level: 'church',
+        label: 'General Church',
+        shortLabel: 'Church-Wide',
+        examples: 'Monthly combined services, Easter & Christmas retreats, leadership, youth & workers conferences, crusades',
+        badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
+        textColor: 'text-amber-700'
+      };
+    case 'district':
+      return {
+        level: 'district',
+        label: 'District Level',
+        shortLabel: 'District',
+        examples: 'Quarterly combined services and district-wide fellowships or rallies',
+        badgeClass: 'bg-sky-50 text-sky-900 border-sky-200',
+        textColor: 'text-sky-700'
+      };
+    default:
+      return {
+        level: 'branch',
+        label: 'Branch Level',
+        shortLabel: 'Branch',
+        examples: 'Weekly worship services, midweek prayer & Bible study, and local branch programs',
+        badgeClass: 'bg-slate-100 text-slate-800 border-slate-200',
+        textColor: 'text-slate-600'
+      };
+  }
+};
 
 const EVENT_ACCOUNTS_STORAGE_KEY = 'faithconnect_event_accounts_v1';
 
@@ -907,6 +959,9 @@ export const generateEventOccurrences = (
       id: occId,
       event_id: event.id,
       event_title: event.title,
+      event_level: resolveEventLevel(event),
+      district_id: event.district_id ?? null,
+      branch_id: event.branch_id ?? null,
       occurrence_date: occDateStr,
       start_time: override?.new_start_time || event.start_time,
       end_time: override?.new_end_time || event.end_time,
@@ -945,6 +1000,9 @@ export const generateEventOccurrences = (
           id: occId,
           event_id: event.id,
           event_title: event.title,
+          event_level: resolveEventLevel(event),
+          district_id: event.district_id ?? null,
+          branch_id: event.branch_id ?? null,
           occurrence_date: occDateStr,
           start_time: override?.new_start_time || occStart.toISOString(),
           end_time: override?.new_end_time || occEnd.toISOString(),
@@ -1007,6 +1065,9 @@ export const generateEventOccurrences = (
             id: occId,
             event_id: event.id,
             event_title: event.title,
+            event_level: resolveEventLevel(event),
+            district_id: event.district_id ?? null,
+            branch_id: event.branch_id ?? null,
             occurrence_date: occDateStr,
             start_time: override?.new_start_time || occStart.toISOString(),
             end_time: override?.new_end_time || occEnd.toISOString(),
@@ -1059,6 +1120,9 @@ export const generateEventOccurrences = (
             id: occId,
             event_id: event.id,
             event_title: event.title,
+            event_level: resolveEventLevel(event),
+            district_id: event.district_id ?? null,
+            branch_id: event.branch_id ?? null,
             occurrence_date: occDateStr,
             start_time: override?.new_start_time || occStart.toISOString(),
             end_time: override?.new_end_time || occEnd.toISOString(),
@@ -1102,6 +1166,9 @@ export const generateEventOccurrences = (
             id: occId,
             event_id: event.id,
             event_title: event.title,
+            event_level: resolveEventLevel(event),
+            district_id: event.district_id ?? null,
+            branch_id: event.branch_id ?? null,
             occurrence_date: occDateStr,
             start_time: override?.new_start_time || occStart.toISOString(),
             end_time: override?.new_end_time || occEnd.toISOString(),
@@ -1132,6 +1199,9 @@ export const generateEventOccurrences = (
     id: occId,
     event_id: event.id,
     event_title: event.title,
+    event_level: resolveEventLevel(event),
+    district_id: event.district_id ?? null,
+    branch_id: event.branch_id ?? null,
     occurrence_date: occDateStr,
     start_time: override?.new_start_time || event.start_time,
     end_time: override?.new_end_time || event.end_time,

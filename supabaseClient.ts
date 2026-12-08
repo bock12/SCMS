@@ -23,10 +23,70 @@ const initialDistricts: District[] = [
 ];
 
 const initialBranches: ChurchBranch[] = [
-  { id: 'branch-1', district_id: 'dist-1', name: 'Grace Cathedral (Main Campus)', address: '120 Grace Way', city: 'New York', state: 'NY', is_main_branch: true, latitude: 40.7128, longitude: -74.006 },
-  { id: 'branch-2', district_id: 'dist-1', name: 'Living Waters Sanctuary', address: '45 River Road', city: 'Philadelphia', state: 'PA', is_main_branch: false, latitude: null, longitude: null },
-  { id: 'branch-3', district_id: 'dist-2', name: 'New Hope Community Chapel', address: '880 Sunset Blvd', city: 'Los Angeles', state: 'CA', is_main_branch: false, latitude: null, longitude: null },
-  { id: 'branch-4', district_id: 'dist-3', name: 'Cornerstone Praise Center', address: '312 Michigan Ave', city: 'Chicago', state: 'IL', is_main_branch: false, latitude: null, longitude: null }
+  {
+    id: 'branch-1',
+    district_id: 'dist-1',
+    name: 'Grace Cathedral (Main Campus)',
+    address: '120 Grace Way',
+    city: 'New York',
+    state: 'NY',
+    phone: '+1 (212) 555-0140',
+    email: 'gracecathedral@faithhealingbiblechurch.org',
+    description: 'Headquarters worship sanctuary for Metropolitan Central District, hosting weekly corporate worship, midweek prayer, discipleship classes, and district gatherings.',
+    image_url: null,
+    gallery_images: [],
+    is_main_branch: true,
+    latitude: 40.7128,
+    longitude: -74.006
+  },
+  {
+    id: 'branch-2',
+    district_id: 'dist-1',
+    name: 'Living Waters Sanctuary',
+    address: '45 River Road',
+    city: 'Philadelphia',
+    state: 'PA',
+    phone: '+1 (215) 555-0184',
+    email: 'livingwaters@faithhealingbiblechurch.org',
+    description: 'Warm neighborhood assembly in Philadelphia committed to family discipleship, evangelism, and Sunday celebration worship.',
+    image_url: null,
+    gallery_images: [],
+    is_main_branch: false,
+    latitude: null,
+    longitude: null
+  },
+  {
+    id: 'branch-3',
+    district_id: 'dist-2',
+    name: 'New Hope Community Chapel',
+    address: '880 Sunset Blvd',
+    city: 'Los Angeles',
+    state: 'CA',
+    phone: '+1 (310) 555-0122',
+    email: 'newhope@faithhealingbiblechurch.org',
+    description: 'Pacific Coast fellowship hub anchored in Bible teaching, youth outreach, and compassionate city care.',
+    image_url: null,
+    gallery_images: [],
+    is_main_branch: false,
+    latitude: null,
+    longitude: null
+  },
+  {
+    id: 'branch-4',
+    district_id: 'dist-3',
+    name: 'Cornerstone Praise Center',
+    address: '312 Michigan Ave',
+    city: 'Chicago',
+    state: 'IL',
+    phone: '+1 (312) 555-0196',
+    email: 'cornerstone@faithhealingbiblechurch.org',
+    description: 'Midwest regional congregation uniting believers around Scripture teaching, prayer vigils, and community support.',
+    image_url: null,
+    gallery_images: [],
+    is_main_branch: false,
+    latitude: null,
+    longitude: null
+  }
 ];
 
 const initialBranchServiceSchedules: BranchServiceSchedule[] = [
@@ -730,6 +790,8 @@ const initialPrayers: PrayerRequest[] = [
 const initialEvents: ChurchEvent[] = [
   {
     id: 'evt-1',
+    event_level: 'branch',
+    district_id: 'dist-1',
     branch_id: 'branch-1',
     title: 'Sunday Glorious Worship & Divine Anointing Service',
     description: 'Join Grace Cathedral for an anointed atmosphere of vibrant praise, prophetic prayer, communion, and dynamic preaching by Pastor Sarah Johnson.',
@@ -754,6 +816,8 @@ const initialEvents: ChurchEvent[] = [
   },
   {
     id: 'evt-2',
+    event_level: 'church',
+    district_id: null,
     branch_id: 'branch-1',
     title: 'Annual Believers Prophetic Conference 2026',
     description: '3 Days of apostolic empowerment, deep scriptural revelation, guest worship ministers, and leadership workshops. Theme: "Walking in Greater Glory".',
@@ -764,7 +828,7 @@ const initialEvents: ChurchEvent[] = [
     is_virtual: true,
     virtual_link: 'https://live.faithconnect.church/conference',
     featured_image: 'https://images.unsplash.com/photo-1475721027785-f74eccf877e2?auto=format&fit=crop&w=1200&q=80',
-    organizer_name: 'District Administration & Pastoral Council',
+    organizer_name: 'General Overseer & Central Apostolic Council',
     target_audience: 'All Congregation',
     registration_required: true,
     max_attendees: 350,
@@ -778,6 +842,8 @@ const initialEvents: ChurchEvent[] = [
   },
   {
     id: 'evt-3',
+    event_level: 'branch',
+    district_id: 'dist-1',
     branch_id: 'branch-1',
     title: 'Men of Honor Brotherhood Fellowship Breakfast',
     description: 'A monthly gathering for all men in the church. Join us for hearty fellowship, spiritual mentorship, fatherhood Q&A, and delicious hot breakfast.',
@@ -801,29 +867,33 @@ const initialEvents: ChurchEvent[] = [
   },
   {
     id: 'evt-4',
+    event_level: 'district',
+    district_id: 'dist-1',
     branch_id: 'branch-1',
-    title: 'Kingdom Youth Radical Worship Night',
-    description: 'High-energy acoustic worship, live panel Q&A on faith & campus life, pizza party, and youth fellowship games.',
+    title: 'District Quarterly Combined Worship & Youth Awakening',
+    description: 'Metropolitan Central District quarterly combined gathering bringing all district branches together for corporate worship, live teaching, and youth fellowship.',
     category: 'Youth Event',
     start_time: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0] + 'T18:30:00',
     end_time: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0] + 'T21:00:00',
     location: 'Grace Youth Auditorium',
     is_virtual: false,
     featured_image: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=1200&q=80',
-    organizer_name: 'Kingdom Youth Fellowship',
+    organizer_name: 'Metropolitan Central District Council',
     target_audience: 'Youth & Teens',
     registration_required: false,
     max_attendees: 120,
     registered_count: 65,
     status: 'upcoming',
     recurrence: 'quarterly',
-    recurrence_pattern: 'Quarterly Youth Awakening Rally',
+    recurrence_pattern: 'Quarterly District Combined Program',
     recurring_funding_allowance: 10000,
     account_number: 'EVT-ACC-2026-004',
     account_balance: 8900
   },
   {
     id: 'evt-5',
+    event_level: 'branch',
+    district_id: 'dist-1',
     branch_id: 'branch-1',
     title: 'Community Thanksgiving Food & Clothing Outreach',
     description: 'Mobilizing our church family to distribute food boxes, warm winter clothing, and prayer support to 250 local families in need.',
@@ -842,6 +912,8 @@ const initialEvents: ChurchEvent[] = [
   },
   {
     id: 'evt-6',
+    event_level: 'branch',
+    district_id: 'dist-1',
     branch_id: 'branch-1',
     title: 'Midweek Communion & Prayer Warfare Vigil',
     description: 'Midweek spiritual refreshment, corporate intercessory prayer for families and sick congregants, followed by holy communion.',
@@ -1138,32 +1210,83 @@ function migrateUnifiedDirectoryData(parsed: any): { db: any; changed: boolean }
   // Existing demo event IDs (evt-1, etc.) are application identifiers, not
   // PostgreSQL UUIDs. Persist a separate UUID bridge for canonical finance
   // workflows; never cast or reinterpret the application ID.
+  const branchDistrictLookup = new Map<string, string | null>(
+    Array.isArray(parsed.church_branches)
+      ? parsed.church_branches.map((b: any) => [b.id, b.district_id ?? null])
+      : []
+  );
+
   if (Array.isArray(parsed.events)) {
     parsed.events = parsed.events.map((event: any) => {
-      if (typeof event.finance_event_id === 'string' &&
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.finance_event_id)) {
-        return event;
-      }
-      changed = true;
-      return {
-        ...event,
-        finance_event_id: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.id)
+      const next = { ...event };
+      let rowChanged = false;
+      if (
+        !(typeof event.finance_event_id === 'string' &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.finance_event_id))
+      ) {
+        next.finance_event_id = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.id)
           ? event.id
-          : createMockUuid()
-      };
+          : createMockUuid();
+        rowChanged = true;
+      }
+      if (!event.event_level || !['branch', 'district', 'church'].includes(event.event_level)) {
+        const seedMatch = initialEvents.find(s => s.id === event.id);
+        next.event_level =
+          seedMatch?.event_level ||
+          (!event.branch_id && event.district_id
+            ? 'district'
+            : !event.branch_id
+            ? 'church'
+            : 'branch');
+        rowChanged = true;
+      }
+      if (event.district_id === undefined) {
+        next.district_id =
+          next.event_level === 'church'
+            ? null
+            : event.branch_id
+            ? branchDistrictLookup.get(event.branch_id) ?? null
+            : null;
+        rowChanged = true;
+      }
+      if (rowChanged) changed = true;
+      return rowChanged ? next : event;
     });
   }
 
   if (Array.isArray(parsed.church_branches)) {
     parsed.church_branches = parsed.church_branches.map((branch: any) => {
+      const seedMatch = initialBranches.find(s => s.id === branch.id);
+      let rowChanged = false;
+      const next = { ...branch };
       if (branch.latitude === undefined && branch.longitude === undefined) {
-        changed = true;
+        rowChanged = true;
         if (branch.id === 'branch-1') {
-          return { ...branch, latitude: 40.7128, longitude: -74.006 };
+          next.latitude = 40.7128;
+          next.longitude = -74.006;
+        } else {
+          next.latitude = null;
+          next.longitude = null;
         }
-        return { ...branch, latitude: null, longitude: null };
       }
-      return branch;
+      if (!Array.isArray(branch.gallery_images)) {
+        next.gallery_images = [];
+        rowChanged = true;
+      }
+      if (branch.description === undefined && seedMatch?.description) {
+        next.description = seedMatch.description;
+        rowChanged = true;
+      }
+      if (branch.phone === undefined && seedMatch?.phone) {
+        next.phone = seedMatch.phone;
+        rowChanged = true;
+      }
+      if (branch.email === undefined && seedMatch?.email) {
+        next.email = seedMatch.email;
+        rowChanged = true;
+      }
+      if (rowChanged) changed = true;
+      return rowChanged ? next : branch;
     });
   }
 
@@ -2675,34 +2798,6 @@ export const supabase = {
         functionName === 'get_event_budgets' ||
         functionName === 'get_finance_scope_event_budgets') {
       return mockFinanceRpc.rpc(functionName, args);
-    }
-
-    if (functionName === 'get_public_church_broadcasts') {
-      const rows = (localDb.streams || [])
-        .filter((item: any) =>
-          (item.visibility || item.privacy) === 'public' &&
-          ['scheduled', 'live', 'ended'].includes(item.status) &&
-          item.platform === 'youtube' &&
-          Boolean(item.stream_url || item.embed_url)
-        )
-        .map((item: any) => ({
-          stream_id: item.id,
-          branch_id: item.branch_id || null,
-          title: item.title || '',
-          description: item.description || '',
-          platform: item.platform,
-          status: item.status,
-          playback_url: item.embed_url || item.stream_url,
-          thumbnail_url: item.thumbnail_url || null,
-          scheduled_start: item.scheduled_start || null,
-          started_at: item.started_at || null,
-          ended_at: item.ended_at || null
-        }))
-        .sort((a: any, b: any) =>
-          (a.status === 'live' ? 0 : a.status === 'scheduled' ? 1 : 2) -
-          (b.status === 'live' ? 0 : b.status === 'scheduled' ? 1 : 2)
-        );
-      return { data: rows, error: null };
     }
 
     if (functionName === 'increment_stream_view_count') {
@@ -4444,6 +4539,11 @@ export const supabase = {
         state: trimmedState,
         state_or_region: trimmedState,
         country: String(p_country || '').trim() || 'Sierra Leone',
+        description: null,
+        phone: null,
+        email: null,
+        image_url: null,
+        gallery_images: [],
         status: 'active',
         is_main_branch: Boolean(p_is_main_branch),
         latitude: coordCheck.latitude,
@@ -4521,6 +4621,75 @@ export const supabase = {
         nextBranches = normalizeSingleHqPerDistrict(nextBranches, updated.district_id, updated.id);
       }
       localDb.church_branches = nextBranches;
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_branches_updated'));
+      return { data: updated, error: null };
+    }
+
+    if (functionName === 'set_church_branch_details') {
+      const {
+        p_branch_id,
+        p_description = null,
+        p_phone = null,
+        p_email = null,
+        p_image_url = null,
+        p_gallery_images = []
+      } = args;
+      const existing = (localDb.church_branches || []).find((b: any) => b.id === p_branch_id);
+      if (!existing) {
+        return { data: null, error: { code: '23503', message: 'The selected branch does not exist.' } };
+      }
+      const hasChurchBranchPerm = actorBranchAssignments.some((a: any) => a.scope_type === 'church');
+      const canManageViaDistrict = Boolean(
+        existing.district_id && actorCanManageScopeWith(actorBranchAssignments, 'district', null, existing.district_id)
+      );
+      const canManageViaBranch = actorCanManageScopeWith(actorBranchAssignments, 'branch', existing.id, null);
+      if (!hasChurchBranchPerm && !canManageViaDistrict && !canManageViaBranch) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to update this branch details and media.' } };
+      }
+      const isValidBranchImage = (val: string) =>
+        (val.length <= 2048 && (/^https?:\/\//i.test(val) || val.startsWith('/'))) ||
+        (val.length <= 1_400_000 && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(val));
+
+      const description = p_description ? String(p_description).trim() : null;
+      const phone = p_phone ? String(p_phone).trim() : null;
+      const email = p_email ? String(p_email).trim() : null;
+      const imageUrl = p_image_url ? String(p_image_url).trim() : null;
+      if (description && description.length > 4000) {
+        return { data: null, error: { code: '22023', message: 'Branch overview description cannot exceed 4000 characters.' } };
+      }
+      if (phone && phone.length > 60) {
+        return { data: null, error: { code: '22023', message: 'Branch phone cannot exceed 60 characters.' } };
+      }
+      if (email && email.length > 160) {
+        return { data: null, error: { code: '22023', message: 'Branch email cannot exceed 160 characters.' } };
+      }
+      if (imageUrl && !isValidBranchImage(imageUrl)) {
+        return { data: null, error: { code: '22023', message: 'Branch cover photo must be a valid HTTPS URL or uploaded JPG, PNG, WebP, or GIF image.' } };
+      }
+      if (!Array.isArray(p_gallery_images) || p_gallery_images.length > 12) {
+        return { data: null, error: { code: '22023', message: 'Branch gallery must be an array of up to 12 photos.' } };
+      }
+      const cleanGallery: string[] = [];
+      for (const item of p_gallery_images) {
+        const trimmed = typeof item === 'string' ? item.trim() : '';
+        if (trimmed) {
+          if (!isValidBranchImage(trimmed)) {
+            return { data: null, error: { code: '22023', message: 'Every gallery photo must be a valid HTTPS URL or uploaded JPG, PNG, WebP, or GIF image.' } };
+          }
+          cleanGallery.push(trimmed);
+        }
+      }
+
+      const updated: ChurchBranch = {
+        ...existing,
+        description,
+        phone,
+        email,
+        image_url: imageUrl,
+        gallery_images: cleanGallery
+      };
+      localDb.church_branches = (localDb.church_branches || []).map((b: any) => (b.id === p_branch_id ? updated : b));
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_branches_updated'));
       return { data: updated, error: null };
