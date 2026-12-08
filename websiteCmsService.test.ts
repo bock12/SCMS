@@ -350,12 +350,27 @@ describe('public website CMS service & super-admin authorization', () => {
       showServiceTimes: true,
       showDirectoryMetrics: false
     };
+    nextCms.eventsSection = {
+      eyebrow: 'ANNUAL & WEEKLY GATHERINGS',
+      title: 'Upcoming Church Calendar',
+      lead: 'Explore general conferences, district combined services, and branch fellowship programmes.',
+      showDirectoryMetrics: true,
+      showFilters: true,
+      showRecurrenceInfo: false,
+      showRegistrationInfo: true,
+      ctaTitle: 'Sync your branch calendar',
+      ctaBody: 'Open the member portal for RSVP confirmation and reminders.',
+      ctaButtonLabel: 'Go to Portal Calendar'
+    };
 
     const saved = await savePublicWebsiteCmsContent(nextCms);
     expect(saved.socialGroupsSection.title).toBe('Fellowship Ministries Across Branches');
     expect(saved.socialGroupsSection.showBranchInfo).toBe(false);
     expect(saved.locationsSection.standaloneHeading).toBe('Central Assemblies');
     expect(saved.locationsSection.showDirectoryMetrics).toBe(false);
+    expect(saved.eventsSection.title).toBe('Upcoming Church Calendar');
+    expect(saved.eventsSection.showRecurrenceInfo).toBe(false);
+    expect(saved.eventsSection.ctaButtonLabel).toBe('Go to Portal Calendar');
 
     await supabase.auth.signOut();
     const publicState = await loadPublicWebsiteCmsState({ includeUnpublished: false });
@@ -363,6 +378,9 @@ describe('public website CMS service & super-admin authorization', () => {
     expect(publicState.content.socialGroupsSection.showBranchInfo).toBe(false);
     expect(publicState.content.locationsSection.title).toBe('Our Congregations');
     expect(publicState.content.locationsSection.showDirectoryMetrics).toBe(false);
+    expect(publicState.content.eventsSection.eyebrow).toBe('ANNUAL & WEEKLY GATHERINGS');
+    expect(publicState.content.eventsSection.showRecurrenceInfo).toBe(false);
+    expect(publicState.content.eventsSection.showRegistrationInfo).toBe(true);
   });
 
   test('blocks direct writes to branch_service_schedules and enforces manage_branches scope in RPCs', async () => {

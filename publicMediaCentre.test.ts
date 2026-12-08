@@ -1,0 +1,301 @@
+import { beforeEach, describe, expect, test } from 'bun:test';
+
+const values = new Map<string, string>();
+const memoryStorage = {
+  getItem(key: string) {
+    return values.get(key) ?? null;
+  },
+  setItem(key: string, value: string) {
+    values.set(key, String(value));
+  },
+  removeItem(key: string) {
+    values.delete(key);
+  },
+  clear() {
+    values.clear();
+  },
+  key(index: number) {
+    return [...values.keys()][index] ?? null;
+  },
+  get length() {
+    return values.size;
+  }
+};
+
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: memoryStorage
+});
+
+const { supabase } = await import('./supabaseClient');
+const {
+  isDirectAudioMediaUrl,
+  isDirectVideoMediaUrl,
+  listPublicMediaBroadcasts,
+  listPublicMediaRecordings,
+  parseBroadcastMediaUrl,
+  partitionAndRankPublicStreams,
+  saveChurchStream,
+  saveStreamRecording
+} = await import('./liveBroadcastService');
+const {
+  DEFAULT_PUBLIC_WEBSITE_CMS,
+  loadPublicWebsiteCmsState,
+  savePublicWebsiteCmsContent
+} = await import('./websiteCmsService');
+
+beforeEach(() => {
+  memoryStorage.clear();
+});
+
+async function signInSuperAdmin() {
+  const res = await supabase.auth.signInWithPassword({
+    email: 'admin@faithconnect.church',
+    password: 'password123'
+  });
+  expect(res.error).toBeNull();
+}
+
+describe('Public Media Centre streaming, recordings, and CMS integration', () => {
+  test('parseBroadcastMediaUrl preserves youtube.com by default and uses youtube-nocookie.com when privacyEnhanced is true', () => {
+    const standard = parseBroadcastMediaUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'youtube');
+    expect(standard.valid).toBe(true);
+    expect(standard.embedUrl).toBe('https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0');
+
+    const privacy = parseBroadcastMediaUrl('https://youtu.be/dQw4w9WgXcQ', 'youtube', {
+      privacyEnhanced: true
+    });
+    expect(privacy.valid).toBe(true);
+    expect(privacy.embedUrl).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0');
+    expect(privacy.watchUrl).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    expect(privacy.suggestedThumbnailUrl).toBe('https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+
+    const unsafe = parseBroadcastMediaUrl('javascript:alert(1)', 'youtube', { privacyEnhanced: true });
+    expect(unsafe.valid).toBe(false);
+
+    expect(isDirectVideoMediaUrl('https://cdn.example.org/sermons/sunday-service.mp4?v=1')).toBe(true);
+    expect(isDirectVideoMediaUrl('javascript:alert(1)')).toBe(false);
+    expect(isDirectAudioMediaUrl('https://cdn.example.org/audio/message.mp3')).toBe(true);
+    expect(isDirectAudioMediaUrl('https://youtube.com/watch?v=dQw4w9WgXcQ')).toBe(false);
+  });
+
+  test('anonymous public RPCs expose only sanitized public broadcasts and published ready recordings', async () => {
+    await signInSuperAdmin();
+
+    const mainLive = await saveChurchStream({
+      branch_id: 'branch-1',
+      title: 'Main Sanctuary Sunday Worship',
+      description: 'Live worship from Headquarters',
+      platform: 'youtube',
+      privacy: 'public',
+      status: 'live',
+      embed_url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+      scheduled_start: '2026-12-08T09:00:00.000Z'
+    });
+
+    const membersOnlyLive = await saveChurchStream({
+      branch_id: 'branch-1',
+      title: 'Members-Only Workers Meeting',
+      description: 'Private internal session',
+      platform: 'youtube',
+      privacy: 'members_only',
+      status: 'live',
+      embed_url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+      scheduled_start: '2026-12-08T08:00:00.000Z'
+    });
+
+    const cancelledPublic = await saveChurchStream({
+      branch_id: 'branch-1',
+      title: 'Cancelled Outreach Broadcast',
+      description: 'Should stay hidden',
+      platform: 'youtube',
+      privacy: 'public',
+      status: 'cancelled',
+      embed_url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+      scheduled_start: '2026-12-07T09:00:00.000Z'
+    });
+
+    const endedReplay = await saveChurchStream({
+      branch_id: 'branch-2',
+      title: 'Midweek Faith Clinic Replay',
+      description: 'Archived Wednesday service',
+      platform: 'youtube',
+      privacy: 'public',
+      status: 'ended',
+      embed_url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+      scheduled_start: '2026-12-04T18:00:00.000Z'
+    });
+
+    await saveStreamRecording({
+      stream_id: endedReplay.id,
+      recording_title: 'Part 1 - Full Service',
+      provider: 'manual_url',
+      playback_url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+      status: 'ready',
+      duration_seconds: 3420,
+      is_published: true
+    });
+
+    await saveStreamRecording({
+      stream_id: endedReplay.id,
+      recording_title: 'Unpublished Draft Cut',
+      provider: 'manual_url',
+      playback_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      status: 'ready',
+      duration_seconds: 1200,
+      is_published: false
+    });
+
+    await supabase.auth.signOut();
+
+    const rawBroadcastsRes = await supabase.rpc('get_public_media_broadcasts');
+    expect(rawBroadcastsRes.error).toBeNull();
+    const rawRows = (rawBroadcastsRes.data || []) as any[];
+    expect(rawRows.some(r => r.id === mainLive.id)).toBe(true);
+    expect(rawRows.some(r => r.id === endedReplay.id)).toBe(true);
+    expect(rawRows.some(r => r.id === membersOnlyLive.id)).toBe(false);
+    expect(rawRows.some(r => r.id === cancelledPublic.id)).toBe(false);
+    rawRows.forEach(r => {
+      expect(r.last_error).toBeUndefined();
+      expect(r.livekit_room_name).toBeUndefined();
+      expect(r.livekit_last_webhook_at).toBeUndefined();
+    });
+
+    const rawRecsRes = await supabase.rpc('get_public_media_recordings');
+    expect(rawRecsRes.error).toBeNull();
+    const rawRecs = (rawRecsRes.data || []) as any[];
+    expect(rawRecs.some(r => r.stream_id === endedReplay.id && r.recording_title === 'Part 1 - Full Service')).toBe(true);
+    expect(rawRecs.some(r => r.recording_title === 'Unpublished Draft Cut')).toBe(false);
+    rawRecs.forEach(r => {
+      expect(r.storage_path).toBeUndefined();
+      expect(r.created_by_profile_id).toBeUndefined();
+      expect(r.metadata).toBeUndefined();
+    });
+
+    const broadcasts = await listPublicMediaBroadcasts();
+    const recordings = await listPublicMediaRecordings();
+    expect(broadcasts.some(b => b.id === mainLive.id)).toBe(true);
+    expect(recordings.some(r => r.stream_id === endedReplay.id)).toBe(true);
+  });
+
+  test('partitionAndRankPublicStreams enforces all_branches main-first ranking vs main_branch_only filter', () => {
+    const branches = [
+      { id: 'b-main', is_main_branch: true },
+      { id: 'b-east', is_main_branch: false }
+    ];
+    const base = {
+      description: '',
+      platform: 'youtube' as const,
+      privacy: 'public' as const,
+      visibility: 'public' as const,
+      embed_url: 'https://www.youtube.com/embed/M7lc1UVf-VE',
+      stream_url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+      view_count: 0
+    };
+
+    const streams = [
+      {
+        ...base,
+        id: 'live-east',
+        branch_id: 'b-east',
+        title: 'East Branch Live',
+        status: 'live' as const,
+        scheduled_start: '2026-12-08T08:00:00Z',
+        started_at: '2026-12-08T08:05:00Z'
+      },
+      {
+        ...base,
+        id: 'live-main',
+        branch_id: 'b-main',
+        title: 'Main Branch Live',
+        status: 'live' as const,
+        scheduled_start: '2026-12-08T07:30:00Z',
+        started_at: '2026-12-08T07:35:00Z'
+      },
+      {
+        ...base,
+        id: 'upcoming-later',
+        branch_id: 'b-main',
+        title: 'Later Service',
+        status: 'scheduled' as const,
+        scheduled_start: '2026-12-12T10:00:00Z'
+      },
+      {
+        ...base,
+        id: 'upcoming-sooner',
+        branch_id: null,
+        title: 'Sooner Combined Service',
+        status: 'scheduled' as const,
+        scheduled_start: '2026-12-09T18:00:00Z'
+      },
+      {
+        ...base,
+        id: 'ended-no-media',
+        branch_id: 'b-main',
+        title: 'Ended Without Replay',
+        status: 'ended' as const,
+        embed_url: '',
+        stream_url: '',
+        scheduled_start: '2026-12-01T10:00:00Z'
+      },
+      {
+        ...base,
+        id: 'ended-with-url',
+        branch_id: 'b-east',
+        title: 'Ended With Replay',
+        status: 'ended' as const,
+        scheduled_start: '2026-12-02T10:00:00Z',
+        ended_at: '2026-12-02T12:00:00Z'
+      }
+    ];
+
+    const allBranches = partitionAndRankPublicStreams(streams, {
+      liveScope: 'all_branches',
+      branches
+    });
+    expect(allBranches.liveStreams.map(s => s.id)).toEqual(['live-main', 'live-east']);
+    expect(allBranches.upcomingStreams.map(s => s.id)).toEqual(['upcoming-sooner', 'upcoming-later']);
+    expect(allBranches.archivedStreams.map(s => s.id)).toEqual(['ended-with-url']);
+
+    const mainOnly = partitionAndRankPublicStreams(streams, {
+      liveScope: 'main_branch_only',
+      branches
+    });
+    expect(mainOnly.liveStreams.map(s => s.id)).toEqual(['live-main']);
+    expect(mainOnly.upcomingStreams.map(s => s.id)).toEqual(['upcoming-sooner', 'upcoming-later']);
+    expect(mainOnly.archivedStreams).toHaveLength(0);
+  });
+
+  test('persists mediaSection CMS configuration and broadcast display toggles', async () => {
+    await signInSuperAdmin();
+
+    const nextCms = structuredClone(DEFAULT_PUBLIC_WEBSITE_CMS);
+    nextCms.mediaSection = {
+      eyebrow: 'SANCTUARY MEDIA',
+      title: 'Live Broadcasts & Sermon Archive',
+      lead: 'Join Main Sanctuary or branch livestreams online.',
+      liveScope: 'main_branch_only',
+      showLiveSection: true,
+      showUpcomingBroadcasts: false,
+      showRecentSermons: true,
+      showAudioResources: true,
+      enableShareButton: false,
+      offlineStandbyNote: 'Broadcasts go live every Sunday at 8:30 AM.',
+      ctaTitle: 'Join Interactive Fellowship',
+      ctaBody: 'Sign in to pray live and participate.',
+      ctaButtonLabel: 'Enter Portal'
+    };
+
+    const saved = await savePublicWebsiteCmsContent(nextCms);
+    expect(saved.mediaSection.liveScope).toBe('main_branch_only');
+    expect(saved.mediaSection.showUpcomingBroadcasts).toBe(false);
+    expect(saved.mediaSection.enableShareButton).toBe(false);
+    expect(saved.mediaSection.ctaButtonLabel).toBe('Enter Portal');
+
+    await supabase.auth.signOut();
+    const publicState = await loadPublicWebsiteCmsState({ includeUnpublished: false });
+    expect(publicState.content.mediaSection.title).toBe('Live Broadcasts & Sermon Archive');
+    expect(publicState.content.mediaSection.liveScope).toBe('main_branch_only');
+    expect(publicState.content.mediaSection.showUpcomingBroadcasts).toBe(false);
+  });
+});

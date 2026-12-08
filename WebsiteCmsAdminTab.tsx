@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
+  CalendarDays,
   CheckCircle2,
   Church,
   Edit,
@@ -21,6 +22,7 @@ import {
   Newspaper,
   PlayCircle,
   Plus,
+  Radio,
   RefreshCw,
   Save,
   ShieldAlert,
@@ -58,6 +60,7 @@ import {
   getChurchProfile,
   sanitizeChurchLogoUrl
 } from './churchProfileService';
+import { projectEventToNextUpcomingCycle } from './eventAccountService';
 
 type CmsSectionTab = 'home' | 'leadership' | 'groups_locations' | 'about' | 'media_news' | 'contact_giving';
 
@@ -88,6 +91,8 @@ interface WebsiteCmsAdminTabProps {
   isSuperAdmin: boolean;
   onOpenMinistries?: () => void;
   onOpenLocations?: () => void;
+  onOpenEvents?: () => void;
+  onOpenStreaming?: () => void;
 }
 
 type LeaderDraft = {
@@ -108,7 +113,9 @@ type LeaderDraft = {
 export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
   isSuperAdmin,
   onOpenMinistries,
-  onOpenLocations
+  onOpenLocations,
+  onOpenEvents,
+  onOpenStreaming
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<CmsSectionTab>('home');
   const [cms, setCms] = useState<PublicWebsiteCmsContent>(() =>
@@ -120,7 +127,11 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
     socialGroups: 0,
     districts: 0,
     branches: 0,
-    publicSchedules: 0
+    publicSchedules: 0,
+    upcomingEvents: 0,
+    liveBroadcasts: 0,
+    scheduledBroadcasts: 0,
+    replayBroadcasts: 0
   });
   const [loading, setLoading] = useState(true);
   const [savingCms, setSavingCms] = useState(false);
@@ -151,13 +162,20 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
     try {
       const readClient: any =
         supabaseMemberIntegrationEnabled && supabaseDataClient ? supabaseDataClient : supabase;
-      const [state, ministriesRes, districtsRes, branchesRes, schedulesRes] = await Promise.all([
-        loadPublicWebsiteCmsState({ includeUnpublished: true }),
-        readClient.from('ministries').select('id,type,entity_type,status'),
-        readClient.from('districts').select('id,status'),
-        readClient.from('church_branches').select('id,status'),
-        readClient.from('branch_service_schedules').select('id,is_active,is_public')
-      ]);
+      const [state, ministriesRes, districtsRes, branchesRes, schedulesRes, eventsRes, streamsRes] =
+        await Promise.all([
+          loadPublicWebsiteCmsState({ includeUnpublished: true }),
+          readClient.from('ministries').select('id,type,entity_type,status'),
+          readClient.from('districts').select('id,status'),
+          readClient.from('church_branches').select('id,status'),
+          readClient.from('branch_service_schedules').select('id,is_active,is_public'),
+          readClient
+            .from('events')
+            .select(
+              'id,status,start_time,end_time,recurrence,recurrence_config,recurrence_nth,recurrence_weekday,excluded_months,recurrence_pattern'
+            ),
+          readClient.from('streams').select('id,status,visibility')
+        ]);
       setCms(state.content);
       setLeaders(state.leaders);
       setLeadersSource(state.leadersSource);
@@ -167,11 +185,25 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
       const activeDistricts = ((districtsRes.data || []) as any[]).filter(d => !d.status || d.status === 'active').length;
       const activeBranches = ((branchesRes.data || []) as any[]).filter(b => !b.status || b.status === 'active').length;
       const publicSchedules = ((schedulesRes.data || []) as any[]).filter(s => s.is_active && s.is_public).length;
+      const nowMs = Date.now();
+      const upcomingEvents = ((eventsRes.data || []) as any[]).filter(evt =>
+        Boolean(projectEventToNextUpcomingCycle(evt, nowMs))
+      ).length;
+      const publicStreams = ((streamsRes.data || []) as any[]).filter(s => s.visibility === 'public');
+      const liveBroadcasts = publicStreams.filter(s => s.status === 'live').length;
+      const scheduledBroadcasts = publicStreams.filter(s => s.status === 'scheduled').length;
+      const replayBroadcasts = publicStreams.filter(
+        s => s.status === 'ended' || s.status === 'archived'
+      ).length;
       setDirectoryCounts({
         socialGroups: activeSocial,
         districts: activeDistricts,
         branches: activeBranches,
-        publicSchedules
+        publicSchedules,
+        upcomingEvents,
+        liveBroadcasts,
+        scheduledBroadcasts,
+        replayBroadcasts
       });
     } catch (err: any) {
       showToast('error', err?.message || 'Unable to load website CMS content.');
@@ -656,7 +688,7 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
           [
             { id: 'home', label: 'Home & Footer', icon: Home },
             { id: 'leadership', label: `Leadership (${leaders.length})`, icon: Users },
-            { id: 'groups_locations', label: 'Groups & Locations', icon: MapPin },
+            { id: 'groups_locations', label: 'Directories & Events', icon: MapPin },
             { id: 'about', label: 'About Us', icon: Info },
             { id: 'media_news', label: `Media & News (${cms.mediaItems.length + cms.newsItems.length})`, icon: Newspaper },
             { id: 'contact_giving', label: 'Contact, Giving & Sub-pages', icon: Mail }
@@ -1603,10 +1635,10 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="space-y-1.5 max-w-2xl">
                     <h3 className="text-base font-black text-slate-900">
-                      How Social Groups &amp; Locations Are Managed
+                      How Public Directories &amp; Events Are Managed
                     </h3>
                     <p className="text-xs text-slate-700 leading-relaxed">
-                      To prevent duplicate data entry and preserve branch permissions, operational records stay in their dedicated modules—<strong>Social Groups</strong> (photos, meeting times, leaders, join requests) live in <strong>Ministries &amp; Fellowships</strong>, and <strong>Districts, Branches, GPS &amp; Service Schedules</strong> live in <strong>Districts &amp; Branches</strong>. Use the CMS controls below to manage public page headings, filters, and visitor calls to action.
+                      To prevent duplicate data entry and preserve branch permissions, operational records stay in their dedicated modules—<strong>Social Groups</strong> live in <strong>Ministries &amp; Fellowships</strong>, <strong>Districts, Branches &amp; Service Schedules</strong> live in <strong>Districts &amp; Branches</strong>, and <strong>Branch, District &amp; General Church Events</strong> live in the <strong>Events</strong> workspace. Use the CMS controls below to manage public page headings, display toggles, and visitor calls to action.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -1625,10 +1657,21 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                       <button
                         type="button"
                         onClick={onOpenLocations}
-                        className="min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[40px] px-4 py-2 bg-white hover:bg-slate-50 border border-indigo-200 text-indigo-800 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <MapPin size={14} />
                         <span>Manage Districts &amp; Branches ({directoryCounts.branches})</span>
+                        <ArrowRight size={13} />
+                      </button>
+                    )}
+                    {onOpenEvents && (
+                      <button
+                        type="button"
+                        onClick={onOpenEvents}
+                        className="min-h-[40px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <CalendarDays size={14} />
+                        <span>Manage Events &amp; Calendar ({directoryCounts.upcomingEvents})</span>
                         <ArrowRight size={13} />
                       </button>
                     )}
@@ -1989,6 +2032,184 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Events Page CMS Framing */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 text-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-base font-black text-slate-900">Events Page (/events)</h3>
+                    <p className="text-xs text-slate-500">
+                      Live operational source: <strong>{directoryCounts.upcomingEvents}</strong> active or recurring upcoming programmes across Branch, District, and General Church tiers.
+                    </p>
+                  </div>
+                  <Link
+                    to="/events"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline shrink-0"
+                  >
+                    <span>Preview /events</span>
+                    <ExternalLink size={13} />
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Section Eyebrow</label>
+                    <input
+                      type="text"
+                      value={cms.eventsSection.eyebrow}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          eventsSection: { ...prev.eventsSection, eyebrow: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Section Title</label>
+                    <input
+                      type="text"
+                      value={cms.eventsSection.title}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          eventsSection: { ...prev.eventsSection, title: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1.5">Introduction Copy</label>
+                    <textarea
+                      rows={2}
+                      value={cms.eventsSection.lead}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          eventsSection: { ...prev.eventsSection, lead: e.target.value }
+                        }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-5 pt-1">
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.eventsSection.showDirectoryMetrics}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          eventsSection: {
+                            ...prev.eventsSection,
+                            showDirectoryMetrics: e.target.checked
+                          }
+                        }))
+                      }
+                    />
+                    <span>Show directory metrics summary strip</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.eventsSection.showFilters}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          eventsSection: {
+                            ...prev.eventsSection,
+                            showFilters: e.target.checked
+                          }
+                        }))
+                      }
+                    />
+                    <span>Show search, level, district, branch &amp; category filters</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.eventsSection.showRecurrenceInfo}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          eventsSection: {
+                            ...prev.eventsSection,
+                            showRecurrenceInfo: e.target.checked
+                          }
+                        }))
+                      }
+                    />
+                    <span>Show recurring schedule frequency</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.eventsSection.showRegistrationInfo}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          eventsSection: {
+                            ...prev.eventsSection,
+                            showRegistrationInfo: e.target.checked
+                          }
+                        }))
+                      }
+                    />
+                    <span>Show attendance &amp; seat capacity info</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Bottom Callout Heading</label>
+                    <input
+                      type="text"
+                      value={cms.eventsSection.ctaTitle}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          eventsSection: { ...prev.eventsSection, ctaTitle: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Callout Button Label</label>
+                    <input
+                      type="text"
+                      value={cms.eventsSection.ctaButtonLabel}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          eventsSection: { ...prev.eventsSection, ctaButtonLabel: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1.5">Bottom Callout Description</label>
+                    <textarea
+                      rows={2}
+                      value={cms.eventsSection.ctaBody}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          eventsSection: { ...prev.eventsSection, ctaBody: e.target.value }
+                        }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -2158,6 +2379,236 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
           {/* TAB 4: MEDIA & NEWS */}
           {activeSubTab === 'media_news' && (
             <div className="space-y-5">
+              {/* Media Centre & Live Broadcasts Integration */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 text-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                      <Radio size={18} className="text-rose-600" />
+                      <span>Media Centre (/media) &amp; Live Broadcasts</span>
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Live operational feed: <strong>{directoryCounts.liveBroadcasts}</strong> live now,{' '}
+                      <strong>{directoryCounts.scheduledBroadcasts}</strong> scheduled, and{' '}
+                      <strong>{directoryCounts.replayBroadcasts}</strong> archived/replay public streams.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    {onOpenStreaming && (
+                      <button
+                        type="button"
+                        onClick={onOpenStreaming}
+                        className="min-h-[36px] px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Radio size={13} />
+                        <span>Manage Live Broadcasts</span>
+                      </button>
+                    )}
+                    <Link
+                      to="/media"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline px-2 py-1.5"
+                    >
+                      <span>Preview /media</span>
+                      <ExternalLink size={13} />
+                    </Link>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Section Eyebrow</label>
+                    <input
+                      type="text"
+                      value={cms.mediaSection.eyebrow}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, eyebrow: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Section Title</label>
+                    <input
+                      type="text"
+                      value={cms.mediaSection.title}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, title: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1.5">Introduction Copy</label>
+                    <textarea
+                      rows={2}
+                      value={cms.mediaSection.lead}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, lead: e.target.value }
+                        }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Public Live Broadcast Scope</label>
+                    <select
+                      value={cms.mediaSection.liveScope}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: {
+                            ...prev.mediaSection,
+                            liveScope:
+                              e.target.value === 'main_branch_only' ? 'main_branch_only' : 'all_branches'
+                          }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    >
+                      <option value="all_branches">All branches (Main Branch prioritized first)</option>
+                      <option value="main_branch_only">Main Branch &amp; church-wide broadcasts only</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Offline Standby Message</label>
+                    <input
+                      type="text"
+                      value={cms.mediaSection.offlineStandbyNote}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, offlineStandbyNote: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-5 pt-1">
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.mediaSection.showLiveSection}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, showLiveSection: e.target.checked }
+                        }))
+                      }
+                    />
+                    <span>Show Live Now / Standby Stage</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.mediaSection.showUpcomingBroadcasts}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, showUpcomingBroadcasts: e.target.checked }
+                        }))
+                      }
+                    />
+                    <span>Show Upcoming Live Services</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.mediaSection.showRecentSermons}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, showRecentSermons: e.target.checked }
+                        }))
+                      }
+                    />
+                    <span>Show Recent Sermons &amp; Replays</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.mediaSection.showAudioResources}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, showAudioResources: e.target.checked }
+                        }))
+                      }
+                    />
+                    <span>Show Audio &amp; Study Notes</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.mediaSection.enableShareButton}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, enableShareButton: e.target.checked }
+                        }))
+                      }
+                    />
+                    <span>Enable Share Service button</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Bottom Callout Heading</label>
+                    <input
+                      type="text"
+                      value={cms.mediaSection.ctaTitle}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, ctaTitle: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1.5">Callout Button Label</label>
+                    <input
+                      type="text"
+                      value={cms.mediaSection.ctaButtonLabel}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, ctaButtonLabel: e.target.value }
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1.5">Bottom Callout Description</label>
+                    <textarea
+                      rows={2}
+                      value={cms.mediaSection.ctaBody}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, ctaBody: e.target.value }
+                        }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Sermons & Media */}
               <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 text-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">

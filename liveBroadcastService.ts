@@ -167,10 +167,14 @@ export function isSafeHttpUrl(rawUrl: string | null | undefined): boolean {
  */
 export function parseBroadcastMediaUrl(
   rawUrl: string | null | undefined,
-  platformHint?: Stream['platform']
+  platformHint?: Stream['platform'],
+  options?: { privacyEnhanced?: boolean }
 ): ParsedBroadcastMedia {
   const trimmed = (rawUrl || '').trim();
   const fallbackPlatform: Stream['platform'] = platformHint || 'youtube';
+  const youtubeEmbedOrigin = options?.privacyEnhanced
+    ? 'https://www.youtube-nocookie.com'
+    : 'https://www.youtube.com';
 
   if (!trimmed) {
     return {
@@ -229,7 +233,7 @@ export function parseBroadcastMediaUrl(
         valid: true,
         error: null,
         detectedPlatform: 'youtube',
-        embedUrl: `https://www.youtube.com/embed/${videoId}?rel=0`,
+        embedUrl: `${youtubeEmbedOrigin}/embed/${videoId}?rel=0`,
         watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
         suggestedThumbnailUrl: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`
       };
@@ -241,7 +245,7 @@ export function parseBroadcastMediaUrl(
         valid: true,
         error: null,
         detectedPlatform: 'youtube',
-        embedUrl: `https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(channelParam)}`,
+        embedUrl: `${youtubeEmbedOrigin}/embed/live_stream?channel=${encodeURIComponent(channelParam)}`,
         watchUrl: `https://www.youtube.com/channel/${encodeURIComponent(channelParam)}/live`,
         suggestedThumbnailUrl: null
       };
@@ -253,7 +257,7 @@ export function parseBroadcastMediaUrl(
         valid: true,
         error: null,
         detectedPlatform: 'youtube',
-        embedUrl: `https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(channelId)}`,
+        embedUrl: `${youtubeEmbedOrigin}/embed/live_stream?channel=${encodeURIComponent(channelId)}`,
         watchUrl: `https://www.youtube.com/channel/${encodeURIComponent(channelId)}/live`,
         suggestedThumbnailUrl: null
       };
@@ -427,6 +431,136 @@ export async function getStreamById(streamId: string): Promise<Stream | null> {
 
   if (error) throw error;
   return data ? normalizeStreamRow(data) : null;
+}
+
+export function isDirectVideoMediaUrl(rawUrl: string | null | undefined): boolean {
+  const trimmed = (rawUrl || '').trim();
+  if (!isSafeHttpUrl(trimmed)) return false;
+  return /\.(mp4|webm|mov|m4v|ogv)(\?.*)?$/i.test(trimmed);
+}
+
+export function isDirectAudioMediaUrl(rawUrl: string | null | undefined): boolean {
+  const trimmed = (rawUrl || '').trim();
+  if (!isSafeHttpUrl(trimmed)) return false;
+  return /\.(mp3|wav|ogg|m4a|aac|flac|opus)(\?.*)?$/i.test(trimmed);
+}
+
+export interface PublicMediaBroadcastFeedOptions {
+  liveScope?: 'all_branches' | 'main_branch_only';
+  branches?: Array<{ id: string; is_main_branch?: boolean }>;
+  recordingsByStream?: Record<string, StreamRecording[]>;
+}
+
+export interface PartitionedPublicMediaStreams {
+  liveStreams: Stream[];
+  upcomingStreams: Stream[];
+  archivedStreams: Stream[];
+}
+
+export function partitionAndRankPublicStreams(
+  streams: Stream[],
+  options?: PublicMediaBroadcastFeedOptions
+): PartitionedPublicMediaStreams {
+  const branches = options?.branches || [];
+  const mainBranchIds = new Set(branches.filter(b => Boolean(b.is_main_branch)).map(b => b.id));
+  const scope = options?.liveScope === 'main_branch_only' ? 'main_branch_only' : 'all_branches';
+
+  const matchesScope = (stream: Stream) => {
+    const visibility = stream.visibility || stream.privacy || 'public';
+    if (visibility !== 'public') return false;
+    if (scope === 'main_branch_only') {
+      return !stream.branch_id || mainBranchIds.has(stream.branch_id);
+    }
+    return true;
+  };
+
+  const priorityScore = (stream: Stream) => {
+    if (stream.branch_id && mainBranchIds.has(stream.branch_id)) return 0;
+    if (!stream.branch_id) return 1;
+    return 2;
+  };
+
+  const scoped = streams.filter(matchesScope);
+
+  const liveStreams = scoped
+    .filter(s => s.status === 'live')
+    .sort((a, b) => {
+      const pDiff = priorityScore(a) - priorityScore(b);
+      if (pDiff !== 0) return pDiff;
+      return (
+        Date.parse(b.started_at || b.scheduled_start || '') -
+        Date.parse(a.started_at || a.scheduled_start || '')
+      );
+    });
+
+  const upcomingStreams = scoped
+    .filter(s => s.status === 'scheduled')
+    .sort((a, b) => Date.parse(a.scheduled_start || '') - Date.parse(b.scheduled_start || ''));
+
+  const recordingsMap = options?.recordingsByStream || {};
+  const archivedStreams = scoped
+    .filter(s => {
+      if (s.status === 'archived') return true;
+      if (s.status === 'ended') {
+        const hasRec = (recordingsMap[s.id] || []).some(r => Boolean(r.playback_url));
+        const hasUrl = isSafeHttpUrl(s.stream_url || s.embed_url);
+        return hasRec || hasUrl;
+      }
+      return false;
+    })
+    .sort((a, b) => {
+      const aMs = Date.parse(a.ended_at || a.started_at || a.scheduled_start || '') || 0;
+      const bMs = Date.parse(b.ended_at || b.started_at || b.scheduled_start || '') || 0;
+      return bMs - aMs;
+    });
+
+  return { liveStreams, upcomingStreams, archivedStreams };
+}
+
+export async function listPublicMediaBroadcasts(clientOverride?: any): Promise<Stream[]> {
+  const client = clientOverride || getStreamReadClient();
+  const rpcRes = await client.rpc('get_public_media_broadcasts');
+  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+    return rpcRes.data
+      .map(normalizeStreamRow)
+      .filter((s: Stream) => (s.visibility || s.privacy) === 'public' && s.status !== 'cancelled');
+  }
+
+  // Fallback to safe non-sensitive public columns if RPC is unavailable in an unmigrated env.
+  const extendedRes = await client
+    .from('streams')
+    .select(
+      'id, branch_id, title, description, platform, visibility, status, broadcast_mode, stream_url, thumbnail_url, scheduled_start, started_at, ended_at, view_count, event_id, event_occurrence_date, recording_status'
+    )
+    .eq('visibility', 'public')
+    .in('status', ['live', 'scheduled', 'ended', 'archived'])
+    .order('scheduled_start', { ascending: true });
+
+  if (!extendedRes.error && Array.isArray(extendedRes.data)) {
+    return extendedRes.data.map(normalizeStreamRow);
+  }
+
+  // Minimal baseline schema fallback (in case extended stream columns aren't migrated yet)
+  const baselineRes = await client
+    .from('streams')
+    .select('id, branch_id, title, description, platform, visibility, status, stream_url, thumbnail_url, scheduled_start, started_at, ended_at')
+    .eq('visibility', 'public')
+    .in('status', ['live', 'scheduled', 'ended'])
+    .order('scheduled_start', { ascending: true });
+
+  if (baselineRes.error || !Array.isArray(baselineRes.data)) return [];
+  return baselineRes.data.map(normalizeStreamRow);
+}
+
+export async function listPublicMediaRecordings(clientOverride?: any): Promise<StreamRecording[]> {
+  const client = clientOverride || getStreamReadClient();
+  const rpcRes = await client.rpc('get_public_media_recordings');
+  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+    return rpcRes.data
+      .filter((row: any) => isSafeHttpUrl(row?.playback_url))
+      .map(normalizeStreamRecordingRow);
+  }
+  return [];
 }
 
 export async function listLinkableEvents(): Promise<ChurchEvent[]> {

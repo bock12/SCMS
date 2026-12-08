@@ -45,7 +45,9 @@ const {
 const {
   resolveEventLevel,
   getEventLevelMeta,
-  generateEventOccurrences
+  generateEventOccurrences,
+  projectEventToNextUpcomingCycle,
+  formatEventRecurrenceSummary
 } = await import('./eventAccountService');
 
 beforeEach(async () => {
@@ -292,5 +294,56 @@ describe('Three-Tier Organizational Event Levels', () => {
     );
     expect(churchOccs.length).toBeGreaterThanOrEqual(2);
     expect(churchOccs.every(o => o.event_level === 'church' && o.district_id === null)).toBe(true);
+  });
+
+  test('projectEventToNextUpcomingCycle advances past recurring events cleanly without DB writes and filters expired one-time or cancelled events', () => {
+    const referenceNowMs = Date.parse('2026-12-08T12:00:00.000Z');
+
+    const pastWeekly: ChurchEvent = {
+      id: 'evt-past-weekly',
+      title: 'Sunday Worship Service',
+      category: 'Worship Service',
+      target_audience: 'All Members',
+      start_time: '2026-11-29T09:00:00.000Z',
+      end_time: '2026-11-29T11:30:00.000Z',
+      branch_id: 'branch-1',
+      district_id: 'dist-1',
+      event_level: 'branch',
+      is_virtual: true,
+      organizer_name: 'Worship Team',
+      description: 'Weekly worship.',
+      status: 'upcoming',
+      registered_count: 120,
+      recurrence: 'weekly'
+    };
+
+    const projectedWeekly = projectEventToNextUpcomingCycle(pastWeekly, referenceNowMs);
+    expect(projectedWeekly).not.toBeNull();
+    expect(new Date(projectedWeekly!.start_time).getTime()).toBeGreaterThan(referenceNowMs);
+    expect(projectedWeekly!.status).toBe('upcoming');
+    expect(projectedWeekly!.event_level).toBe('branch');
+
+    const pastOneTime: ChurchEvent = {
+      ...pastWeekly,
+      id: 'evt-past-onetime',
+      recurrence: 'one_time'
+    };
+    expect(projectEventToNextUpcomingCycle(pastOneTime, referenceNowMs)).toBeNull();
+
+    const cancelledRecurring: ChurchEvent = {
+      ...pastWeekly,
+      id: 'evt-cancelled',
+      status: 'cancelled'
+    };
+    expect(projectEventToNextUpcomingCycle(cancelledRecurring, referenceNowMs)).toBeNull();
+
+    expect(formatEventRecurrenceSummary({ recurrence: 'one_time' })).toBe('One-time programme');
+    expect(
+      formatEventRecurrenceSummary({
+        recurrence: 'weekly',
+        start_time: '2026-12-06T09:00:00.000Z',
+        end_time: '2026-12-06T11:30:00.000Z'
+      })
+    ).toBe('Weekly');
   });
 });

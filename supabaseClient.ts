@@ -2821,6 +2821,95 @@ export const supabase = {
       saveLocalDatabase(localDb);
       return { data: nextCount, error: null };
     }
+
+    if (functionName === 'get_public_media_broadcasts') {
+      const publicStatusOrder: Record<string, number> = {
+        live: 0,
+        scheduled: 1,
+        ended: 2,
+        archived: 3
+      };
+      const rows = (localDb.streams || [])
+        .filter((s: any) => {
+          const vis = s.visibility || s.privacy || 'public';
+          return vis === 'public' && ['live', 'scheduled', 'ended', 'archived'].includes(String(s.status || ''));
+        })
+        .map((s: any) => {
+          const rawUrl = String(s.stream_url || s.embed_url || '').trim();
+          const safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+          const rawThumb = String(s.thumbnail_url || '').trim();
+          const safeThumb = /^https?:\/\//i.test(rawThumb) ? rawThumb : null;
+          return {
+            id: s.id,
+            branch_id: s.branch_id ?? null,
+            title: s.title || 'Untitled Broadcast',
+            description: s.description || '',
+            platform: s.platform || 'youtube',
+            privacy: 'public',
+            visibility: 'public',
+            status: s.status || 'scheduled',
+            broadcast_mode: s.broadcast_mode || 'external_embed',
+            embed_url: safeUrl,
+            stream_url: safeUrl,
+            thumbnail_url: safeThumb,
+            scheduled_start: s.scheduled_start || new Date().toISOString(),
+            started_at: s.started_at ?? null,
+            ended_at: s.ended_at ?? null,
+            view_count: Number(s.view_count || 0),
+            event_id: s.event_id ?? null,
+            event_occurrence_date: s.event_occurrence_date ?? null,
+            stage_enabled: Boolean(s.stage_enabled),
+            recording_status: s.recording_status || 'none'
+          };
+        })
+        .sort((a: any, b: any) => {
+          const ordDiff = (publicStatusOrder[a.status] ?? 9) - (publicStatusOrder[b.status] ?? 9);
+          if (ordDiff !== 0) return ordDiff;
+          if (a.status === 'scheduled') {
+            return String(a.scheduled_start).localeCompare(String(b.scheduled_start));
+          }
+          const aTime = String(a.ended_at || a.started_at || a.scheduled_start || '');
+          const bTime = String(b.ended_at || b.started_at || b.scheduled_start || '');
+          return bTime.localeCompare(aTime);
+        });
+      return { data: rows, error: null };
+    }
+
+    if (functionName === 'get_public_media_recordings') {
+      const publicStreamsById = new Map<string, any>(
+        (localDb.streams || [])
+          .filter((s: any) => {
+            const vis = s.visibility || s.privacy || 'public';
+            return vis === 'public' && ['live', 'ended', 'archived'].includes(String(s.status || ''));
+          })
+          .map((s: any) => [s.id, s])
+      );
+      const rows = (localDb.stream_recordings || [])
+        .filter((r: any) => {
+          if (!r.is_published) return false;
+          if (!['ready', 'archived'].includes(String(r.status || ''))) return false;
+          const playbackUrl = String(r.playback_url || '').trim();
+          if (!/^https?:\/\//i.test(playbackUrl)) return false;
+          return publicStreamsById.has(r.stream_id);
+        })
+        .map((r: any) => ({
+          id: r.id,
+          stream_id: r.stream_id,
+          recording_title: r.recording_title || 'Recorded Broadcast',
+          provider: r.provider || 'manual_url',
+          playback_url: String(r.playback_url || '').trim(),
+          status: r.status || 'ready',
+          duration_seconds:
+            r.duration_seconds !== null && r.duration_seconds !== undefined ? Number(r.duration_seconds) : null,
+          started_at: r.started_at || r.created_at || new Date().toISOString(),
+          ended_at: r.ended_at ?? null,
+          is_published: true
+        }))
+        .sort((a: any, b: any) =>
+          String(b.ended_at || b.started_at || '').localeCompare(String(a.ended_at || a.started_at || ''))
+        );
+      return { data: rows, error: null };
+    }
     if (
       !actor ||
       !actor.auth_user_id ||

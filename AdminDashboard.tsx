@@ -416,6 +416,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
               isSuperAdmin={Boolean(resolution?.isSuperAdmin)}
               onOpenMinistries={() => setTab('ministries')}
               onOpenLocations={() => setTab('multitenant')}
+              onOpenEvents={() => setTab('events')}
+              onOpenStreaming={() => setTab('streaming')}
             />
           )}
           {currentTab === 'settings' && (

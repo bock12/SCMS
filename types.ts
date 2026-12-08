@@ -1362,6 +1362,35 @@ export interface PublicWebsiteLocationsSectionConfig {
   visitCtaButtonLabel: string;
 }
 
+export interface PublicWebsiteEventsSectionConfig {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  showDirectoryMetrics: boolean;
+  showFilters: boolean;
+  showRecurrenceInfo: boolean;
+  showRegistrationInfo: boolean;
+  ctaTitle: string;
+  ctaBody: string;
+  ctaButtonLabel: string;
+}
+
+export interface PublicWebsiteMediaSectionConfig {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  liveScope: 'all_branches' | 'main_branch_only';
+  showLiveSection: boolean;
+  showUpcomingBroadcasts: boolean;
+  showRecentSermons: boolean;
+  showAudioResources: boolean;
+  enableShareButton: boolean;
+  offlineStandbyNote: string;
+  ctaTitle: string;
+  ctaBody: string;
+  ctaButtonLabel: string;
+}
+
 export interface PublicWebsiteCmsContent {
   siteBranding: PublicWebsiteSiteBranding;
   pageSubtitles: Record<PublicWebsitePageKey, string>;
@@ -1373,6 +1402,8 @@ export interface PublicWebsiteCmsContent {
   leadershipSection: PublicWebsiteLeadershipSectionConfig;
   socialGroupsSection: PublicWebsiteSocialGroupsSectionConfig;
   locationsSection: PublicWebsiteLocationsSectionConfig;
+  eventsSection: PublicWebsiteEventsSectionConfig;
+  mediaSection: PublicWebsiteMediaSectionConfig;
   mediaItems: PublicWebsiteMediaItem[];
   newsItems: PublicWebsiteNewsItem[];
   contact: PublicWebsiteContactConfig;

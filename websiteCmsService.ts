@@ -193,6 +193,35 @@ export const DEFAULT_PUBLIC_WEBSITE_CMS: PublicWebsiteCmsContent = {
     visitCtaBody: 'Have questions about accessibility, children’s ministry, or connecting with a local pastor before arriving? Our church office is happy to welcome you.',
     visitCtaButtonLabel: 'Contact Church Office'
   },
+  eventsSection: {
+    eyebrow: 'CHURCH LIFE',
+    title: 'Upcoming events',
+    lead: 'Explore General Church conferences and retreats, District combined programmes, and local Branch services across Faith Healing Bible Church.',
+    showDirectoryMetrics: true,
+    showFilters: true,
+    showRecurrenceInfo: true,
+    showRegistrationInfo: true,
+    ctaTitle: 'Want personalised branch and district reminders?',
+    ctaBody: 'Sign in to the SCMS Member Portal to RSVP for conferences, view your branch calendar, and receive service schedule alerts.',
+    ctaButtonLabel: 'Open Member Calendar'
+  },
+  mediaSection: {
+    eyebrow: 'WATCH & LISTEN',
+    title: 'Live & On-Demand Media Centre',
+    lead: 'Join our live worship broadcasts directly on the website, preview upcoming scheduled services, and revisit recorded sermons, audio messages, and Bible study guides.',
+    liveScope: 'all_branches',
+    showLiveSection: true,
+    showUpcomingBroadcasts: true,
+    showRecentSermons: true,
+    showAudioResources: true,
+    enableShareButton: true,
+    offlineStandbyNote:
+      'No branch broadcast is live right now. Join us at our next scheduled service time or watch recent sermons below.',
+    ctaTitle: 'Join interactive sanctuary fellowship',
+    ctaBody:
+      'Sign in to the SCMS Portal for live service chat, prayer requests, interactive stage ministry, and member-only fellowships.',
+    ctaButtonLabel: 'Open Sanctuary Portal'
+  },
   mediaItems: [],
   newsItems: [],
   contact: {
@@ -642,6 +671,31 @@ export function mergePublicWebsiteCmsWithDefaults(
       showSearchFilter: input.locationsSection?.showSearchFilter !== false,
       showServiceTimes: input.locationsSection?.showServiceTimes !== false,
       showDirectoryMetrics: input.locationsSection?.showDirectoryMetrics !== false
+    },
+    eventsSection: {
+      ...DEFAULT_PUBLIC_WEBSITE_CMS.eventsSection,
+      ...(input.eventsSection && typeof input.eventsSection === 'object'
+        ? input.eventsSection
+        : {}),
+      showDirectoryMetrics: input.eventsSection?.showDirectoryMetrics !== false,
+      showFilters: input.eventsSection?.showFilters !== false,
+      showRecurrenceInfo: input.eventsSection?.showRecurrenceInfo !== false,
+      showRegistrationInfo: input.eventsSection?.showRegistrationInfo !== false
+    },
+    mediaSection: {
+      ...DEFAULT_PUBLIC_WEBSITE_CMS.mediaSection,
+      ...(input.mediaSection && typeof input.mediaSection === 'object'
+        ? input.mediaSection
+        : {}),
+      liveScope:
+        input.mediaSection?.liveScope === 'main_branch_only'
+          ? 'main_branch_only'
+          : 'all_branches',
+      showLiveSection: input.mediaSection?.showLiveSection !== false,
+      showUpcomingBroadcasts: input.mediaSection?.showUpcomingBroadcasts !== false,
+      showRecentSermons: input.mediaSection?.showRecentSermons !== false,
+      showAudioResources: input.mediaSection?.showAudioResources !== false,
+      enableShareButton: input.mediaSection?.enableShareButton !== false
     },
     mediaItems: sanitizeMediaItems(input.mediaItems),
     newsItems: sanitizeNewsItems(input.newsItems),

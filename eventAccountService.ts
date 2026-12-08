@@ -590,7 +590,8 @@ export const calculateNextRecurrenceDate = (
   startTimeISO: string,
   endTimeISO: string,
   recurrence?: EventRecurrence,
-  eventObj?: Partial<ChurchEvent>
+  eventObj?: Partial<ChurchEvent>,
+  referenceNowMs?: number
 ): { nextStartISO: string; nextEndISO: string; formattedNextStart: string; patternNote: string } => {
   if (!recurrence || recurrence === 'one_time') {
     const sDate = new Date(startTimeISO);
@@ -604,14 +605,16 @@ export const calculateNextRecurrenceDate = (
 
   const startDate = new Date(startTimeISO);
   const endDate = new Date(endTimeISO);
-  const now = new Date();
+  const now = new Date(
+    typeof referenceNowMs === 'number' && Number.isFinite(referenceNowMs) ? referenceNowMs : Date.now()
+  );
 
   // Duration in milliseconds
   const durationMs = Math.max(0, endDate.getTime() - startDate.getTime());
   const hours = isNaN(startDate.getTime()) ? 10 : startDate.getHours();
   const minutes = isNaN(startDate.getTime()) ? 0 : startDate.getMinutes();
 
-  let nextStart = new Date(isNaN(startDate.getTime()) ? Date.now() : startDate.getTime());
+  let nextStart = new Date(isNaN(startDate.getTime()) ? now.getTime() : startDate.getTime());
 
   // Determine recurrence rules
   const { nth, weekday, excludedMonths } = parseRecurrenceRules(eventObj?.recurrence_pattern, eventObj);
@@ -732,6 +735,65 @@ export const calculateNextRecurrenceDate = (
     formattedNextStart,
     patternNote
   };
+};
+
+/**
+ * Pure read-only helper for public visitors and read-only views:
+ * Projects recurring events whose stored base timestamp has elapsed forward to their next active cycle
+ * in memory without attempting database writes. Cancelled/completed or past one-time events return null.
+ */
+export const projectEventToNextUpcomingCycle = (
+  event: ChurchEvent | null | undefined,
+  nowMs: number = Date.now()
+): ChurchEvent | null => {
+  if (!event) return null;
+  if (event.status === 'cancelled' || event.status === 'completed') {
+    return null;
+  }
+
+  const endMs = new Date(event.end_time || event.start_time).getTime();
+  if (!Number.isNaN(endMs) && endMs >= nowMs) {
+    return event;
+  }
+
+  if (event.recurrence && event.recurrence !== 'one_time') {
+    const projected = calculateNextRecurrenceDate(
+      event.start_time,
+      event.end_time,
+      event.recurrence,
+      event,
+      nowMs
+    );
+    return {
+      ...event,
+      start_time: projected.nextStartISO,
+      end_time: projected.nextEndISO,
+      next_occurrence: projected.nextStartISO,
+      status: 'upcoming'
+    };
+  }
+
+  return null;
+};
+
+export const formatEventRecurrenceSummary = (
+  event: Partial<ChurchEvent> | null | undefined
+): string => {
+  if (!event?.recurrence || event.recurrence === 'one_time') {
+    return 'One-time programme';
+  }
+  if (event.recurrence_pattern && event.recurrence_pattern.trim()) {
+    return event.recurrence_pattern.trim();
+  }
+  const referenceMs = event.start_time ? Date.parse(event.start_time) : Date.now();
+  const { patternNote } = calculateNextRecurrenceDate(
+    event.start_time || new Date().toISOString(),
+    event.end_time || event.start_time || new Date().toISOString(),
+    event.recurrence,
+    event,
+    Number.isFinite(referenceMs) ? referenceMs - 1000 : Date.now()
+  );
+  return patternNote.replace(/\s*\(\+[^)]+\)$/, '').trim() || 'Recurring programme';
 };
 
 export const advanceRecurringEventDate = async (event: ChurchEvent): Promise<ChurchEvent> => {
