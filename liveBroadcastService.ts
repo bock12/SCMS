@@ -441,8 +441,12 @@ export function isDirectVideoMediaUrl(rawUrl: string | null | undefined): boolea
 
 export function isDirectAudioMediaUrl(rawUrl: string | null | undefined): boolean {
   const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return false;
+  if (/^data:audio\/(mpeg|mp3|mp4|x-m4a|aac|wav|x-wav|ogg|opus|webm|flac);base64,[A-Za-z0-9+/]+={0,2}$/i.test(trimmed)) {
+    return true;
+  }
   if (!isSafeHttpUrl(trimmed)) return false;
-  return /\.(mp3|wav|ogg|m4a|aac|flac|opus)(\?.*)?$/i.test(trimmed);
+  return /\.(mp3|wav|ogg|m4a|aac|flac|opus|webm)(\?.*)?$/i.test(trimmed);
 }
 
 export interface PublicMediaBroadcastFeedOptions {

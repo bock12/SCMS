@@ -13,12 +13,14 @@ import {
   EyeOff,
   FileText,
   Globe,
+  Headphones,
   HeartHandshake,
   Home,
   Image as ImageIcon,
   Info,
   Mail,
   MapPin,
+  Music,
   Newspaper,
   PlayCircle,
   Plus,
@@ -33,6 +35,7 @@ import {
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import { supabaseDataClient, supabaseMemberIntegrationEnabled } from './supabaseIntegration';
+import { isDirectAudioMediaUrl } from './liveBroadcastService';
 import type {
   Profile,
   PublicWebsiteCmsContent,
@@ -51,9 +54,11 @@ import {
   optimizeCmsImageFile,
   optimizeCmsLogoFile,
   PRESET_LEADER_PORTRAITS,
+  sanitizeCmsMediaUrl,
   savePublicWebsiteCmsContent,
   savePublicWebsiteLeaderProfile,
-  deletePublicWebsiteLeaderProfile
+  deletePublicWebsiteLeaderProfile,
+  uploadCmsAudioFile
 } from './websiteCmsService';
 import {
   DEFAULT_CHURCH_PROFILE,
@@ -363,6 +368,47 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
     }
   };
 
+  const handleAudioFileUpload = async (
+    itemId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setUploadingImageTarget(`audio-${itemId}`);
+    try {
+      const uploaded = await uploadCmsAudioFile(file);
+      const baseTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      setCms(prev => ({
+        ...prev,
+        mediaSection: { ...prev.mediaSection, showAudioResources: true },
+        mediaItems: prev.mediaItems.map(item =>
+          item.id === itemId
+            ? {
+                ...item,
+                title: item.title.trim() ? item.title : baseTitle,
+                media_type: 'audio',
+                media_url: uploaded.url,
+                duration: uploaded.duration || item.duration || '',
+                file_size_bytes: uploaded.fileSizeBytes
+              }
+            : item
+        )
+      }));
+      showToast(
+        'success',
+        uploaded.storageMode === 'supabase'
+          ? 'Audio file uploaded to church storage. Click Save Website Content to publish to /media.'
+          : 'Audio message ready. Click Save Website Content to publish to /media.'
+      );
+    } catch (err: any) {
+      showToast('error', err?.message || 'Unable to upload audio file.');
+    } finally {
+      input.value = '';
+      setUploadingImageTarget(null);
+    }
+  };
+
   const handleLeaderPortraitUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
@@ -568,6 +614,27 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
       is_published: true
     };
     setCms(prev => ({ ...prev, mediaItems: [nextItem, ...prev.mediaItems] }));
+  };
+
+  const addAudioMessageItem = () => {
+    const nextItem: PublicWebsiteMediaItem = {
+      id: `audio-${Date.now()}`,
+      title: '',
+      speaker: '',
+      series: '',
+      published_date: new Date().toISOString().slice(0, 10),
+      media_type: 'audio',
+      media_url: '',
+      thumbnail_url: '',
+      summary: '',
+      duration: '',
+      is_published: true
+    };
+    setCms(prev => ({
+      ...prev,
+      mediaSection: { ...prev.mediaSection, showAudioResources: true },
+      mediaItems: [nextItem, ...prev.mediaItems]
+    }));
   };
 
   const addNewsItem = () => {
@@ -2609,16 +2676,299 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                 </div>
               </div>
 
-              {/* Sermons & Media */}
+              {/* Dedicated Audio Messages & Podcasts Publisher */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 text-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                      <Headphones size={18} className="text-rose-700" />
+                      <span>
+                        Audio Messages &amp; Podcasts (
+                        {cms.mediaItems.filter(m => m.media_type === 'audio').length})
+                      </span>
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Upload MP3/M4A/WAV audio files or paste podcast stream links to publish directly in the Audio Messages panel on /media.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 self-start">
+                    <button
+                      type="button"
+                      onClick={addAudioMessageItem}
+                      className="min-h-[38px] px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus size={14} />
+                      <span>Add Audio Message</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveAllCms()}
+                      disabled={savingCms || loading}
+                      className="min-h-[38px] px-3.5 py-2 bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Save size={14} />
+                      <span>{savingCms ? 'Publishing...' : 'Publish Audio Messages'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {!cms.mediaSection.showAudioResources && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      The “Show Audio &amp; Study Notes” toggle is currently off, so audio messages are hidden on /media.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, showAudioResources: true }
+                        }))
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-amber-900 text-white font-bold cursor-pointer"
+                    >
+                      Show on /media
+                    </button>
+                  </div>
+                )}
+
+                {cms.mediaItems.filter(m => m.media_type === 'audio').length === 0 ? (
+                  <div className="p-6 text-center rounded-xl bg-slate-50 border border-dashed border-slate-200 text-slate-500 space-y-2">
+                    <p className="font-semibold text-slate-700">No audio messages published yet.</p>
+                    <p>Click “Add Audio Message” to upload an MP3/M4A sermon recording or attach an external audio link.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {cms.mediaItems
+                      .filter(m => m.media_type === 'audio')
+                      .map((item, idx) => {
+                        const cleanAudioUrl = sanitizeCmsMediaUrl(item.media_url);
+                        const isDirectAudio = isDirectAudioMediaUrl(cleanAudioUrl);
+                        const isUploadingThisAudio = uploadingImageTarget === `audio-${item.id}`;
+                        return (
+                          <div key={item.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 font-mono font-bold text-slate-600 tabular-nums">
+                                <Music size={13} className="text-rose-700" />
+                                <span>Audio Message #{idx + 1}</span>
+                              </span>
+                              <div className="flex items-center gap-3">
+                                <label className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={item.is_published !== false}
+                                    onChange={e =>
+                                      setCms(prev => ({
+                                        ...prev,
+                                        mediaItems: prev.mediaItems.map(m =>
+                                          m.id === item.id ? { ...m, is_published: e.target.checked } : m
+                                        )
+                                      }))
+                                    }
+                                  />
+                                  <span>Published on /media</span>
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCms(prev => ({
+                                      ...prev,
+                                      mediaItems: prev.mediaItems.filter(m => m.id !== item.id)
+                                    }))
+                                  }
+                                  className="text-rose-600 hover:text-rose-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 size={13} />
+                                  <span>Remove</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                              <div className="sm:col-span-2">
+                                <label className="font-bold text-slate-700 block mb-1">Message Title *</label>
+                                <input
+                                  type="text"
+                                  placeholder="e.g. Faith in Action"
+                                  value={item.title}
+                                  onChange={e =>
+                                    setCms(prev => ({
+                                      ...prev,
+                                      mediaItems: prev.mediaItems.map(m =>
+                                        m.id === item.id ? { ...m, title: e.target.value } : m
+                                      )
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl font-bold"
+                                />
+                              </div>
+                              <div>
+                                <label className="font-bold text-slate-700 block mb-1">Speaker</label>
+                                <input
+                                  type="text"
+                                  placeholder="e.g. Pastor Sarah Johnson"
+                                  value={item.speaker}
+                                  onChange={e =>
+                                    setCms(prev => ({
+                                      ...prev,
+                                      mediaItems: prev.mediaItems.map(m =>
+                                        m.id === item.id ? { ...m, speaker: e.target.value } : m
+                                      )
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl"
+                                />
+                              </div>
+                              <div>
+                                <label className="font-bold text-slate-700 block mb-1">Date</label>
+                                <input
+                                  type="date"
+                                  value={item.published_date}
+                                  onChange={e =>
+                                    setCms(prev => ({
+                                      ...prev,
+                                      mediaItems: prev.mediaItems.map(m =>
+                                        m.id === item.id ? { ...m, published_date: e.target.value } : m
+                                      )
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl tabular-nums"
+                                />
+                              </div>
+                              <div>
+                                <label className="font-bold text-slate-700 block mb-1">Duration (mm:ss)</label>
+                                <input
+                                  type="text"
+                                  placeholder="e.g. 28:15"
+                                  value={item.duration || ''}
+                                  onChange={e =>
+                                    setCms(prev => ({
+                                      ...prev,
+                                      mediaItems: prev.mediaItems.map(m =>
+                                        m.id === item.id ? { ...m, duration: e.target.value } : m
+                                      )
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl tabular-nums"
+                                />
+                              </div>
+                              <div>
+                                <label className="font-bold text-slate-700 block mb-1">Series / Teaching Track</label>
+                                <input
+                                  type="text"
+                                  placeholder="e.g. Sunday Audio Sermons"
+                                  value={item.series}
+                                  onChange={e =>
+                                    setCms(prev => ({
+                                      ...prev,
+                                      mediaItems: prev.mediaItems.map(m =>
+                                        m.id === item.id ? { ...m, series: e.target.value } : m
+                                      )
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl"
+                                />
+                              </div>
+                              <div className="sm:col-span-2 lg:col-span-3">
+                                <label className="font-bold text-slate-700 block mb-1">
+                                  Audio File Upload or Direct Audio Link (.mp3 / .m4a / .wav / Podcast URL)
+                                </label>
+                                <div className="flex flex-col sm:flex-row gap-2">
+                                  <input
+                                    type="text"
+                                    placeholder="https://.../sermon.mp3 or upload an audio file"
+                                    value={item.media_url.startsWith('data:audio/') ? '[Uploaded Audio File Ready]' : item.media_url}
+                                    onChange={e =>
+                                      setCms(prev => ({
+                                        ...prev,
+                                        mediaItems: prev.mediaItems.map(m =>
+                                          m.id === item.id ? { ...m, media_url: e.target.value } : m
+                                        )
+                                      }))
+                                    }
+                                    readOnly={item.media_url.startsWith('data:audio/')}
+                                    className="flex-1 min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl font-mono"
+                                  />
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <label className="min-h-[38px] px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                                      <Upload size={13} />
+                                      <span>{isUploadingThisAudio ? 'Uploading...' : 'Upload Audio'}</span>
+                                      <input
+                                        type="file"
+                                        accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac"
+                                        onChange={e => void handleAudioFileUpload(item.id, e)}
+                                        disabled={isUploadingThisAudio}
+                                        className="sr-only"
+                                      />
+                                    </label>
+                                    {item.media_url && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCms(prev => ({
+                                            ...prev,
+                                            mediaItems: prev.mediaItems.map(m =>
+                                              m.id === item.id
+                                                ? { ...m, media_url: '', file_size_bytes: undefined }
+                                                : m
+                                            )
+                                          }))
+                                        }
+                                        className="min-h-[38px] px-2.5 py-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 rounded-xl font-bold cursor-pointer"
+                                      >
+                                        Clear
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                              <div>
+                                <label className="font-bold text-slate-700 block mb-1">Notes / Summary</label>
+                                <input
+                                  type="text"
+                                  placeholder="Optional Scripture or short note"
+                                  value={item.summary}
+                                  onChange={e =>
+                                    setCms(prev => ({
+                                      ...prev,
+                                      mediaItems: prev.mediaItems.map(m =>
+                                        m.id === item.id ? { ...m, summary: e.target.value } : m
+                                      )
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl"
+                                />
+                              </div>
+                            </div>
+
+                            {cleanAudioUrl && isDirectAudio && (
+                              <div className="pt-2 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center gap-3">
+                                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider shrink-0">
+                                  Audio Preview
+                                </span>
+                                <audio controls preload="metadata" src={cleanAudioUrl} className="w-full h-9" />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+
+              {/* Video Sermons & Study Notes */}
               <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 text-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                   <div>
                     <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
                       <PlayCircle size={18} className="text-indigo-600" />
-                      <span>Sermons &amp; Media Library ({cms.mediaItems.length})</span>
+                      <span>
+                        Video Sermons &amp; Study Notes (
+                        {cms.mediaItems.filter(m => m.media_type !== 'audio').length})
+                      </span>
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Published messages, video teachings, audio sermons, and study notes shown on /media.
+                      Published video teachings and downloadable study guides shown in Sermon Library and Downloads on /media.
                     </p>
                   </div>
                   <button
@@ -2627,17 +2977,19 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                     className="min-h-[38px] px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer self-start"
                   >
                     <Plus size={14} />
-                    <span>Add Sermon / Media</span>
+                    <span>Add Video / Study Notes</span>
                   </button>
                 </div>
 
-                {cms.mediaItems.length === 0 ? (
+                {cms.mediaItems.filter(m => m.media_type !== 'audio').length === 0 ? (
                   <div className="p-6 text-center rounded-xl bg-slate-50 border border-dashed border-slate-200 text-slate-500">
-                    No media items published yet. Click “Add Sermon / Media” to publish a recording or resource.
+                    No video sermons or study notes added yet. Click “Add Video / Study Notes” to publish one.
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {cms.mediaItems.map((item, idx) => (
+                    {cms.mediaItems
+                      .filter(m => m.media_type !== 'audio')
+                      .map((item, idx) => (
                       <div key={item.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-mono font-bold text-slate-500 tabular-nums">Media #{idx + 1}</span>

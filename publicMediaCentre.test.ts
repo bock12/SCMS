@@ -47,6 +47,7 @@ const {
 const {
   DEFAULT_PUBLIC_WEBSITE_CMS,
   loadPublicWebsiteCmsState,
+  sanitizeCmsMediaUrl,
   savePublicWebsiteCmsContent
 } = await import('./websiteCmsService');
 
@@ -402,5 +403,75 @@ describe('Public Media Centre streaming, recordings, and CMS integration', () =>
     const privateStreamPrayers = await listPublicStreamSharedPrayers(membersOnlyLive.id);
     expect(privateStreamPrayers).toHaveLength(0);
   });
+
+  test('publishes audio messages with duration and sanitizes uploaded or linked audio URLs', async () => {
+    const validDataAudio = 'data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA';
+    expect(isDirectAudioMediaUrl(validDataAudio)).toBe(true);
+    expect(sanitizeCmsMediaUrl(validDataAudio)).toBe(validDataAudio);
+    expect(sanitizeCmsMediaUrl('https://cdn.example.org/sermons/faith.mp3?v=2')).toBe(
+      'https://cdn.example.org/sermons/faith.mp3?v=2'
+    );
+    expect(sanitizeCmsMediaUrl('javascript:alert(1)')).toBe('');
+    expect(sanitizeCmsMediaUrl('data:text/html;base64,PHNjcmlwdD4=')).toBe('');
+
+    await signInSuperAdmin();
+
+    const nextCms = structuredClone(DEFAULT_PUBLIC_WEBSITE_CMS);
+    nextCms.mediaItems = [
+      {
+        id: 'audio-pub-1',
+        title: 'Faith in Action',
+        speaker: 'Pastor Sarah Johnson',
+        series: 'Walking in Grace',
+        published_date: '2026-12-08',
+        media_type: 'audio',
+        media_url: validDataAudio,
+        thumbnail_url: '',
+        summary: 'Sunday evening audio exhortation.',
+        duration: '28:15',
+        file_size_bytes: 204800,
+        is_published: true
+      },
+      {
+        id: 'audio-draft-2',
+        title: 'Unpublished Rehearsal Audio',
+        speaker: 'Choir Director',
+        series: 'Internal',
+        published_date: '2026-12-08',
+        media_type: 'audio',
+        media_url: 'https://cdn.example.org/internal.mp3',
+        thumbnail_url: '',
+        summary: '',
+        duration: '12:00',
+        is_published: false
+      },
+      {
+        id: 'audio-unsafe-3',
+        title: 'Blocked Script Audio',
+        speaker: 'Unknown',
+        series: '',
+        published_date: '2026-12-08',
+        media_type: 'audio',
+        media_url: 'javascript:alert(99)',
+        thumbnail_url: '',
+        summary: '',
+        is_published: true
+      }
+    ];
+
+    const saved = await savePublicWebsiteCmsContent(nextCms);
+    expect(saved.mediaItems.find(m => m.id === 'audio-pub-1')?.duration).toBe('28:15');
+    expect(saved.mediaItems.find(m => m.id === 'audio-pub-1')?.media_url).toBe(validDataAudio);
+    expect(saved.mediaItems.find(m => m.id === 'audio-unsafe-3')?.media_url).toBe('');
+
+    await supabase.auth.signOut();
+    const publicState = await loadPublicWebsiteCmsState({ includeUnpublished: false });
+    const publicAudio = publicState.content.mediaItems.filter(
+      m => m.media_type === 'audio' && m.is_published !== false
+    );
+    expect(publicAudio.some(a => a.id === 'audio-pub-1' && a.duration === '28:15')).toBe(true);
+    expect(publicAudio.some(a => a.id === 'audio-draft-2')).toBe(false);
+  });
 });
+
 

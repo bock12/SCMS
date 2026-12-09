@@ -72,7 +72,8 @@ import {
   PUBLIC_WEBSITE_CMS_UPDATED_EVENT,
   sanitizeCmsImageUrl,
   sanitizeCmsLinkUrl,
-  sanitizeCmsLogoUrl
+  sanitizeCmsLogoUrl,
+  sanitizeCmsMediaUrl
 } from './websiteCmsService';
 import { DEFAULT_CHURCH_PROFILE, getChurchProfile } from './churchProfileService';
 import { normalizeChurchBranch, sanitizeBranchImageUrl } from './branchManagementService';
@@ -320,11 +321,22 @@ function Header({ cms, localChurchLogo }: { cms: PublicWebsiteCmsContent; localC
       </div>
       {open && (
         <nav className="fhbc-mobile-nav" aria-label="Mobile navigation">
-          {NAV.map(([label, path]) => (
-            <Link key={path} to={path} onClick={() => setOpen(false)}>
-              {label}
-            </Link>
-          ))}
+          {NAV.map(([label, path]) => {
+            const isActive =
+              location.pathname === path ||
+              (path === '/locations' &&
+                (location.pathname.startsWith('/locations/') || location.pathname.startsWith('/branches/')));
+            return (
+              <Link
+                key={path}
+                to={path}
+                className={isActive ? 'active' : ''}
+                onClick={() => setOpen(false)}
+              >
+                {label}
+              </Link>
+            );
+          })}
           <Link to="/auth" onClick={() => setOpen(false)}>
             SCMS Portal
           </Link>
@@ -4300,7 +4312,12 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
 
             {/* ROW 2: Sermon Library (Left) + Audio Messages (Right) */}
             {(section.showRecentSermons || section.showAudioResources) && (
-              <section className="fhbc-media-catalog-grid" aria-label="Sermon library and audio messages">
+              <section
+                className={`fhbc-media-catalog-grid ${
+                  !(section.showRecentSermons && section.showAudioResources) ? 'is-single' : ''
+                }`}
+                aria-label="Sermon library and audio messages"
+              >
                 {section.showRecentSermons && (
                   <article id="media-sermon-library" ref={sermonLibraryRef} className="fhbc-media-panel-card">
                     <div className="fhbc-media-panel-head">
@@ -4463,9 +4480,9 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
                                 <strong>{item.title}</strong>
                                 <span>{[item.speaker, item.series].filter(Boolean).join(' · ') || 'Church Audio'}</span>
                               </div>
-                              {item.published_date && (
+                              {(item.duration || item.published_date) && (
                                 <time className="fhbc-media-audio-time tabular-nums">
-                                  {publicDate(item.published_date)}
+                                  {item.duration || publicDate(item.published_date)}
                                 </time>
                               )}
                               <button
@@ -4490,44 +4507,72 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
                       </div>
                     )}
 
-                    {activeAudioItem && (
-                      <div className="fhbc-media-audio-dock">
-                        <div className="fhbc-media-audio-dock-head">
-                          <div>
-                            <strong>Now Listening: {activeAudioItem.title}</strong>
-                            {activeAudioItem.speaker && <span>{activeAudioItem.speaker}</span>}
+                    {activeAudioItem && (() => {
+                      const resolvedAudioUrl = sanitizeCmsMediaUrl(activeAudioItem.media_url);
+                      const directAudio = isDirectAudioMediaUrl(resolvedAudioUrl);
+                      const safeDownloadName = `${activeAudioItem.title
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, '-')
+                        .replace(/^-+|-+$/g, '') || 'sermon-audio'}`;
+                      return (
+                        <div className="fhbc-media-audio-dock">
+                          <div className="fhbc-media-audio-dock-head">
+                            <div>
+                              <strong>Now Listening: {activeAudioItem.title}</strong>
+                              {(activeAudioItem.speaker || activeAudioItem.duration) && (
+                                <span>
+                                  {[activeAudioItem.speaker, activeAudioItem.duration]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setActiveAudioItem(null)}
+                              aria-label="Close audio player"
+                            >
+                              <X size={14} />
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setActiveAudioItem(null)}
-                            aria-label="Close audio player"
-                          >
-                            <X size={14} />
-                          </button>
+                          {directAudio ? (
+                            <>
+                              <audio
+                                key={activeAudioItem.id}
+                                controls
+                                autoPlay
+                                src={resolvedAudioUrl}
+                                className="fhbc-media-audio-player"
+                              />
+                              <div className="fhbc-media-audio-dock-actions">
+                                <a
+                                  href={resolvedAudioUrl}
+                                  download={safeDownloadName}
+                                  target={resolvedAudioUrl.startsWith('http') ? '_blank' : undefined}
+                                  rel={resolvedAudioUrl.startsWith('http') ? 'noreferrer' : undefined}
+                                  className="fhbc-media-audio-ext"
+                                >
+                                  <Download size={13} aria-hidden="true" />
+                                  <span>Download Audio</span>
+                                </a>
+                              </div>
+                            </>
+                          ) : resolvedAudioUrl ? (
+                            <a
+                              href={resolvedAudioUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="fhbc-media-audio-ext"
+                            >
+                              <span>Open External Audio Stream</span>
+                              <ArrowUpRight size={14} aria-hidden="true" />
+                            </a>
+                          ) : (
+                            <p className="fhbc-media-audio-missing">Audio file URL is not attached yet.</p>
+                          )}
                         </div>
-                        {isDirectAudioMediaUrl(sanitizeCmsLinkUrl(activeAudioItem.media_url, '')) ? (
-                          <audio
-                            key={activeAudioItem.id}
-                            controls
-                            autoPlay
-                            src={sanitizeCmsLinkUrl(activeAudioItem.media_url, '')}
-                            className="fhbc-media-audio-player"
-                          />
-                        ) : sanitizeCmsLinkUrl(activeAudioItem.media_url, '') ? (
-                          <a
-                            href={sanitizeCmsLinkUrl(activeAudioItem.media_url, '')}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="fhbc-media-audio-ext"
-                          >
-                            <span>Open External Audio Stream</span>
-                            <ArrowUpRight size={14} aria-hidden="true" />
-                          </a>
-                        ) : (
-                          <p className="fhbc-media-audio-missing">Audio file URL is not attached yet.</p>
-                        )}
-                      </div>
-                    )}
+                      );
+                    })()}
                   </article>
                 )}
               </section>

@@ -32,6 +32,11 @@ const MAX_CMS_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_CMS_IMAGE_DATA_URL_LENGTH = 900_000;
 const ALLOWED_CMS_DATA_IMAGE_URL =
   /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/i;
+const PUBLIC_AUDIO_STORAGE_BUCKET = 'scms-public-audio';
+const MAX_CMS_AUDIO_UPLOAD_BYTES = 50 * 1024 * 1024;
+const MAX_LOCAL_AUDIO_DATA_URL_LENGTH = 4_500_000;
+const ALLOWED_CMS_DATA_AUDIO_URL =
+  /^data:audio\/(mpeg|mp3|mp4|x-m4a|aac|wav|x-wav|ogg|opus|webm|flac);base64,[A-Za-z0-9+/]+={0,2}$/i;
 
 export const PRESET_LEADER_PORTRAITS: Array<{ label: string; url: string }> = [
   { label: 'Senior Pastor Studio Portrait', url: seniorPastorPortrait },
@@ -449,6 +454,138 @@ export function sanitizeCmsLinkUrl(value: unknown, fallback = '/contact'): strin
   return fallback;
 }
 
+export function sanitizeCmsMediaUrl(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed.slice(0, 500);
+  if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 2048);
+  const compact = trimmed.replace(/\s+/g, '');
+  if (ALLOWED_CMS_DATA_AUDIO_URL.test(compact) && compact.length <= MAX_LOCAL_AUDIO_DATA_URL_LENGTH) {
+    return compact;
+  }
+  return '';
+}
+
+function formatAudioDurationSeconds(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  const total = Math.round(seconds);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+async function probeAudioDurationLabel(file: File): Promise<string> {
+  if (typeof Audio === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return '';
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const durationSecs = await new Promise<number>(resolve => {
+      const audio = new Audio();
+      const timer = globalThis.setTimeout(() => resolve(0), 2500);
+      audio.preload = 'metadata';
+      audio.onloadedmetadata = () => {
+        globalThis.clearTimeout(timer);
+        resolve(Number.isFinite(audio.duration) ? audio.duration : 0);
+      };
+      audio.onerror = () => {
+        globalThis.clearTimeout(timer);
+        resolve(0);
+      };
+      audio.src = objectUrl;
+    });
+    return formatAudioDurationSeconds(durationSecs);
+  } catch {
+    return '';
+  } finally {
+    if (typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+}
+
+export async function uploadCmsAudioFile(
+  file: File
+): Promise<{ url: string; duration: string; fileSizeBytes: number; storageMode: 'supabase' | 'local' }> {
+  const mime = (file.type || '').toLowerCase();
+  const fileName = (file.name || '').toLowerCase();
+  const isAudio =
+    mime.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|opus|flac|webm)$/i.test(fileName);
+  if (!isAudio) {
+    throw new Error('Please choose a valid MP3, M4A, WAV, OGG, AAC, or FLAC audio file.');
+  }
+  if (file.size <= 0) {
+    throw new Error('The selected audio file appears to be empty.');
+  }
+  if (file.size > MAX_CMS_AUDIO_UPLOAD_BYTES) {
+    throw new Error('Audio file must be smaller than 50 MB.');
+  }
+
+  const duration = await probeAudioDurationLabel(file);
+
+  if (supabaseAuthEnabled && supabaseDataClient) {
+    const sessionRes = await supabaseDataClient.auth.getSession();
+    if (sessionRes.data?.session) {
+      const safeExt = (fileName.match(/\.([a-z0-9]{2,5})$/i)?.[1] || 'mp3').toLowerCase();
+      const objectPath = `sermons/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+      const uploadRes = await supabaseDataClient.storage
+        .from(PUBLIC_AUDIO_STORAGE_BUCKET)
+        .upload(objectPath, file, {
+          contentType: mime || 'audio/mpeg',
+          upsert: false
+        });
+      if (uploadRes.error) {
+        throw new Error(uploadRes.error.message || 'Unable to upload audio file to church storage.');
+      }
+      const { data: urlData } = supabaseDataClient.storage
+        .from(PUBLIC_AUDIO_STORAGE_BUCKET)
+        .getPublicUrl(objectPath);
+      const publicUrl = sanitizeCmsMediaUrl(urlData?.publicUrl || '');
+      if (!publicUrl) {
+        throw new Error('Audio uploaded, but its public playback URL could not be resolved.');
+      }
+      return {
+        url: publicUrl,
+        duration,
+        fileSizeBytes: file.size,
+        storageMode: 'supabase'
+      };
+    }
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === 'string'
+        ? resolve(reader.result)
+        : reject(new Error('Unable to read audio file.'));
+    reader.onerror = () => reject(new Error('Unable to read audio file.'));
+    reader.readAsDataURL(file);
+  });
+
+  const normalizedMime = mime && mime.startsWith('audio/') ? mime : 'audio/mpeg';
+  const normalizedDataUrl = rawDataUrl.startsWith('data:audio/')
+    ? rawDataUrl
+    : rawDataUrl.replace(/^data:[^;]*;/i, `data:${normalizedMime};`);
+  const sanitized = sanitizeCmsMediaUrl(normalizedDataUrl);
+  if (!sanitized) {
+    throw new Error(
+      'Audio file exceeds local demo storage limit (~3 MB). In production, files up to 50 MB upload to church cloud storage, or paste an external HTTPS audio URL.'
+    );
+  }
+  return {
+    url: sanitized,
+    duration,
+    fileSizeBytes: file.size,
+    storageMode: 'local'
+  };
+}
+
 export async function optimizeCmsImageFile(
   file: File,
   maxDimension = 760
@@ -536,20 +673,32 @@ function sanitizeMediaItems(items: unknown): PublicWebsiteMediaItem[] {
   if (!Array.isArray(items)) return [];
   return items
     .filter(item => item && typeof item === 'object')
-    .map((item: any, idx: number) => ({
-      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `media-${idx + 1}`,
-      title: String(item.title || '').trim(),
-      speaker: String(item.speaker || '').trim(),
-      series: String(item.series || '').trim(),
-      published_date: String(item.published_date || '').trim(),
-      media_type: (['video', 'audio', 'sermon_notes'].includes(item.media_type)
+    .map((item: any, idx: number) => {
+      const mediaType = (['video', 'audio', 'sermon_notes'].includes(item.media_type)
         ? item.media_type
-        : 'video') as PublicWebsiteMediaItem['media_type'],
-      media_url: sanitizeCmsLinkUrl(item.media_url, ''),
-      thumbnail_url: sanitizeCmsImageUrl(item.thumbnail_url),
-      summary: String(item.summary || '').trim(),
-      is_published: item.is_published !== false
-    }))
+        : 'video') as PublicWebsiteMediaItem['media_type'];
+      const cleanedUrl =
+        mediaType === 'audio'
+          ? sanitizeCmsMediaUrl(item.media_url)
+          : sanitizeCmsLinkUrl(item.media_url, '');
+      const duration = typeof item.duration === 'string' ? item.duration.trim().slice(0, 24) : '';
+      const rawSize = Number(item.file_size_bytes);
+      const fileSizeBytes = Number.isFinite(rawSize) && rawSize > 0 ? Math.round(rawSize) : undefined;
+      return {
+        id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `media-${idx + 1}`,
+        title: String(item.title || '').trim(),
+        speaker: String(item.speaker || '').trim(),
+        series: String(item.series || '').trim(),
+        published_date: String(item.published_date || '').trim(),
+        media_type: mediaType,
+        media_url: cleanedUrl,
+        thumbnail_url: sanitizeCmsImageUrl(item.thumbnail_url),
+        summary: String(item.summary || '').trim(),
+        ...(duration ? { duration } : {}),
+        ...(fileSizeBytes ? { file_size_bytes: fileSizeBytes } : {}),
+        is_published: item.is_published !== false
+      };
+    })
     .filter(item => item.title.length > 0);
 }
 

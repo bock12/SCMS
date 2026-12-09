@@ -1287,6 +1287,8 @@ export interface PublicWebsiteMediaItem {
   media_url: string;
   thumbnail_url: string;
   summary: string;
+  duration?: string;
+  file_size_bytes?: number;
   is_published: boolean;
 }
 
