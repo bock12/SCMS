@@ -153,6 +153,7 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
   const logoImageInputRef = useRef<HTMLInputElement | null>(null);
   const heroImageInputRef = useRef<HTMLInputElement | null>(null);
   const welcomeImageInputRef = useRef<HTMLInputElement | null>(null);
+  const aboutImageInputRef = useRef<HTMLInputElement | null>(null);
   const leaderImageInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = (tone: 'success' | 'error', message: string) => {
@@ -317,7 +318,7 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
   };
 
   const handleHeroOrWelcomeUpload = async (
-    target: 'hero' | 'welcome',
+    target: 'hero' | 'welcome' | 'about',
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const input = e.currentTarget;
@@ -325,15 +326,23 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
     if (!file) return;
     setUploadingImageTarget(target);
     try {
-      const { dataUrl } = await optimizeCmsImageFile(file, target === 'hero' ? 1400 : 1000);
+      const { dataUrl } = await optimizeCmsImageFile(file, target === 'hero' ? 1400 : 1100);
       setCms(prev =>
         target === 'hero'
           ? { ...prev, homeHero: { ...prev.homeHero, backgroundImageUrl: dataUrl } }
-          : { ...prev, homeWelcome: { ...prev.homeWelcome, imageUrl: dataUrl } }
+          : target === 'about'
+            ? { ...prev, about: { ...prev.about, imageUrl: dataUrl } }
+            : { ...prev, homeWelcome: { ...prev.homeWelcome, imageUrl: dataUrl } }
       );
       showToast(
         'success',
-        `${target === 'hero' ? 'Hero background' : 'Welcome section'} image ready. Click Save Changes to publish.`
+        `${
+          target === 'hero'
+            ? 'Hero background'
+            : target === 'about'
+              ? 'About Us section'
+              : 'Welcome section'
+        } image ready. Click Save Changes to publish.`
       );
     } catch (err: any) {
       showToast('error', err?.message || 'Unable to process image upload.');
@@ -2007,22 +2016,6 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                   <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={cms.locationsSection.showDirectoryMetrics}
-                      onChange={e =>
-                        setCms(prev => ({
-                          ...prev,
-                          locationsSection: {
-                            ...prev.locationsSection,
-                            showDirectoryMetrics: e.target.checked
-                          }
-                        }))
-                      }
-                    />
-                    <span>Show directory metrics summary strip</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
                       checked={cms.locationsSection.showSearchFilter}
                       onChange={e =>
                         setCms(prev => ({
@@ -2169,22 +2162,6 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                   <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={cms.eventsSection.showDirectoryMetrics}
-                      onChange={e =>
-                        setCms(prev => ({
-                          ...prev,
-                          eventsSection: {
-                            ...prev.eventsSection,
-                            showDirectoryMetrics: e.target.checked
-                          }
-                        }))
-                      }
-                    />
-                    <span>Show directory metrics summary strip</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
                       checked={cms.eventsSection.showFilters}
                       onChange={e =>
                         setCms(prev => ({
@@ -2311,6 +2288,50 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                         setCms(prev => ({ ...prev, about: { ...prev.about, title: e.target.value } }))
                       }
                       className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex flex-col sm:flex-row gap-3 items-start sm:items-end">
+                    <div className="flex-1 w-full">
+                      <label className="font-bold text-slate-700 block mb-1.5">
+                        Who We Are Image URL or Upload
+                      </label>
+                      <input
+                        type="text"
+                        value={cms.about.imageUrl || ''}
+                        onChange={e =>
+                          setCms(prev => ({ ...prev, about: { ...prev.about, imageUrl: e.target.value } }))
+                        }
+                        placeholder="https://... or uploaded sanctuary image"
+                        className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono"
+                      />
+                    </div>
+                    <input
+                      ref={aboutImageInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={e => void handleHeroOrWelcomeUpload('about', e)}
+                      className="sr-only"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingImageTarget === 'about'}
+                      onClick={() => aboutImageInputRef.current?.click()}
+                      className="min-h-[40px] px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <Upload size={14} />
+                      <span>{uploadingImageTarget === 'about' ? 'Processing...' : 'Upload'}</span>
+                    </button>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1.5">Image Caption (optional)</label>
+                    <input
+                      type="text"
+                      value={cms.about.imageCaption || ''}
+                      onChange={e =>
+                        setCms(prev => ({ ...prev, about: { ...prev.about, imageCaption: e.target.value } }))
+                      }
+                      placeholder="United in worship & fellowship"
+                      className="w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                     />
                   </div>
                   <div className="sm:col-span-2">

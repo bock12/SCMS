@@ -1253,6 +1253,8 @@ export interface PublicWebsiteAboutConfig {
   eyebrow: string;
   title: string;
   history: string;
+  imageUrl?: string;
+  imageCaption?: string;
   vision: string;
   mission: string;
   values: PublicWebsiteAboutValue[];
@@ -1356,6 +1358,7 @@ export interface PublicWebsiteLocationsSectionConfig {
   eyebrow: string;
   title: string;
   lead: string;
+  heroImageUrl?: string;
   standaloneHeading: string;
   standaloneSubtext: string;
   showSearchFilter: boolean;

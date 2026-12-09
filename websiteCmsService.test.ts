@@ -181,6 +181,8 @@ describe('public website CMS service & super-admin authorization', () => {
     const nextCms = structuredClone(DEFAULT_PUBLIC_WEBSITE_CMS);
     nextCms.homeHero.titleHighlight = 'Grace & Truth';
     nextCms.about.vision = 'Building prayerful congregations across every district.';
+    nextCms.about.imageUrl = 'https://cdn.example.org/sanctuary-fellowship.jpg';
+    nextCms.about.imageCaption = 'Gathered together in prayer and Scripture';
     nextCms.contact.email = 'pastoral@faithhealingbiblechurch.org';
     nextCms.mediaItems = [
       {
@@ -220,6 +222,7 @@ describe('public website CMS service & super-admin authorization', () => {
 
     const savedCms = await savePublicWebsiteCmsContent(nextCms);
     expect(savedCms.homeHero.titleHighlight).toBe('Grace & Truth');
+    expect(savedCms.about.imageUrl).toBe('https://cdn.example.org/sanctuary-fellowship.jpg');
     expect(savedCms.mediaItems).toHaveLength(1);
 
     // Seed starter leaders, then add an unpublished draft leader and update an existing one
@@ -245,11 +248,13 @@ describe('public website CMS service & super-admin authorization', () => {
     expect(adminView.leadersSource).toBe('database');
     expect(adminView.leaders.some(l => l.id === draftLeader.id)).toBe(true);
     expect(adminView.content.about.vision).toBe('Building prayerful congregations across every district.');
+    expect(adminView.content.about.imageCaption).toBe('Gathered together in prayer and Scripture');
 
     // Sign out (public visitor): unpublished leader is excluded by RLS filter
     await supabase.auth.signOut();
     const publicView = await loadPublicWebsiteCmsState({ includeUnpublished: false });
     expect(publicView.content.homeHero.titleHighlight).toBe('Grace & Truth');
+    expect(publicView.content.about.imageUrl).toBe('https://cdn.example.org/sanctuary-fellowship.jpg');
     expect(publicView.content.contact.email).toBe('pastoral@faithhealingbiblechurch.org');
     expect(publicView.leaders.some(l => l.id === draftLeader.id)).toBe(false);
     expect(publicView.leaders).toHaveLength(DEFAULT_PUBLIC_WEBSITE_LEADERS.length);

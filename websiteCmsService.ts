@@ -25,6 +25,7 @@ import missionsDirectorPortrait from './src/assets/images/leader_missions_direct
 import worshipDirectorPortrait from './src/assets/images/leader_worship_director_1796661387069.jpg';
 import nextGenPastorPortrait from './src/assets/images/leader_nextgen_pastor_1796661388073.jpg';
 import stewardshipDirectorPortrait from './src/assets/images/leader_stewardship_director_1796661387913.jpg';
+import aboutChurchFellowshipImg from './src/assets/images/about_church_fellowship_1796851318118.jpg';
 
 export const PUBLIC_WEBSITE_CMS_UPDATED_EVENT = 'public-website-cms-updated';
 
@@ -133,6 +134,8 @@ export const DEFAULT_PUBLIC_WEBSITE_CMS: PublicWebsiteCmsContent = {
     title: 'A church rooted in faith',
     history:
       "Faith Healing Bible Church is a Christ-centred church family committed to sharing the message of Jesus Christ, growing in the knowledge of God's Word and serving people with compassion. Our story is one of faith, prayer, worship and a desire to see lives strengthened through the Gospel.\n\nAs one church family across districts and branches, we seek to remain united in purpose while serving communities through local congregations.",
+    imageUrl: aboutChurchFellowshipImg,
+    imageCaption: 'United in worship & fellowship',
     vision:
       'To be a growing, Christ-centred church family whose faith, love and service bring hope to individuals, families and communities.',
     mission:
@@ -193,7 +196,7 @@ export const DEFAULT_PUBLIC_WEBSITE_CMS: PublicWebsiteCmsContent = {
     standaloneSubtext: 'Additional congregations serving communities directly under central church administration.',
     showSearchFilter: true,
     showServiceTimes: true,
-    showDirectoryMetrics: true,
+    showDirectoryMetrics: false,
     visitCtaTitle: 'Planning your first Sunday visit?',
     visitCtaBody: 'Have questions about accessibility, children’s ministry, or connecting with a local pastor before arriving? Our church office is happy to welcome you.',
     visitCtaButtonLabel: 'Contact Church Office'
@@ -202,7 +205,7 @@ export const DEFAULT_PUBLIC_WEBSITE_CMS: PublicWebsiteCmsContent = {
     eyebrow: 'CHURCH LIFE',
     title: 'Upcoming events',
     lead: 'Explore General Church conferences and retreats, District combined programmes, and local Branch services across Faith Healing Bible Church.',
-    showDirectoryMetrics: true,
+    showDirectoryMetrics: false,
     showFilters: true,
     showRecurrenceInfo: true,
     showRegistrationInfo: true,
@@ -790,6 +793,13 @@ export function mergePublicWebsiteCmsWithDefaults(
     about: {
       ...DEFAULT_PUBLIC_WEBSITE_CMS.about,
       ...(input.about || {}),
+      imageUrl:
+        sanitizeCmsImageUrl(input.about?.imageUrl) ||
+        DEFAULT_PUBLIC_WEBSITE_CMS.about.imageUrl,
+      imageCaption:
+        typeof input.about?.imageCaption === 'string'
+          ? input.about.imageCaption.trim()
+          : DEFAULT_PUBLIC_WEBSITE_CMS.about.imageCaption,
       values:
         Array.isArray(input.about?.values) && input.about.values.length > 0
           ? input.about.values
@@ -819,6 +829,7 @@ export function mergePublicWebsiteCmsWithDefaults(
       ...(input.locationsSection && typeof input.locationsSection === 'object'
         ? input.locationsSection
         : {}),
+      heroImageUrl: sanitizeCmsImageUrl(input.locationsSection?.heroImageUrl) || undefined,
       showSearchFilter: input.locationsSection?.showSearchFilter !== false,
       showServiceTimes: input.locationsSection?.showServiceTimes !== false,
       showDirectoryMetrics: input.locationsSection?.showDirectoryMetrics !== false
