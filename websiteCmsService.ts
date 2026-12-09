@@ -220,6 +220,8 @@ export const DEFAULT_PUBLIC_WEBSITE_CMS: PublicWebsiteCmsContent = {
     showRecentSermons: true,
     showAudioResources: true,
     enableShareButton: true,
+    enableLiveChat: true,
+    enablePrayerRequests: true,
     offlineStandbyNote:
       'No branch broadcast is live right now. Join us at our next scheduled service time or watch recent sermons below.',
     ctaTitle: 'Join interactive sanctuary fellowship',
@@ -844,7 +846,9 @@ export function mergePublicWebsiteCmsWithDefaults(
       showUpcomingBroadcasts: input.mediaSection?.showUpcomingBroadcasts !== false,
       showRecentSermons: input.mediaSection?.showRecentSermons !== false,
       showAudioResources: input.mediaSection?.showAudioResources !== false,
-      enableShareButton: input.mediaSection?.enableShareButton !== false
+      enableShareButton: input.mediaSection?.enableShareButton !== false,
+      enableLiveChat: input.mediaSection?.enableLiveChat !== false,
+      enablePrayerRequests: input.mediaSection?.enablePrayerRequests !== false
     },
     mediaItems: sanitizeMediaItems(input.mediaItems),
     newsItems: sanitizeNewsItems(input.newsItems),

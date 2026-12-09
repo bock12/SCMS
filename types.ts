@@ -211,6 +211,8 @@ export interface Stream {
   event_occurrence_date?: string | null;
   livekit_room_name?: string | null;
   stage_enabled?: boolean;
+  chat_enabled?: boolean;
+  prayer_requests_enabled?: boolean;
   livekit_room_status?: 'idle' | 'active' | 'ended' | 'reconciled_error';
   livekit_active_participants?: number;
   livekit_last_webhook_at?: string | null;
@@ -1387,6 +1389,8 @@ export interface PublicWebsiteMediaSectionConfig {
   showRecentSermons: boolean;
   showAudioResources: boolean;
   enableShareButton: boolean;
+  enableLiveChat?: boolean;
+  enablePrayerRequests?: boolean;
   offlineStandbyNote: string;
   ctaTitle: string;
   ctaBody: string;

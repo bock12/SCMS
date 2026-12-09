@@ -40,6 +40,7 @@ import {
   parseBroadcastMediaUrl,
   saveChurchStream,
   setChurchStreamStatus,
+  setStreamEngagementSettings,
   STREAMS_UPDATED_EVENT,
   subscribeToStreamChannel,
   subscribeToStreamsFeed,
@@ -6395,6 +6396,8 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
   const [formScheduledStart, setFormScheduledStart] = useState(() => toLocalDateTimeInputValue());
   const [formEmbedUrl, setFormEmbedUrl] = useState('');
   const [formThumbnailUrl, setFormThumbnailUrl] = useState('');
+  const [formChatEnabled, setFormChatEnabled] = useState(true);
+  const [formPrayerEnabled, setFormPrayerEnabled] = useState(true);
 
   const parsedPreview = parseBroadcastMediaUrl(formEmbedUrl, formPlatform);
   const selectedLinkedEvent = formEventId ? events.find(ev => ev.id === formEventId) || null : null;
@@ -6471,6 +6474,8 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
     setFormScheduledStart(toLocalDateTimeInputValue(initialStatus === 'archived' ? new Date().toISOString() : undefined));
     setFormEmbedUrl('');
     setFormThumbnailUrl('');
+    setFormChatEnabled(true);
+    setFormPrayerEnabled(true);
     setErrorMsg(null);
     setShowModal(true);
   };
@@ -6488,6 +6493,8 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
     setFormScheduledStart(toLocalDateTimeInputValue(stream.scheduled_start));
     setFormEmbedUrl(stream.stream_url || stream.embed_url || '');
     setFormThumbnailUrl(stream.thumbnail_url || '');
+    setFormChatEnabled(stream.chat_enabled !== false);
+    setFormPrayerEnabled(stream.prayer_requests_enabled !== false);
     setErrorMsg(null);
     setShowModal(true);
   };
@@ -6586,7 +6593,9 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
         thumbnail_url: formThumbnailUrl.trim() || null,
         scheduled_start: scheduledIso,
         event_id: formEventId || null,
-        event_occurrence_date: formEventId ? (formEventOccurrenceDate || null) : null
+        event_occurrence_date: formEventId ? (formEventOccurrenceDate || null) : null,
+        chat_enabled: formChatEnabled,
+        prayer_requests_enabled: formPrayerEnabled
       });
 
       setShowModal(false);
@@ -6864,6 +6873,12 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
                     </span>
                     <span className={stream.stage_enabled ? 'text-indigo-700' : 'text-slate-400'}>
                       {stream.stage_enabled ? 'Live Stage Open' : 'Stage Closed'}
+                    </span>
+                    <span className={stream.chat_enabled !== false ? 'text-emerald-700' : 'text-slate-400'}>
+                      {stream.chat_enabled !== false ? 'Chat On' : 'Chat Off'}
+                    </span>
+                    <span className={stream.prayer_requests_enabled !== false ? 'text-emerald-700' : 'text-slate-400'}>
+                      {stream.prayer_requests_enabled !== false ? 'Prayer On' : 'Prayer Off'}
                     </span>
                   </div>
 
@@ -7275,6 +7290,39 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
                 />
               </div>
 
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                <span className="font-bold text-slate-700 block">Audience Engagement Panels (Media Page &amp; Sanctuary)</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer hover:border-indigo-300">
+                    <input
+                      type="checkbox"
+                      checked={formChatEnabled}
+                      onChange={e => setFormChatEnabled(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span className="min-w-0">
+                      <strong className="block text-slate-800">Enable Live Chat</strong>
+                      <span className="block text-[11px] text-slate-500 font-normal">Show chat feed beside player</span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer hover:border-indigo-300">
+                    <input
+                      type="checkbox"
+                      checked={formPrayerEnabled}
+                      onChange={e => setFormPrayerEnabled(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span className="min-w-0">
+                      <strong className="block text-slate-800">Enable Prayer Requests</strong>
+                      <span className="block text-[11px] text-slate-500 font-normal">Show prayer wall beside player</span>
+                    </span>
+                  </label>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  When both chat and prayer requests are disabled, other concurrent live branch broadcasts are displayed vertically right next to the video player.
+                </p>
+              </div>
+
               <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -7437,6 +7485,22 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
       setNotice(`Broadcast status updated to "${newStatus}".`);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to update broadcast status.');
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleToggleEngagement = async (patch: { chat_enabled?: boolean; prayer_requests_enabled?: boolean }) => {
+    if (!stream || updatingStatus) return;
+    setUpdatingStatus(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const updated = await setStreamEngagementSettings(stream.id, patch);
+      setStream(updated);
+      setNotice('Audience chat & prayer panel settings updated.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to update chat & prayer panel settings.');
     } finally {
       setUpdatingStatus(false);
     }
@@ -7724,6 +7788,41 @@ export const StreamDetailsPage = ({ profile }: { profile: Profile | null }) => {
               >
                 <span>Unpublish from Past Videos</span>
               </button>
+            )}
+            {canManageStreams && (
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <span className="text-[11px] font-bold text-slate-400 uppercase block">Public Media Engagement</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={updatingStatus}
+                    onClick={() => void handleToggleEngagement({ chat_enabled: stream.chat_enabled === false })}
+                    className={`min-h-[38px] px-2.5 py-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer ${
+                      stream.chat_enabled !== false
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Chat: {stream.chat_enabled !== false ? 'Enabled' : 'Disabled'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={updatingStatus}
+                    onClick={() =>
+                      void handleToggleEngagement({
+                        prayer_requests_enabled: stream.prayer_requests_enabled === false
+                      })
+                    }
+                    className={`min-h-[38px] px-2.5 py-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer ${
+                      stream.prayer_requests_enabled !== false
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Prayer: {stream.prayer_requests_enabled !== false ? 'Enabled' : 'Disabled'}
+                  </button>
+                </div>
+              </div>
             )}
           </div>
 

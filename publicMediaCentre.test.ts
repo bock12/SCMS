@@ -41,6 +41,7 @@ const {
   saveChurchStream,
   saveStreamRecording,
   sendStreamChatMessage,
+  setStreamEngagementSettings,
   submitStreamPrayerRequest,
   updateStreamPrayerRequest
 } = await import('./liveBroadcastService');
@@ -471,6 +472,94 @@ describe('Public Media Centre streaming, recordings, and CMS integration', () =>
     );
     expect(publicAudio.some(a => a.id === 'audio-pub-1' && a.duration === '28:15')).toBe(true);
     expect(publicAudio.some(a => a.id === 'audio-draft-2')).toBe(false);
+  });
+
+  test('persists and enforces per-stream chat_enabled and prayer_requests_enabled toggles alongside concurrent multi-branch live streams', async () => {
+    await signInSuperAdmin();
+
+    const { data: adminProfileRow, error: profileErr } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('email', 'admin@faithconnect.church')
+      .single();
+    expect(profileErr).toBeNull();
+    const adminProfile = adminProfileRow as any;
+
+    const mainBranchLive = await saveChurchStream({
+      branch_id: 'branch-1',
+      title: 'Main Sanctuary Sunday Worship',
+      description: 'Headquarters livestream',
+      platform: 'youtube',
+      privacy: 'public',
+      status: 'live',
+      embed_url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+      scheduled_start: '2026-12-09T09:00:00.000Z',
+      chat_enabled: true,
+      prayer_requests_enabled: true
+    });
+
+    const eastBranchLive = await saveChurchStream({
+      branch_id: 'branch-2',
+      title: 'East Branch Revival Service',
+      description: 'Concurrent regional broadcast',
+      platform: 'youtube',
+      privacy: 'public',
+      status: 'live',
+      embed_url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+      scheduled_start: '2026-12-09T09:15:00.000Z',
+      chat_enabled: false,
+      prayer_requests_enabled: false
+    });
+
+    expect(mainBranchLive.chat_enabled).toBe(true);
+    expect(mainBranchLive.prayer_requests_enabled).toBe(true);
+    expect(eastBranchLive.chat_enabled).toBe(false);
+    expect(eastBranchLive.prayer_requests_enabled).toBe(false);
+
+    // Seed visible message and shared prayer on Main, then verify disabled branch blocks writes
+    await sendStreamChatMessage(mainBranchLive.id, adminProfile, 'Main Sanctuary Praise!');
+    await submitStreamPrayerRequest(mainBranchLive.id, 'Praying for peace and healing.', 'shared');
+
+    await expect(
+      sendStreamChatMessage(eastBranchLive.id, adminProfile, 'Blocked while chat is disabled')
+    ).rejects.toThrow(/disabled/i);
+    await expect(
+      submitStreamPrayerRequest(eastBranchLive.id, 'Blocked while prayer requests are disabled', 'shared')
+    ).rejects.toThrow(/disabled/i);
+
+    // Turning off Main Sanctuary chat hides public chat feed while preserving prayer feed
+    const updatedMain = await setStreamEngagementSettings(mainBranchLive.id, {
+      chat_enabled: false,
+      prayer_requests_enabled: true
+    });
+    expect(updatedMain.chat_enabled).toBe(false);
+    expect(updatedMain.prayer_requests_enabled).toBe(true);
+
+    await supabase.auth.signOut();
+
+    const broadcasts = await listPublicMediaBroadcasts();
+    const { liveStreams } = partitionAndRankPublicStreams(broadcasts, {
+      liveScope: 'all_branches',
+      branches: [
+        { id: 'branch-1', is_main_branch: true },
+        { id: 'branch-2', is_main_branch: false }
+      ]
+    });
+    const liveIds = liveStreams.map(s => s.id);
+    expect(liveIds).toContain(mainBranchLive.id);
+    expect(liveIds).toContain(eastBranchLive.id);
+    expect(liveIds.indexOf(mainBranchLive.id)).toBeLessThan(liveIds.indexOf(eastBranchLive.id));
+    expect(liveStreams.find(s => s.id === mainBranchLive.id)?.chat_enabled).toBe(false);
+    expect(liveStreams.find(s => s.id === mainBranchLive.id)?.prayer_requests_enabled).toBe(true);
+    expect(liveStreams.find(s => s.id === eastBranchLive.id)?.chat_enabled).toBe(false);
+    expect(liveStreams.find(s => s.id === eastBranchLive.id)?.prayer_requests_enabled).toBe(false);
+
+    const hiddenChatFeed = await listPublicStreamChatMessages(mainBranchLive.id);
+    expect(hiddenChatFeed).toHaveLength(0);
+
+    const activePrayerFeed = await listPublicStreamSharedPrayers(mainBranchLive.id);
+    expect(activePrayerFeed).toHaveLength(1);
+    expect(activePrayerFeed[0].request_text).toBe('Praying for peace and healing.');
   });
 });
 

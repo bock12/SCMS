@@ -78,6 +78,8 @@ export interface SaveStreamInput {
   scheduled_start: string;
   event_id?: string | null;
   event_occurrence_date?: string | null;
+  chat_enabled?: boolean;
+  prayer_requests_enabled?: boolean;
 }
 
 export interface StreamEventPrefill {
@@ -362,6 +364,8 @@ export function normalizeStreamRow(row: any): Stream {
     event_occurrence_date: row.event_occurrence_date ?? null,
     livekit_room_name: row.livekit_room_name ?? null,
     stage_enabled: Boolean(row.stage_enabled ?? false),
+    chat_enabled: row.chat_enabled !== false,
+    prayer_requests_enabled: row.prayer_requests_enabled !== false,
     livekit_room_status: (row.livekit_room_status || 'idle') as Stream['livekit_room_status'],
     livekit_active_participants: Number(row.livekit_active_participants ?? 0),
     livekit_last_webhook_at: row.livekit_last_webhook_at ?? null,
@@ -534,7 +538,7 @@ export async function listPublicMediaBroadcasts(clientOverride?: any): Promise<S
   const extendedRes = await client
     .from('streams')
     .select(
-      'id, branch_id, title, description, platform, visibility, status, broadcast_mode, stream_url, thumbnail_url, scheduled_start, started_at, ended_at, view_count, event_id, event_occurrence_date, recording_status'
+      'id, branch_id, title, description, platform, visibility, status, broadcast_mode, stream_url, thumbnail_url, scheduled_start, started_at, ended_at, view_count, event_id, event_occurrence_date, chat_enabled, prayer_requests_enabled, recording_status'
     )
     .eq('visibility', 'public')
     .in('status', ['live', 'scheduled', 'ended', 'archived'])
@@ -700,7 +704,10 @@ export async function saveChurchStream(input: SaveStreamInput): Promise<Stream> 
     p_thumbnail_url: resolvedThumbnail,
     p_scheduled_start: input.scheduled_start,
     p_event_id: eventId,
-    p_event_occurrence_date: eventId ? occurrenceDate : null
+    p_event_occurrence_date: eventId ? occurrenceDate : null,
+    p_chat_enabled: typeof input.chat_enabled === 'boolean' ? input.chat_enabled : null,
+    p_prayer_requests_enabled:
+      typeof input.prayer_requests_enabled === 'boolean' ? input.prayer_requests_enabled : null
   });
 
   if (error) throw error;
@@ -1614,6 +1621,29 @@ export async function setStreamStageEnabled(
   }
   emitStreamsUpdated({ action: 'stage_toggled', streamId: updated.id, stageEnabled: updated.stage_enabled });
   emitStreamStageUpdated({ action: 'stage_toggled', streamId: updated.id, stageEnabled: updated.stage_enabled });
+  return updated;
+}
+
+export async function setStreamEngagementSettings(
+  streamId: string,
+  settings: { chat_enabled?: boolean; prayer_requests_enabled?: boolean }
+): Promise<Stream> {
+  const client = getStreamWriteClient();
+  const { data, error } = await client.rpc('set_stream_engagement_settings', {
+    p_stream_id: streamId,
+    p_chat_enabled: typeof settings.chat_enabled === 'boolean' ? settings.chat_enabled : null,
+    p_prayer_requests_enabled:
+      typeof settings.prayer_requests_enabled === 'boolean' ? settings.prayer_requests_enabled : null
+  });
+  if (error) throw error;
+  if (!data) throw new Error('Unable to update broadcast engagement settings.');
+  const updated = normalizeStreamRow(data);
+  emitStreamsUpdated({
+    action: 'engagement_toggled',
+    streamId: updated.id,
+    chatEnabled: updated.chat_enabled,
+    prayerRequestsEnabled: updated.prayer_requests_enabled
+  });
   return updated;
 }
 

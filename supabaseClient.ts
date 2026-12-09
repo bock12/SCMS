@@ -2859,6 +2859,8 @@ export const supabase = {
             event_id: s.event_id ?? null,
             event_occurrence_date: s.event_occurrence_date ?? null,
             stage_enabled: Boolean(s.stage_enabled),
+            chat_enabled: s.chat_enabled !== false,
+            prayer_requests_enabled: s.prayer_requests_enabled !== false,
             recording_status: s.recording_status || 'none'
           };
         })
@@ -2915,7 +2917,12 @@ export const supabase = {
       const { p_stream_id } = args;
       const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
       const vis = stream ? stream.visibility || stream.privacy || 'public' : '';
-      if (!stream || vis !== 'public' || !['live', 'ended', 'archived'].includes(String(stream.status || ''))) {
+      if (
+        !stream ||
+        vis !== 'public' ||
+        !['live', 'ended', 'archived'].includes(String(stream.status || '')) ||
+        stream.chat_enabled === false
+      ) {
         return { data: [], error: null };
       }
       const profilesById = new Map<string, any>((localDb.profiles || []).map((p: any) => [p.id, p]));
@@ -2951,7 +2958,12 @@ export const supabase = {
       const { p_stream_id } = args;
       const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
       const vis = stream ? stream.visibility || stream.privacy || 'public' : '';
-      if (!stream || vis !== 'public' || !['live', 'ended', 'archived'].includes(String(stream.status || ''))) {
+      if (
+        !stream ||
+        vis !== 'public' ||
+        !['live', 'ended', 'archived'].includes(String(stream.status || '')) ||
+        stream.prayer_requests_enabled === false
+      ) {
         return { data: [], error: null };
       }
       const profilesById = new Map<string, any>((localDb.profiles || []).map((p: any) => [p.id, p]));
@@ -4913,7 +4925,9 @@ export const supabase = {
         p_thumbnail_url = null,
         p_scheduled_start = new Date().toISOString(),
         p_event_id = null,
-        p_event_occurrence_date = null
+        p_event_occurrence_date = null,
+        p_chat_enabled = null,
+        p_prayer_requests_enabled = null
       } = args;
 
       const title = String(p_title || '').trim();
@@ -5010,6 +5024,12 @@ export const supabase = {
           event_occurrence_date: eventId ? occurrenceDate : null,
           livekit_room_name: existing.livekit_room_name ?? null,
           stage_enabled: isClosing ? false : Boolean(existing.stage_enabled ?? false),
+          chat_enabled:
+            typeof p_chat_enabled === 'boolean' ? p_chat_enabled : existing.chat_enabled !== false,
+          prayer_requests_enabled:
+            typeof p_prayer_requests_enabled === 'boolean'
+              ? p_prayer_requests_enabled
+              : existing.prayer_requests_enabled !== false,
           livekit_room_status: isClosing && (existing.livekit_room_name || existing.livekit_room_status === 'active')
             ? 'ended'
             : (existing.livekit_room_status || 'idle'),
@@ -5089,6 +5109,9 @@ export const supabase = {
         event_occurrence_date: eventId ? occurrenceDate : null,
         livekit_room_name: null,
         stage_enabled: false,
+        chat_enabled: typeof p_chat_enabled === 'boolean' ? p_chat_enabled : true,
+        prayer_requests_enabled:
+          typeof p_prayer_requests_enabled === 'boolean' ? p_prayer_requests_enabled : true,
         livekit_room_status: 'idle',
         livekit_active_participants: 0,
         peak_concurrent_viewers: 0,
@@ -5338,6 +5361,9 @@ export const supabase = {
       const stream = (localDb.streams || []).find((item: any) => item.id === p_stream_id);
       if (!stream || stream.status !== 'live') {
         return { data: null, error: { code: '42501', message: 'Live chat is open only while the broadcast is live.' } };
+      }
+      if (stream.chat_enabled === false) {
+        return { data: null, error: { code: '42501', message: 'Live chat is disabled for this broadcast.' } };
       }
       const messages = localDb.stream_chat_messages || [];
       let replyPreview: any = null;
@@ -6190,6 +6216,39 @@ export const supabase = {
       return { data: updated, error: null };
     }
 
+    if (functionName === 'set_stream_engagement_settings') {
+      if (!actor) {
+        return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
+      }
+      const { p_stream_id, p_chat_enabled = null, p_prayer_requests_enabled = null } = args;
+      const streams = localDb.streams || [];
+      const existing = streams.find((s: any) => s.id === p_stream_id);
+      if (!existing) {
+        return { data: null, error: { code: 'P0002', message: 'Broadcast not found' } };
+      }
+      const scopeType = existing.branch_id ? 'branch' : 'church';
+      if (!actorCanManageScopeWith(getActorAssignmentsForPermission('manage_streams'), scopeType, existing.branch_id ?? null, null)) {
+        return { data: null, error: { code: '42501', message: 'Insufficient permission to update broadcast engagement settings' } };
+      }
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...existing,
+        chat_enabled: typeof p_chat_enabled === 'boolean' ? p_chat_enabled : existing.chat_enabled !== false,
+        prayer_requests_enabled:
+          typeof p_prayer_requests_enabled === 'boolean'
+            ? p_prayer_requests_enabled
+            : existing.prayer_requests_enabled !== false,
+        updated_at: nowIso
+      };
+      localDb.streams = streams.map((s: any) => (s.id === p_stream_id ? updated : s));
+      saveLocalDatabase(localDb);
+      notifyStreamsFeedListeners('UPDATE', updated, existing);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('church_streams_updated', { detail: { action: 'engagement_toggled', streamId: p_stream_id } }));
+      }
+      return { data: updated, error: null };
+    }
+
     if (functionName === 'list_stream_prayer_requests') {
       if (!actor) {
         return { data: null, error: { code: '42501', message: 'Active member profile is required' } };
@@ -6258,6 +6317,9 @@ export const supabase = {
       }
       if (stream.status === 'cancelled') {
         return { data: null, error: { code: '42501', message: 'Prayer requests cannot be submitted to a cancelled broadcast.' } };
+      }
+      if (stream.prayer_requests_enabled === false) {
+        return { data: null, error: { code: '42501', message: 'Prayer requests are disabled for this broadcast.' } };
       }
       if (!actorCanParticipateInStream(stream)) {
         return { data: null, error: { code: '42501', message: 'Insufficient permission to submit prayer requests on this broadcast.' } };

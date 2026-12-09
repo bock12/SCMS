@@ -3398,7 +3398,7 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
   const [activeSermon, setActiveSermon] = useState<SermonCatalogEntry | null>(null);
   const [activeRecordingId, setActiveRecordingId] = useState<string>('');
 
-  const liveStageRef = useRef<HTMLDivElement | null>(null);
+  const liveStageRef = useRef<HTMLElement | null>(null);
   const sermonLibraryRef = useRef<HTMLElement | null>(null);
   const audioMessagesRef = useRef<HTMLElement | null>(null);
   const downloadsDrawerRef = useRef<HTMLElement | null>(null);
@@ -3524,6 +3524,9 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
   }, []);
 
   const activeLiveStream = liveStreams.find(s => s.id === selectedLiveId) || liveStreams[0] || null;
+  const otherLiveStreams = activeLiveStream
+    ? liveStreams.filter(s => s.id !== activeLiveStream.id)
+    : [];
   const activeLiveBranch = activeLiveStream?.branch_id
     ? branchesById.get(activeLiveStream.branch_id) || null
     : null;
@@ -3595,9 +3598,33 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
   const countdownParts = splitCountdownParts(upcomingCardData?.startIso);
   const calendarParts = getCalendarBoxParts(upcomingCardData?.startIso);
 
-  // Target stream ID for live chat & congregation prayer panel
+  // Target stream ID & engagement toggles for live chat & congregation prayer panel
   const communityStream = activeLiveStream || archivedStreams[0] || upcomingStreams[0] || null;
   const communityStreamKey = communityStream?.id || 'general-fellowship';
+  const engagementSourceStream = activeLiveStream || communityStream;
+  const chatEnabled =
+    section.enableLiveChat !== false &&
+    (engagementSourceStream ? engagementSourceStream.chat_enabled !== false : true);
+  const prayerEnabled =
+    section.enablePrayerRequests !== false &&
+    (engagementSourceStream ? engagementSourceStream.prayer_requests_enabled !== false : true);
+  const showCommunityPanel = chatEnabled || prayerEnabled;
+  const effectiveCommunityTab: 'chat' | 'prayer' =
+    communityTab === 'chat' && !chatEnabled && prayerEnabled
+      ? 'prayer'
+      : communityTab === 'prayer' && !prayerEnabled && chatEnabled
+        ? 'chat'
+        : communityTab;
+  const showUpcomingWidget = section.showUpcomingBroadcasts !== false;
+  const showMiddleOtherLivePanel = !showCommunityPanel && otherLiveStreams.length > 0;
+  const hasMiddleColumn = showCommunityPanel || showMiddleOtherLivePanel;
+  const topGridColumnCount = 1 + (hasMiddleColumn ? 1 : 0) + (showUpcomingWidget ? 1 : 0);
+  const topGridLayoutClass =
+    topGridColumnCount === 1
+      ? 'fhbc-media-top-grid is-single-col'
+      : topGridColumnCount === 2
+        ? 'fhbc-media-top-grid is-two-col'
+        : 'fhbc-media-top-grid';
 
   useEffect(() => {
     let active = true;
@@ -3666,13 +3693,25 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
   ];
 
   useEffect(() => {
-    if (chatScrollRef.current && communityTab === 'chat') {
+    if (chatScrollRef.current && effectiveCommunityTab === 'chat') {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
-  }, [displayedChats.length, communityTab]);
+  }, [displayedChats.length, effectiveCommunityTab]);
+
+  const handleSwitchLiveStream = (streamId: string) => {
+    setSelectedLiveId(streamId);
+    setStandbyPreviewId('');
+    setComposerNotice(null);
+    const params = new URLSearchParams(location.search);
+    params.set('stream', streamId);
+    params.delete('watch');
+    navigate(`/media?${params.toString()}`, { replace: true });
+    liveStageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const handleCommunitySubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!showCommunityPanel) return;
     const text = composerText.trim();
     if (!text || composerBusy) return;
     setComposerBusy(true);
@@ -3686,7 +3725,7 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
     const nowIso = new Date().toISOString();
 
     try {
-      if (communityTab === 'chat') {
+      if (effectiveCommunityTab === 'chat') {
         if (signedInProfile && activeLiveStream?.id) {
           const sent = await sendStreamChatMessage(activeLiveStream.id, signedInProfile, text);
           setChatMessages(prev => [
@@ -3750,7 +3789,7 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
       setComposerText('');
     } catch {
       // Fall back gracefully without leaving the public page
-      if (communityTab === 'chat') {
+      if (effectiveCommunityTab === 'chat') {
         const localItem: PublicStreamChatItem = {
           id: `guest-chat-${Date.now()}`,
           stream_id: communityStreamKey,
@@ -3868,8 +3907,8 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
 
         {!data.loading && !data.error && (
           <>
-            {/* ROW 1: 3-Column Hero Broadcast Grid */}
-            <section id="media-live-stage" ref={liveStageRef} className="fhbc-media-top-grid" aria-label="Live broadcast stage, chat, and upcoming schedule">
+            {/* ROW 1: Adaptive Hero Broadcast Grid */}
+            <section id="media-live-stage" ref={liveStageRef} className={topGridLayoutClass} aria-label="Live broadcast stage, engagement, and upcoming schedule">
               {/* Column 1: Live / Standby Video Player */}
               <div className="fhbc-media-stage-card">
                 <div className="fhbc-media-stage-frame-wrap">
@@ -3885,27 +3924,11 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
                             <Eye size={13} aria-hidden="true" />
                             <span className="tabular-nums">{formatCompactViewerCount(activeLiveStream.view_count)}</span>
                           </span>
+                          <span className="fhbc-media-branch-hud-pill">
+                            <MapPin size={12} aria-hidden="true" />
+                            <span>{activeLiveBranch ? activeLiveBranch.name : 'Church-wide'}</span>
+                          </span>
                         </div>
-                        {liveStreams.length > 1 && (
-                          <div className="fhbc-media-stage-switcher" role="tablist" aria-label="Switch live branch">
-                            {liveStreams.map(stream => {
-                              const branch = stream.branch_id ? branchesById.get(stream.branch_id) : null;
-                              const isSelected = stream.id === activeLiveStream.id;
-                              return (
-                                <button
-                                  key={stream.id}
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={isSelected}
-                                  onClick={() => setSelectedLiveId(stream.id)}
-                                  className={isSelected ? 'is-active' : ''}
-                                >
-                                  {branch ? branch.name : 'Church-wide'}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
                       </div>
                       <EmbeddedVideoStage
                         playbackUrl={activeLivePlaybackUrl}
@@ -4000,53 +4023,79 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
                       </>
                     )}
                   </div>
-                  {activeLiveParsed?.watchUrl && (
-                    <a
-                      href={activeLiveParsed.watchUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="fhbc-media-stage-source-link"
-                    >
-                      <span>Open Source</span>
-                      <ExternalLink size={13} aria-hidden="true" />
-                    </a>
-                  )}
+                  <div className="fhbc-media-stage-actions">
+                    {!showUpcomingWidget && section.enableShareButton && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleShare(
+                            activeLiveStream?.title || upcomingCardData?.title || 'Faith Healing Bible Church Live',
+                            activeLiveStream?.id || upcomingCardData?.shareId
+                          )
+                        }
+                        className="fhbc-media-stage-source-link"
+                      >
+                        <Share2 size={13} aria-hidden="true" />
+                        <span>{shareFeedback || 'Share'}</span>
+                      </button>
+                    )}
+                    {activeLiveParsed?.watchUrl && (
+                      <a
+                        href={activeLiveParsed.watchUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="fhbc-media-stage-source-link"
+                      >
+                        <span>Open Source</span>
+                        <ExternalLink size={13} aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Column 2: Live Chat & Prayer Requests Card */}
-              <aside className="fhbc-media-chat-card" aria-label="Broadcast chat and prayer requests">
-                <div className="fhbc-media-chat-tabs" role="tablist" aria-label="Congregation interaction">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={communityTab === 'chat'}
-                    onClick={() => {
-                      setCommunityTab('chat');
-                      setComposerNotice(null);
-                    }}
-                    className={communityTab === 'chat' ? 'is-active' : ''}
+              {/* Column 2A: Live Chat & Prayer Requests Card (when enabled) */}
+              {showCommunityPanel && (
+                <aside className="fhbc-media-chat-card" aria-label="Broadcast chat and prayer requests">
+                  <div
+                    className={`fhbc-media-chat-tabs ${chatEnabled && prayerEnabled ? '' : 'is-single'}`}
+                    role={chatEnabled && prayerEnabled ? 'tablist' : undefined}
+                    aria-label="Congregation interaction"
                   >
-                    <MessageSquare size={15} aria-hidden="true" />
-                    <span>Live Chat</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={communityTab === 'prayer'}
-                    onClick={() => {
-                      setCommunityTab('prayer');
-                      setComposerNotice(null);
-                    }}
-                    className={communityTab === 'prayer' ? 'is-active' : ''}
-                  >
-                    <HeartHandshake size={15} aria-hidden="true" />
-                    <span>Prayer Requests</span>
-                  </button>
-                </div>
+                    {chatEnabled && (
+                      <button
+                        type="button"
+                        role={prayerEnabled ? 'tab' : undefined}
+                        aria-selected={prayerEnabled ? effectiveCommunityTab === 'chat' : undefined}
+                        onClick={() => {
+                          setCommunityTab('chat');
+                          setComposerNotice(null);
+                        }}
+                        className={effectiveCommunityTab === 'chat' ? 'is-active' : ''}
+                      >
+                        <MessageSquare size={15} aria-hidden="true" />
+                        <span>Live Chat</span>
+                      </button>
+                    )}
+                    {prayerEnabled && (
+                      <button
+                        type="button"
+                        role={chatEnabled ? 'tab' : undefined}
+                        aria-selected={chatEnabled ? effectiveCommunityTab === 'prayer' : undefined}
+                        onClick={() => {
+                          setCommunityTab('prayer');
+                          setComposerNotice(null);
+                        }}
+                        className={effectiveCommunityTab === 'prayer' ? 'is-active' : ''}
+                      >
+                        <HeartHandshake size={15} aria-hidden="true" />
+                        <span>Prayer Requests</span>
+                      </button>
+                    )}
+                  </div>
 
-                <div className="fhbc-media-chat-feed" ref={chatScrollRef}>
-                  {communityTab === 'chat' ? (
+                  <div className="fhbc-media-chat-feed" ref={chatScrollRef}>
+                    {effectiveCommunityTab === 'chat' ? (
                     displayedChats.length > 0 ? (
                       displayedChats.map(msg => (
                         <div className="fhbc-media-chat-item" key={msg.id}>
@@ -4138,24 +4187,91 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
                       value={composerText}
                       onChange={e => setComposerText(e.target.value)}
                       placeholder={
-                        communityTab === 'chat' ? 'Type a message...' : 'Share a prayer request...'
+                        effectiveCommunityTab === 'chat' ? 'Type a message...' : 'Share a prayer request...'
                       }
-                      aria-label={communityTab === 'chat' ? 'Type a chat message' : 'Share a prayer request'}
+                      aria-label={effectiveCommunityTab === 'chat' ? 'Type a chat message' : 'Share a prayer request'}
                       maxLength={1000}
                     />
                     <button
                       type="submit"
                       disabled={composerBusy || !composerText.trim()}
-                      aria-label={communityTab === 'chat' ? 'Send chat message' : 'Submit prayer request'}
+                      aria-label={effectiveCommunityTab === 'chat' ? 'Send chat message' : 'Submit prayer request'}
                     >
                       <Send size={15} aria-hidden="true" />
                     </button>
                   </div>
                 </form>
               </aside>
+              )}
+
+              {/* Column 2B: Other Live Services Vertical List (when Chat & Prayer are disabled and multiple branches are live) */}
+              {showMiddleOtherLivePanel && (
+                <aside className="fhbc-media-branches-panel" aria-label="Other branches streaming live">
+                  <div className="fhbc-media-branches-head">
+                    <div className="fhbc-media-branches-head-title">
+                      <Radio size={15} aria-hidden="true" />
+                      <h2>Other Live Services</h2>
+                    </div>
+                    <span className="fhbc-media-branches-count">{otherLiveStreams.length} Live</span>
+                  </div>
+
+                  <div className="fhbc-media-branches-watching">
+                    <span>Now watching:</span>
+                    <strong>{activeLiveBranch ? activeLiveBranch.name : 'Church-wide'}</strong>
+                  </div>
+
+                  <div className="fhbc-media-branches-feed">
+                    {otherLiveStreams.map(stream => {
+                      const branch = stream.branch_id ? branchesById.get(stream.branch_id) : null;
+                      const branchTitle = branch
+                        ? `${branch.name}${branch.is_main_branch ? ' (Main)' : ''}`
+                        : 'All Campuses';
+                      const parsedStream = parseBroadcastMediaUrl(
+                        stream.stream_url || stream.embed_url || '',
+                        stream.platform,
+                        { privacyEnhanced: true }
+                      );
+                      const thumbUrl = sanitizeCmsImageUrl(stream.thumbnail_url) || parsedStream.suggestedThumbnailUrl || '';
+
+                      return (
+                        <button
+                          key={stream.id}
+                          type="button"
+                          onClick={() => handleSwitchLiveStream(stream.id)}
+                          className="fhbc-media-branch-vitem"
+                        >
+                          <div className="fhbc-media-branch-vthumb">
+                            <MediaThumbnail
+                              src={thumbUrl}
+                              alt={stream.title}
+                              kicker={branchTitle}
+                            />
+                            <span className="fhbc-media-branch-vlive-dot" aria-hidden="true" />
+                          </div>
+                          <div className="fhbc-media-branch-vcopy">
+                            <span className="fhbc-media-branch-vpills">
+                              <span className="fhbc-media-branch-vcampus">{branchTitle}</span>
+                              <span className="fhbc-media-branch-vviewers tabular-nums">
+                                <Eye size={11} aria-hidden="true" />
+                                {formatCompactViewerCount(stream.view_count)}
+                              </span>
+                            </span>
+                            <strong>{stream.title}</strong>
+                            <small>{stream.description || `${stream.platform.toUpperCase()} Live Broadcast`}</small>
+                          </div>
+                          <span className="fhbc-media-branch-vplay" aria-hidden="true">
+                            <Play size={13} fill="currentColor" />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </aside>
+              )}
 
               {/* Column 3: Upcoming Broadcast Card */}
-              <aside className="fhbc-media-upcoming-widget" aria-label="Upcoming broadcast countdown">
+              {showUpcomingWidget && (
+                <aside className="fhbc-media-upcoming-widget" aria-label="Upcoming broadcast countdown">
                 <div className="fhbc-media-widget-header">
                   <div className="fhbc-media-widget-title">
                     <CalendarDays size={18} aria-hidden="true" />
@@ -4307,8 +4423,90 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
                     </div>
                   </div>
                 )}
-              </aside>
+                </aside>
+              )}
             </section>
+
+            {/* ROW 1B: Other Live Branch Services Cards (when Chat/Prayer panel is active & multiple branches are live) */}
+            {showCommunityPanel && otherLiveStreams.length > 0 && (
+              <section
+                id="media-other-live-services"
+                className="fhbc-media-other-live-section"
+                aria-label="Other branches streaming live right now"
+              >
+                <div className="fhbc-media-other-live-head">
+                  <div className="fhbc-media-other-live-title">
+                    <span className="fhbc-media-live-pill">
+                      <span className="fhbc-media-live-dot" aria-hidden="true" />
+                      <span>LIVE NOW</span>
+                    </span>
+                    <div>
+                      <h2>Other Live Services Across Branches</h2>
+                      <p>
+                        {otherLiveStreams.length} additional{' '}
+                        {otherLiveStreams.length === 1 ? 'campus is' : 'campuses are'} streaming live. Select any service to watch it in the main player above.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="fhbc-media-other-live-grid">
+                  {otherLiveStreams.map(stream => {
+                    const branch = stream.branch_id ? branchesById.get(stream.branch_id) : null;
+                    const branchTitle = branch
+                      ? `${branch.name}${branch.is_main_branch ? ' (Main)' : ''}`
+                      : 'All Campuses';
+                    const parsedStream = parseBroadcastMediaUrl(
+                      stream.stream_url || stream.embed_url || '',
+                      stream.platform,
+                      { privacyEnhanced: true }
+                    );
+                    const thumbUrl = sanitizeCmsImageUrl(stream.thumbnail_url) || parsedStream.suggestedThumbnailUrl || '';
+
+                    return (
+                      <article className="fhbc-media-other-live-card" key={stream.id}>
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchLiveStream(stream.id)}
+                          className="fhbc-media-other-live-btn"
+                        >
+                          <div className="fhbc-media-other-live-thumb">
+                            <MediaThumbnail
+                              src={thumbUrl}
+                              alt={stream.title}
+                              kicker={branchTitle}
+                            />
+                            <span className="fhbc-media-other-live-badge">
+                              <span className="fhbc-media-live-dot" aria-hidden="true" />
+                              <span>LIVE</span>
+                            </span>
+                            <span className="fhbc-media-other-live-viewers tabular-nums">
+                              <Eye size={12} aria-hidden="true" />
+                              <span>{formatCompactViewerCount(stream.view_count)}</span>
+                            </span>
+                          </div>
+                          <div className="fhbc-media-other-live-body">
+                            <span className="fhbc-media-other-live-campus">
+                              <MapPin size={12} aria-hidden="true" />
+                              <span>{branchTitle}</span>
+                            </span>
+                            <h3>{stream.title}</h3>
+                            <p>{stream.description || `Streaming live via ${stream.platform.toUpperCase()}`}</p>
+                            <div className="fhbc-media-other-live-foot">
+                              <span>Switch to Main Player</span>
+                              <span className="fhbc-media-other-live-watch">
+                                <Play size={13} fill="currentColor" aria-hidden="true" />
+                                <span>Watch</span>
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* ROW 2: Sermon Library (Left) + Audio Messages (Right) */}
             {(section.showRecentSermons || section.showAudioResources) && (

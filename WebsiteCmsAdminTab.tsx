@@ -2628,6 +2628,32 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                     />
                     <span>Enable Share Service button</span>
                   </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.mediaSection.enableLiveChat !== false}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, enableLiveChat: e.target.checked }
+                        }))
+                      }
+                    />
+                    <span>Enable Live Chat panel</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cms.mediaSection.enablePrayerRequests !== false}
+                      onChange={e =>
+                        setCms(prev => ({
+                          ...prev,
+                          mediaSection: { ...prev.mediaSection, enablePrayerRequests: e.target.checked }
+                        }))
+                      }
+                    />
+                    <span>Enable Prayer Requests panel</span>
+                  </label>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
