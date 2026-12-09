@@ -2910,6 +2910,78 @@ export const supabase = {
         );
       return { data: rows, error: null };
     }
+
+    if (functionName === 'get_public_stream_chat_messages') {
+      const { p_stream_id } = args;
+      const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
+      const vis = stream ? stream.visibility || stream.privacy || 'public' : '';
+      if (!stream || vis !== 'public' || !['live', 'ended', 'archived'].includes(String(stream.status || ''))) {
+        return { data: [], error: null };
+      }
+      const profilesById = new Map<string, any>((localDb.profiles || []).map((p: any) => [p.id, p]));
+      const rows = (localDb.stream_chat_messages || [])
+        .filter(
+          (m: any) =>
+            m.stream_id === p_stream_id &&
+            (m.status || 'visible') === 'visible' &&
+            !m.deleted_at
+        )
+        .sort((a: any, b: any) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
+        .slice(-100)
+        .map((m: any) => {
+          const senderId = m.sender_profile_id || m.user_id;
+          const prof = m.profile || (senderId ? profilesById.get(senderId) : null);
+          const first = String(prof?.first_name || '').trim();
+          const last = String(prof?.last_name || '').trim();
+          const fullName = `${first} ${last}`.trim() || 'Congregation Member';
+          const initials = `${(first[0] || 'C').toUpperCase()}${last[0] ? last[0].toUpperCase() : first ? '' : 'M'}`;
+          return {
+            id: m.id,
+            stream_id: m.stream_id,
+            sender_name: fullName,
+            sender_initials: initials,
+            message: m.message,
+            created_at: m.created_at
+          };
+        });
+      return { data: rows, error: null };
+    }
+
+    if (functionName === 'get_public_stream_shared_prayers') {
+      const { p_stream_id } = args;
+      const stream = (localDb.streams || []).find((s: any) => s.id === p_stream_id);
+      const vis = stream ? stream.visibility || stream.privacy || 'public' : '';
+      if (!stream || vis !== 'public' || !['live', 'ended', 'archived'].includes(String(stream.status || ''))) {
+        return { data: [], error: null };
+      }
+      const profilesById = new Map<string, any>((localDb.profiles || []).map((p: any) => [p.id, p]));
+      const rows = (localDb.stream_prayer_requests || [])
+        .filter(
+          (r: any) =>
+            r.stream_id === p_stream_id &&
+            r.privacy_level === 'shared' &&
+            r.status !== 'archived'
+        )
+        .sort((a: any, b: any) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+        .slice(0, 60)
+        .map((r: any) => {
+          const prof = r.profile_id ? profilesById.get(r.profile_id) : null;
+          const first = String(prof?.first_name || '').trim();
+          const last = String(prof?.last_name || '').trim();
+          const fullName = `${first} ${last}`.trim() || 'Congregation Member';
+          const initials = `${(first[0] || 'C').toUpperCase()}${last[0] ? last[0].toUpperCase() : first ? '' : 'M'}`;
+          return {
+            id: r.id,
+            stream_id: r.stream_id,
+            requester_name: fullName,
+            requester_initials: initials,
+            request_text: r.request_text,
+            status: r.status || 'pending',
+            created_at: r.created_at
+          };
+        });
+      return { data: rows, error: null };
+    }
     if (
       !actor ||
       !actor.auth_user_id ||

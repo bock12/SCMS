@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from './supabaseClient';
 import { supabaseDataClient, supabaseMemberIntegrationEnabled } from './supabaseIntegration';
 import type {
@@ -8,6 +8,7 @@ import type {
   District,
   EventLevel,
   Ministry,
+  Profile,
   PublicWebsiteCmsContent,
   PublicWebsiteLeader,
   PublicWebsiteMediaItem,
@@ -20,31 +21,42 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  Bell,
   BookOpen,
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Church,
   Clock3,
   Compass,
   Cross,
+  Download,
   ExternalLink,
+  Eye,
   FileText,
   Globe,
   Headphones,
   HeartHandshake,
+  Home,
   Image as ImageIcon,
   Layers,
+  Link2,
   Mail,
   MapPin,
   Menu,
+  MessageSquare,
+  Music,
+  Pause,
   Phone,
   Play,
   PlayCircle,
+  Podcast,
   Radio,
   Repeat,
   Search,
+  Send,
   Share2,
   ShieldCheck,
   Users,
@@ -74,24 +86,55 @@ import {
 import { resolveEventLocation } from './branchLocationService';
 import {
   formatStreamDuration,
+  incrementStreamViewCount,
   isDirectAudioMediaUrl,
   isDirectVideoMediaUrl,
   listPublicMediaBroadcasts,
   listPublicMediaRecordings,
+  listPublicStreamChatMessages,
+  listPublicStreamSharedPrayers,
   parseBroadcastMediaUrl,
   partitionAndRankPublicStreams,
+  sendStreamChatMessage,
+  submitStreamPrayerRequest,
+  subscribeToStreamChannel,
   STREAMS_UPDATED_EVENT,
-  STREAM_RECORDINGS_UPDATED_EVENT
+  STREAM_RECORDINGS_UPDATED_EVENT,
+  type PublicStreamChatItem,
+  type PublicStreamPrayerItem
 } from './liveBroadcastService';
 import socialGroupGeneralImg from './src/assets/images/social_group_fellowship_general_1796666884824.jpg';
 import socialGroupMenImg from './src/assets/images/social_group_men_1796666884882.jpg';
 import socialGroupWomenImg from './src/assets/images/social_group_women_1796666884666.jpg';
 import socialGroupYouthImg from './src/assets/images/social_group_youth_1796666885792.jpg';
 
+const PRIMARY_NAV = [
+  { label: 'Home', path: '/', icon: 'home' as const },
+  { label: 'About', path: '/about', icon: null },
+  { label: 'Ministries', path: '/ministries', icon: null },
+  { label: 'Media', path: '/media', icon: 'media' as const },
+  { label: 'Events', path: '/events', icon: 'events' as const },
+  { label: 'Giving', path: '/give', icon: 'giving' as const }
+] as const;
+
+const MORE_NAV = [
+  ['Leadership', '/leadership'],
+  ['Our Locations', '/locations'],
+  ['News & Announcements', '/news'],
+  ['Contact', '/contact']
+] as const;
+
 const NAV = [
-  ['Home', '/'], ['About Us', '/about'], ['Leadership', '/leadership'],
-  ['Our Locations', '/locations'], ['Social Groups', '/ministries'], ['Events', '/events'],
-  ['Media', '/media'], ['News', '/news'], ['Contact', '/contact']
+  ['Home', '/'],
+  ['About', '/about'],
+  ['Ministries', '/ministries'],
+  ['Media', '/media'],
+  ['Events', '/events'],
+  ['Giving', '/give'],
+  ['Leadership', '/leadership'],
+  ['Our Locations', '/locations'],
+  ['News', '/news'],
+  ['Contact', '/contact']
 ] as const;
 
 const pageTitles: Record<string, string> = {
@@ -168,31 +211,104 @@ function Brand({
   );
 }
 
+function renderPrimaryNavIcon(icon: 'home' | 'media' | 'events' | 'giving' | null) {
+  if (icon === 'home') return <Home size={14} aria-hidden="true" />;
+  if (icon === 'media') return <PlayCircle size={14} aria-hidden="true" />;
+  if (icon === 'events') return <CalendarDays size={14} aria-hidden="true" />;
+  if (icon === 'giving') return <HeartHandshake size={14} aria-hidden="true" />;
+  return null;
+}
+
 function Header({ cms, localChurchLogo }: { cms: PublicWebsiteCmsContent; localChurchLogo: string }) {
   const [open, setOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
   const location = useLocation();
+
+  useEffect(() => {
+    setOpen(false);
+    setMoreOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(event.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMoreOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreOpen]);
+
+  const isMoreRouteActive = MORE_NAV.some(
+    ([, path]) =>
+      location.pathname === path ||
+      (path === '/locations' &&
+        (location.pathname.startsWith('/locations/') || location.pathname.startsWith('/branches/')))
+  );
+
   return (
     <header className="fhbc-header">
       <div className="fhbc-header-inner">
         <Brand cms={cms} localChurchLogo={localChurchLogo} />
         <nav className="fhbc-nav" aria-label="Main navigation">
-          {NAV.map(([label, path]) => {
-            const isActive =
-              location.pathname === path ||
-              (path === '/locations' &&
-                (location.pathname.startsWith('/locations/') || location.pathname.startsWith('/branches/')));
+          {PRIMARY_NAV.map(item => {
+            const isActive = location.pathname === item.path;
             return (
-              <Link key={path} className={isActive ? 'active' : ''} to={path}>
-                {label}
+              <Link key={item.path} className={`fhbc-nav-link ${isActive ? 'active' : ''}`} to={item.path}>
+                {renderPrimaryNavIcon(item.icon)}
+                <span>{item.label}</span>
               </Link>
             );
           })}
+          <div className="fhbc-nav-more" ref={moreRef}>
+            <button
+              type="button"
+              className={`fhbc-nav-more-btn ${isMoreRouteActive ? 'active' : ''}`}
+              onClick={() => setMoreOpen(prev => !prev)}
+              aria-expanded={moreOpen}
+              aria-haspopup="menu"
+            >
+              <span>More</span>
+              <ChevronDown size={14} className={moreOpen ? 'is-open' : ''} aria-hidden="true" />
+            </button>
+            {moreOpen && (
+              <div className="fhbc-nav-dropdown" role="menu" aria-label="More pages">
+                {MORE_NAV.map(([label, path]) => {
+                  const isActive =
+                    location.pathname === path ||
+                    (path === '/locations' &&
+                      (location.pathname.startsWith('/locations/') || location.pathname.startsWith('/branches/')));
+                  return (
+                    <Link
+                      key={path}
+                      role="menuitem"
+                      to={path}
+                      className={isActive ? 'active' : ''}
+                      onClick={() => setMoreOpen(false)}
+                    >
+                      {label}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </nav>
         <div className="fhbc-header-actions">
           <Link className="fhbc-portal" to="/auth">
             SCMS Portal <ArrowUpRight size={15} />
           </Link>
           <button
+            type="button"
             className="fhbc-menu-toggle"
             onClick={() => setOpen(!open)}
             aria-label={open ? 'Close menu' : 'Open menu'}
@@ -229,7 +345,7 @@ function Footer({ cms, localChurchLogo }: { cms: PublicWebsiteCmsContent; localC
         </div>
         <div>
           <h3>Explore</h3>
-          {NAV.slice(1, 7).map(([label, path]) => (
+          {NAV.slice(1, 8).map(([label, path]) => (
             <Link key={path} to={path}>
               {label}
             </Link>
@@ -3106,6 +3222,118 @@ function EmbeddedVideoStage({
   );
 }
 
+function formatCompactViewerCount(count?: number | null): string {
+  const value = Math.max(0, Number(count || 0));
+  if (value >= 1000000) return `${(value / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(value);
+}
+
+function splitCountdownParts(targetIso?: string | null): {
+  days: string;
+  hours: string;
+  mins: string;
+  secs: string;
+  isPast: boolean;
+} {
+  const targetMs = targetIso ? Date.parse(targetIso) : NaN;
+  if (!Number.isFinite(targetMs)) {
+    return { days: '00', hours: '00', mins: '00', secs: '00', isPast: false };
+  }
+  const diffSec = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  return {
+    days: String(days).padStart(2, '0'),
+    hours: String(hours).padStart(2, '0'),
+    mins: String(mins).padStart(2, '0'),
+    secs: String(secs).padStart(2, '0'),
+    isPast: targetMs <= Date.now()
+  };
+}
+
+function getCalendarBoxParts(iso?: string | null): { weekday: string; day: string; month: string } {
+  const ms = iso ? Date.parse(iso) : NaN;
+  const dt = Number.isFinite(ms) ? new Date(ms) : new Date();
+  return {
+    weekday: dt.toLocaleDateString(undefined, { weekday: 'short' }).toUpperCase(),
+    day: String(dt.getDate()),
+    month: dt.toLocaleDateString(undefined, { month: 'short' }).toUpperCase()
+  };
+}
+
+function formatChatTimestamp(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return 'Now';
+  return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function getAvatarColor(seed: string): string {
+  const palette = ['#0284c7', '#0d9488', '#dc2626', '#4f46e5', '#2563eb', '#b45309'];
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return palette[hash % palette.length];
+}
+
+function escapeIcsText(value: string): string {
+  return String(value || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\n/g, '\\n');
+}
+
+function toIcsUtcTimestamp(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(
+    date.getUTCHours()
+  )}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+}
+
+function triggerBroadcastCalendarReminder(title: string, startIso: string, locationName: string, description: string) {
+  const startMs = Date.parse(startIso);
+  const startDate = Number.isFinite(startMs) ? new Date(startMs) : new Date(Date.now() + 3600000);
+  const endDate = new Date(startDate.getTime() + 90 * 60000);
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Faith Healing Bible Church//Media Centre//EN',
+    'BEGIN:VEVENT',
+    `UID:fhbc-broadcast-${startDate.getTime()}@faithhealingchurch`,
+    `DTSTAMP:${toIcsUtcTimestamp(new Date())}`,
+    `DTSTART:${toIcsUtcTimestamp(startDate)}`,
+    `DTEND:${toIcsUtcTimestamp(endDate)}`,
+    `SUMMARY:${escapeIcsText(title)}`,
+    `LOCATION:${escapeIcsText(locationName)}`,
+    `DESCRIPTION:${escapeIcsText(description || 'Watch live at Faith Healing Bible Church Media Centre.')}`,
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+  const blob = new Blob([lines], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'church-broadcast-reminder.ics';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+
+function buildAudioStorageInitials(name: string): string {
+  const parts = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'GV';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 function MediaCentrePage({ data }: { data: PublicChurchData }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -3126,19 +3354,49 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
   });
 
   const [selectedLiveId, setSelectedLiveId] = useState<string>('');
+  const [standbyPreviewId, setStandbyPreviewId] = useState<string>('');
+  const [upcomingIndex, setUpcomingIndex] = useState(0);
+  const [countdownTick, setCountdownTick] = useState(() => Date.now());
+  const [reminderSavedForId, setReminderSavedForId] = useState<string | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+
+  // Live Chat & Prayer Requests panel state
+  const [communityTab, setCommunityTab] = useState<'chat' | 'prayer'>('chat');
+  const [chatMessages, setChatMessages] = useState<PublicStreamChatItem[]>([]);
+  const [sharedPrayers, setSharedPrayers] = useState<PublicStreamPrayerItem[]>([]);
+  const [guestChatsByStream, setGuestChatsByStream] = useState<Record<string, PublicStreamChatItem[]>>({});
+  const [guestPrayersByStream, setGuestPrayersByStream] = useState<Record<string, PublicStreamPrayerItem[]>>({});
+  const [guestDisplayName, setGuestDisplayName] = useState('');
+  const [editingGuestName, setEditingGuestName] = useState(false);
+  const [composerText, setComposerText] = useState('');
+  const [composerBusy, setComposerBusy] = useState(false);
+  const [composerNotice, setComposerNotice] = useState<string | null>(null);
+  const [signedInProfile, setSignedInProfile] = useState<Profile | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const viewedStreamIdsRef = useRef<Set<string>>(new Set());
+
+  // Library, Audio & Downloads state
   const [sermonSearch, setSermonSearch] = useState('');
-  const [sermonSourceFilter, setSermonSourceFilter] = useState<'all' | 'stream_replay' | 'cms_video'>('all');
+  const [selectedSeries, setSelectedSeries] = useState<string>('all');
+  const [showSeriesFilters, setShowSeriesFilters] = useState(false);
+  const [showAllSermons, setShowAllSermons] = useState(false);
+  const [showAllAudio, setShowAllAudio] = useState(false);
+  const [showDownloadsDrawer, setShowDownloadsDrawer] = useState(false);
+  const [activeAudioItem, setActiveAudioItem] = useState<PublicWebsiteMediaItem | null>(null);
   const [activeSermon, setActiveSermon] = useState<SermonCatalogEntry | null>(null);
   const [activeRecordingId, setActiveRecordingId] = useState<string>('');
-  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+
+  const liveStageRef = useRef<HTMLDivElement | null>(null);
+  const sermonLibraryRef = useRef<HTMLElement | null>(null);
+  const audioMessagesRef = useRef<HTMLElement | null>(null);
+  const downloadsDrawerRef = useRef<HTMLElement | null>(null);
 
   const publishedMedia = data.cms.mediaItems.filter(
     item => item.is_published !== false && item.title.trim().length > 0
   );
   const publishedVideoItems = publishedMedia.filter(item => item.media_type === 'video');
-  const audioAndStudyItems = publishedMedia.filter(
-    item => item.media_type === 'audio' || item.media_type === 'sermon_notes'
-  );
+  const publishedAudioItems = publishedMedia.filter(item => item.media_type === 'audio');
+  const publishedNotesItems = publishedMedia.filter(item => item.media_type === 'sermon_notes');
 
   const sermonCatalog: SermonCatalogEntry[] = [
     ...archivedStreams.map(stream => {
@@ -3172,7 +3430,7 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
         kind: 'cms_video' as const,
         title: item.title,
         description: item.summary || '',
-        speaker: item.speaker || '',
+        speaker: item.speaker || 'Church Ministry',
         series: item.series || 'Sermon Library',
         branchName: 'Faith Healing Bible Church',
         branchId: null,
@@ -3220,8 +3478,40 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeSermon, location.search]);
 
-  const activeLiveStream =
-    liveStreams.find(s => s.id === selectedLiveId) || liveStreams[0] || null;
+  // Check optional active signed-in session cleanly without requiring login
+  useEffect(() => {
+    let active = true;
+    const loadSessionProfile = async () => {
+      try {
+        const client = getPublicReadClient();
+        const sessionRes = await client.auth?.getSession?.();
+        const userId = sessionRes?.data?.session?.user?.id;
+        if (!userId || !active) return;
+        const { data: prof } = await client
+          .from('profiles')
+          .select('id, first_name, last_name, avatar_url, primary_role')
+          .eq('auth_user_id', userId)
+          .maybeSingle();
+        if (active && prof?.id) {
+          setSignedInProfile(prof as Profile);
+        }
+      } catch {
+        // Anonymous guest visitor — keep null cleanly
+      }
+    };
+    void loadSessionProfile();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // 1-second live countdown tick
+  useEffect(() => {
+    const timer = window.setInterval(() => setCountdownTick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const activeLiveStream = liveStreams.find(s => s.id === selectedLiveId) || liveStreams[0] || null;
   const activeLiveBranch = activeLiveStream?.branch_id
     ? branchesById.get(activeLiveStream.branch_id) || null
     : null;
@@ -3235,14 +3525,261 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
     ? parseBroadcastMediaUrl(activeLivePlaybackUrl, activeLiveStream.platform, { privacyEnhanced: true })
     : null;
 
-  const nextUpcomingStream = upcomingStreams[0] || null;
-  const nextUpcomingBranch = nextUpcomingStream?.branch_id
-    ? branchesById.get(nextUpcomingStream.branch_id) || null
+  const standbyPreviewEntry = standbyPreviewId
+    ? sermonCatalog.find(entry => entry.id === standbyPreviewId) || null
     : null;
+
+  // Record view count once per active live stream
+  useEffect(() => {
+    if (!activeLiveStream?.id) return;
+    if (viewedStreamIdsRef.current.has(activeLiveStream.id)) return;
+    viewedStreamIdsRef.current.add(activeLiveStream.id);
+    void incrementStreamViewCount(activeLiveStream.id);
+  }, [activeLiveStream?.id]);
+
+  // Upcoming item source: scheduled broadcasts first, then next public church event fallback
+  const fallbackUpcomingEvent = upcomingStreams.length === 0 ? data.events[0] || null : null;
+  const safeUpcomingIndex =
+    upcomingStreams.length > 0 ? Math.min(upcomingIndex, upcomingStreams.length - 1) : 0;
+  const selectedUpcomingStream = upcomingStreams[safeUpcomingIndex] || null;
+  const upcomingCardData = selectedUpcomingStream
+    ? {
+        id: selectedUpcomingStream.id,
+        title: selectedUpcomingStream.title,
+        startIso: selectedUpcomingStream.scheduled_start,
+        endIso: selectedUpcomingStream.ended_at || null,
+        locationName:
+          (selectedUpcomingStream.branch_id
+            ? branchesById.get(selectedUpcomingStream.branch_id)?.name
+            : null) || 'Main Sanctuary',
+        description: selectedUpcomingStream.description || '',
+        shareId: selectedUpcomingStream.id,
+        watchUrl:
+          parseBroadcastMediaUrl(
+            selectedUpcomingStream.stream_url || selectedUpcomingStream.embed_url || '',
+            selectedUpcomingStream.platform,
+            { privacyEnhanced: true }
+          ).watchUrl || ''
+      }
+    : fallbackUpcomingEvent
+      ? {
+          id: fallbackUpcomingEvent.id,
+          title: fallbackUpcomingEvent.title,
+          startIso: fallbackUpcomingEvent.start_time,
+          endIso: fallbackUpcomingEvent.end_time || null,
+          locationName:
+            (fallbackUpcomingEvent.branch_id
+              ? branchesById.get(fallbackUpcomingEvent.branch_id)?.name
+              : null) ||
+            fallbackUpcomingEvent.location ||
+            'Main Sanctuary',
+          description: fallbackUpcomingEvent.description || '',
+          shareId: activeLiveStream?.id || archivedStreams[0]?.id || '',
+          watchUrl: activeLiveParsed?.watchUrl || ''
+        }
+      : null;
+
+  void countdownTick;
+  const countdownParts = splitCountdownParts(upcomingCardData?.startIso);
+  const calendarParts = getCalendarBoxParts(upcomingCardData?.startIso);
+
+  // Target stream ID for live chat & congregation prayer panel
+  const communityStream = activeLiveStream || archivedStreams[0] || upcomingStreams[0] || null;
+  const communityStreamKey = communityStream?.id || 'general-fellowship';
+
+  useEffect(() => {
+    let active = true;
+    const targetStreamId = communityStream?.id;
+    if (!targetStreamId) {
+      setChatMessages([]);
+      setSharedPrayers([]);
+      return;
+    }
+    const readClient = getPublicReadClient();
+    const loadCommunityFeed = async () => {
+      const [chats, prayers] = await Promise.all([
+        listPublicStreamChatMessages(targetStreamId, readClient),
+        listPublicStreamSharedPrayers(targetStreamId, readClient)
+      ]);
+      if (!active) return;
+      setChatMessages(chats);
+      setSharedPrayers(prayers);
+    };
+    void loadCommunityFeed();
+
+    let unsubscribe: (() => void) | null = null;
+    if (activeLiveStream?.id === targetStreamId) {
+      unsubscribe = subscribeToStreamChannel(targetStreamId, signedInProfile, {
+        onMessageInserted: msg => {
+          if (!active) return;
+          const fullName =
+            `${msg.profile?.first_name || ''} ${msg.profile?.last_name || ''}`.trim() ||
+            'Congregation Member';
+          setChatMessages(prev => {
+            if (prev.some(item => item.id === msg.id)) return prev;
+            return [
+              ...prev,
+              {
+                id: msg.id,
+                stream_id: msg.stream_id,
+                sender_name: fullName,
+                sender_initials: buildAudioStorageInitials(fullName),
+                message: msg.message,
+                created_at: msg.created_at
+              }
+            ];
+          });
+        }
+      });
+    }
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [communityStream?.id, activeLiveStream?.id, signedInProfile?.id]);
+
+  const displayedChats: PublicStreamChatItem[] = [
+    ...chatMessages,
+    ...(guestChatsByStream[communityStreamKey] || []).filter(
+      localItem => !chatMessages.some(remote => remote.id === localItem.id)
+    )
+  ];
+
+  const displayedPrayers: PublicStreamPrayerItem[] = [
+    ...(guestPrayersByStream[communityStreamKey] || []).filter(
+      localItem => !sharedPrayers.some(remote => remote.id === localItem.id)
+    ),
+    ...sharedPrayers
+  ];
+
+  useEffect(() => {
+    if (chatScrollRef.current && communityTab === 'chat') {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [displayedChats.length, communityTab]);
+
+  const handleCommunitySubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const text = composerText.trim();
+    if (!text || composerBusy) return;
+    setComposerBusy(true);
+    setComposerNotice(null);
+
+    const displayName =
+      (signedInProfile
+        ? `${signedInProfile.first_name || ''} ${signedInProfile.last_name || ''}`.trim()
+        : guestDisplayName.trim()) || 'Guest Viewer';
+    const initials = buildAudioStorageInitials(displayName);
+    const nowIso = new Date().toISOString();
+
+    try {
+      if (communityTab === 'chat') {
+        if (signedInProfile && activeLiveStream?.id) {
+          const sent = await sendStreamChatMessage(activeLiveStream.id, signedInProfile, text);
+          setChatMessages(prev => [
+            ...prev.filter(item => item.id !== sent.id),
+            {
+              id: sent.id,
+              stream_id: sent.stream_id,
+              sender_name: displayName,
+              sender_initials: initials,
+              message: sent.message,
+              created_at: sent.created_at
+            }
+          ]);
+        } else {
+          const localItem: PublicStreamChatItem = {
+            id: `guest-chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            stream_id: communityStreamKey,
+            sender_name: displayName,
+            sender_initials: initials,
+            message: text,
+            created_at: nowIso
+          };
+          setGuestChatsByStream(prev => ({
+            ...prev,
+            [communityStreamKey]: [...(prev[communityStreamKey] || []), localItem]
+          }));
+        }
+      } else {
+        if (signedInProfile && communityStream?.id && communityStream.status !== 'cancelled') {
+          const submitted = await submitStreamPrayerRequest(communityStream.id, text, 'shared');
+          setSharedPrayers(prev => [
+            {
+              id: submitted.id,
+              stream_id: submitted.stream_id,
+              requester_name: displayName,
+              requester_initials: initials,
+              request_text: submitted.request_text,
+              status: submitted.status,
+              created_at: submitted.created_at
+            },
+            ...prev.filter(item => item.id !== submitted.id)
+          ]);
+          setComposerNotice('Prayer request shared with the sanctuary.');
+        } else {
+          const localPrayer: PublicStreamPrayerItem = {
+            id: `guest-prayer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            stream_id: communityStreamKey,
+            requester_name: displayName,
+            requester_initials: initials,
+            request_text: text,
+            status: 'pending',
+            created_at: nowIso
+          };
+          setGuestPrayersByStream(prev => ({
+            ...prev,
+            [communityStreamKey]: [localPrayer, ...(prev[communityStreamKey] || [])]
+          }));
+          setComposerNotice('Prayer request added on this device.');
+        }
+      }
+      setComposerText('');
+    } catch {
+      // Fall back gracefully without leaving the public page
+      if (communityTab === 'chat') {
+        const localItem: PublicStreamChatItem = {
+          id: `guest-chat-${Date.now()}`,
+          stream_id: communityStreamKey,
+          sender_name: displayName,
+          sender_initials: initials,
+          message: text,
+          created_at: nowIso
+        };
+        setGuestChatsByStream(prev => ({
+          ...prev,
+          [communityStreamKey]: [...(prev[communityStreamKey] || []), localItem]
+        }));
+      } else {
+        const localPrayer: PublicStreamPrayerItem = {
+          id: `guest-prayer-${Date.now()}`,
+          stream_id: communityStreamKey,
+          requester_name: displayName,
+          requester_initials: initials,
+          request_text: text,
+          status: 'pending',
+          created_at: nowIso
+        };
+        setGuestPrayersByStream(prev => ({
+          ...prev,
+          [communityStreamKey]: [localPrayer, ...(prev[communityStreamKey] || [])]
+        }));
+      }
+      setComposerText('');
+    } finally {
+      setComposerBusy(false);
+    }
+  };
+
+  // Distinct series list for filter bar
+  const seriesOptions = Array.from(
+    new Set(sermonCatalog.map(entry => entry.series).filter(Boolean))
+  );
 
   const normalizedQuery = sermonSearch.trim().toLowerCase();
   const filteredSermons = sermonCatalog.filter(entry => {
-    if (sermonSourceFilter !== 'all' && entry.kind !== sermonSourceFilter) return false;
+    if (selectedSeries !== 'all' && entry.series !== selectedSeries) return false;
     if (!normalizedQuery) return true;
     return [entry.title, entry.description, entry.speaker, entry.series, entry.branchName]
       .filter(Boolean)
@@ -3251,8 +3788,11 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
       .includes(normalizedQuery);
   });
 
+  const visibleSermons = showAllSermons ? filteredSermons : filteredSermons.slice(0, 4);
+  const visibleAudioItems = showAllAudio ? publishedAudioItems : publishedAudioItems.slice(0, 3);
+
   const handleShare = async (title: string, shareId?: string) => {
-    const baseUrl = typeof window !== 'undefined' ? `${window.location.origin}/media` : '/media';
+    const baseUrl = typeof window !== 'undefined' ? `${window.location.origin}/#/media` : '/media';
     const targetUrl = shareId ? `${baseUrl}?stream=${encodeURIComponent(shareId)}` : baseUrl;
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
@@ -3268,7 +3808,7 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
         setShareFeedback('Link copied');
       }
     }
-    window.setTimeout(() => setShareFeedback(null), 2800);
+    window.setTimeout(() => setShareFeedback(null), 2600);
   };
 
   const openSermonModal = (entry: SermonCatalogEntry) => {
@@ -3291,7 +3831,8 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
     }
   };
 
-  const selectedModalRecording = activeSermon?.recordings?.find(r => r.id === activeRecordingId) ||
+  const selectedModalRecording =
+    activeSermon?.recordings?.find(r => r.id === activeRecordingId) ||
     activeSermon?.recordings?.[0] ||
     null;
   const activeSermonPlaybackUrl = selectedModalRecording?.playback_url || activeSermon?.playbackUrl || '';
@@ -3299,569 +3840,855 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
     ? parseBroadcastMediaUrl(activeSermonPlaybackUrl, activeSermon.platform, { privacyEnhanced: true })
     : null;
 
+  const currentShareUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/#/media${activeLiveStream?.id ? `?stream=${encodeURIComponent(activeLiveStream.id)}` : ''}`
+      : 'https://faithhealingbiblechurch.org';
+
+  const scrollToRef = (ref: React.RefObject<HTMLElement | null>) => {
+    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
-    <div className="fhbc-media-centre">
-      <PublicDataNotice loading={data.loading} error={data.error} />
+    <main className="fhbc-media-dashboard-page">
+      <div className="fhbc-media-dashboard-shell">
+        <PublicDataNotice loading={data.loading} error={data.error} />
 
-      {!data.loading && !data.error && (
-        <>
-          {/* Compact Section Jump Bar + Portal Link */}
-          <nav className="fhbc-media-subnav" aria-label="Media Centre sections">
-            <div className="fhbc-media-jump-links">
-              {section.showLiveSection && (
-                <a href="#live-sanctuary" className={activeLiveStream ? 'is-live' : ''}>
-                  <Radio size={14} aria-hidden="true" />
-                  <span>
-                    {liveStreams.length > 0
-                      ? `Ongoing Live Streams (${liveStreams.length})`
-                      : 'Live Streams'}
-                  </span>
-                </a>
-              )}
-              {section.showUpcomingBroadcasts && upcomingStreams.length > 0 && (
-                <a href="#upcoming-broadcasts">
-                  <CalendarDays size={14} aria-hidden="true" />
-                  <span>Upcoming ({upcomingStreams.length})</span>
-                </a>
-              )}
-              {section.showRecentSermons && (
-                <a href="#recent-sermons">
-                  <Video size={14} aria-hidden="true" />
-                  <span>Recent Sermons ({sermonCatalog.length})</span>
-                </a>
-              )}
-              {section.showAudioResources && audioAndStudyItems.length > 0 && (
-                <a href="#audio-study-resources">
-                  <Headphones size={14} aria-hidden="true" />
-                  <span>Audio &amp; Study ({audioAndStudyItems.length})</span>
-                </a>
-              )}
-            </div>
-            <Link to="/portal/streaming" className="fhbc-media-portal-link">
-              <span>{section.ctaButtonLabel || 'Interactive Sanctuary Portal'}</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          </nav>
-
-          {/* A. ONGOING LIVE STREAMS & BROADCAST STAGE */}
-          {section.showLiveSection && (
-            <section id="live-sanctuary" className="fhbc-media-live-section" aria-labelledby="media-live-heading">
-              <div className="fhbc-media-live-header">
-                <div>
-                  <span className="fhbc-eyebrow">{section.eyebrow}</span>
-                  <h2 id="media-live-heading">
-                    {liveStreams.length > 0 ? 'Ongoing Live Streams' : section.title}
-                  </h2>
-                  {section.lead && <p>{section.lead}</p>}
-                </div>
-                <div className={`fhbc-media-status-readout ${liveStreams.length > 0 ? 'is-live' : ''}`}>
-                  {liveStreams.length > 0 ? (
+        {!data.loading && !data.error && (
+          <>
+            {/* ROW 1: 3-Column Hero Broadcast Grid */}
+            <section id="media-live-stage" ref={liveStageRef} className="fhbc-media-top-grid" aria-label="Live broadcast stage, chat, and upcoming schedule">
+              {/* Column 1: Live / Standby Video Player */}
+              <div className="fhbc-media-stage-card">
+                <div className="fhbc-media-stage-frame-wrap">
+                  {activeLiveStream ? (
                     <>
-                      <span className="fhbc-media-live-dot" aria-hidden="true" />
-                      <span>
-                        {liveStreams.length === 1
-                          ? '1 Stream Live Now'
-                          : `${liveStreams.length} Branches Live Now`}
-                      </span>
+                      <div className="fhbc-media-stage-hud">
+                        <div className="fhbc-media-stage-badges">
+                          <span className="fhbc-media-live-pill">
+                            <span className="fhbc-media-live-dot" aria-hidden="true" />
+                            <span>LIVE</span>
+                          </span>
+                          <span className="fhbc-media-viewer-pill">
+                            <Eye size={13} aria-hidden="true" />
+                            <span className="tabular-nums">{formatCompactViewerCount(activeLiveStream.view_count)}</span>
+                          </span>
+                        </div>
+                        {liveStreams.length > 1 && (
+                          <div className="fhbc-media-stage-switcher" role="tablist" aria-label="Switch live branch">
+                            {liveStreams.map(stream => {
+                              const branch = stream.branch_id ? branchesById.get(stream.branch_id) : null;
+                              const isSelected = stream.id === activeLiveStream.id;
+                              return (
+                                <button
+                                  key={stream.id}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={isSelected}
+                                  onClick={() => setSelectedLiveId(stream.id)}
+                                  className={isSelected ? 'is-active' : ''}
+                                >
+                                  {branch ? branch.name : 'Church-wide'}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                      <EmbeddedVideoStage
+                        playbackUrl={activeLivePlaybackUrl}
+                        platform={activeLiveStream.platform}
+                        title={activeLiveStream.title}
+                        posterUrl={activeLiveStream.thumbnail_url || activeLiveParsed?.suggestedThumbnailUrl}
+                        standbyNote="The broadcast is live now. Refresh if the video player is still buffering."
+                      />
+                    </>
+                  ) : standbyPreviewEntry ? (
+                    <>
+                      <div className="fhbc-media-stage-hud">
+                        <div className="fhbc-media-stage-badges">
+                          <span className="fhbc-media-standby-pill">
+                            <span>ON DEMAND</span>
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setStandbyPreviewId('')}
+                          className="fhbc-media-hud-close"
+                        >
+                          Back to Standby
+                        </button>
+                      </div>
+                      <EmbeddedVideoStage
+                        playbackUrl={standbyPreviewEntry.playbackUrl}
+                        platform={standbyPreviewEntry.platform}
+                        title={standbyPreviewEntry.title}
+                        posterUrl={standbyPreviewEntry.thumbnailUrl}
+                      />
                     </>
                   ) : (
-                    <span>Off Air · Standby</span>
-                  )}
-                </div>
-              </div>
-
-              {activeLiveStream ? (
-                <>
-                  <div className="fhbc-media-live-shell">
-                    <div className="fhbc-media-live-topbar">
-                      <div className="fhbc-media-live-status">
-                        <span className="fhbc-media-live-indicator">
-                          <span className="fhbc-media-live-dot" aria-hidden="true" />
-                          LIVE NOW
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {activeLiveBranch
-                            ? `${activeLiveBranch.name}${activeLiveBranch.is_main_branch ? ' (Main)' : ''}`
-                            : 'All Campuses'}
-                        </span>
-                        {activeLiveStream.started_at && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">
-                              Started {publicTime(activeLiveStream.started_at)}
-                            </span>
-                          </>
-                        )}
-                      </div>
-
-                      {liveStreams.length > 1 && (
-                        <div className="fhbc-media-branch-tabs" role="tablist" aria-label="Switch live branch stream">
-                          {liveStreams.map(stream => {
-                            const branch = stream.branch_id ? branchesById.get(stream.branch_id) : null;
-                            const label = branch
-                              ? `${branch.name}${branch.is_main_branch ? ' (Main)' : ''}`
-                              : 'Church-wide';
-                            const isSelected = stream.id === activeLiveStream.id;
-                            return (
-                              <button
-                                key={stream.id}
-                                type="button"
-                                role="tab"
-                                aria-selected={isSelected}
-                                onClick={() => setSelectedLiveId(stream.id)}
-                                className={isSelected ? 'is-active' : ''}
-                              >
-                                {label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    <EmbeddedVideoStage
-                      playbackUrl={activeLivePlaybackUrl}
-                      platform={activeLiveStream.platform}
-                      title={activeLiveStream.title}
-                      posterUrl={activeLiveStream.thumbnail_url || activeLiveParsed?.suggestedThumbnailUrl}
-                      standbyNote="The broadcast room is marked live. Connect or refresh if the video feed is still starting."
-                    />
-
-                    <div className="fhbc-media-stage-meta">
-                      <div className="fhbc-media-stage-copy">
-                        <h3>{activeLiveStream.title}</h3>
-                        {activeLiveStream.description && <p>{activeLiveStream.description}</p>}
-                        <div className="fhbc-media-stage-links">
-                          {activeLiveBranch && (
-                            <Link to={`/locations/${encodeURIComponent(activeLiveBranch.id)}`} className="fhbc-text-link">
-                              <Church size={14} aria-hidden="true" />
-                              <span>{activeLiveBranch.name}</span>
-                            </Link>
-                          )}
-                          {activeLiveEvent && (
-                            <Link to={`/events?event=${encodeURIComponent(activeLiveEvent.id)}`} className="fhbc-text-link">
-                              <CalendarDays size={14} aria-hidden="true" />
-                              <span>{activeLiveEvent.title}</span>
-                            </Link>
-                          )}
+                    <div className="fhbc-media-stage-standby">
+                      <div className="fhbc-media-stage-hud">
+                        <div className="fhbc-media-stage-badges">
+                          <span className="fhbc-media-standby-pill">OFF AIR · STANDBY</span>
                         </div>
                       </div>
-
-                      <div className="fhbc-media-stage-actions">
-                        {section.enableShareButton && (
-                          <button
-                            type="button"
-                            onClick={() => void handleShare(activeLiveStream.title, activeLiveStream.id)}
-                            className="fhbc-media-share-btn"
-                          >
-                            {shareFeedback ? <Check size={15} aria-hidden="true" /> : <Share2 size={15} aria-hidden="true" />}
-                            <span>{shareFeedback || 'Share Service'}</span>
-                          </button>
-                        )}
-                        {activeLiveParsed?.watchUrl && (
-                          <a
-                            href={activeLiveParsed.watchUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="fhbc-media-secondary-btn"
-                          >
-                            <span>Watch on {activeLiveStream.platform === 'custom' ? 'Platform' : activeLiveStream.platform}</span>
-                            <ExternalLink size={14} aria-hidden="true" />
-                          </a>
-                        )}
-                        <Link to={`/portal/streaming/${encodeURIComponent(activeLiveStream.id)}`} className="fhbc-button fhbc-button-red">
-                          Live Chat &amp; Prayer <ArrowRight size={15} aria-hidden="true" />
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
-
-                  {liveStreams.length > 1 && (
-                    <div className="fhbc-media-live-channels" aria-label="All ongoing live streams">
-                      {liveStreams.map(stream => {
-                        const branch = stream.branch_id ? branchesById.get(stream.branch_id) : null;
-                        const isSelected = stream.id === activeLiveStream.id;
-                        const parsed = parseBroadcastMediaUrl(stream.stream_url || stream.embed_url, stream.platform, {
-                          privacyEnhanced: true
-                        });
-                        const thumb = sanitizeCmsImageUrl(stream.thumbnail_url) || parsed.suggestedThumbnailUrl || '';
-                        return (
-                          <button
-                            key={stream.id}
-                            type="button"
-                            onClick={() => setSelectedLiveId(stream.id)}
-                            className={`fhbc-media-channel-card ${isSelected ? 'is-active' : ''}`}
-                          >
-                            <div className="fhbc-media-channel-thumb">
-                              <MediaThumbnail
-                                src={thumb}
-                                alt={stream.title}
-                                kicker={branch ? branch.name : 'All Campuses'}
-                                variant="live"
-                              />
-                              <span className="fhbc-media-channel-live">
-                                <span className="fhbc-media-live-dot" aria-hidden="true" />
-                                LIVE
-                              </span>
-                            </div>
-                            <div className="fhbc-media-channel-info">
-                              <span>{branch ? `${branch.name}${branch.is_main_branch ? ' (Main)' : ''}` : 'All Campuses'}</span>
-                              <strong>{stream.title}</strong>
-                              <small>{isSelected ? 'Now playing above' : 'Switch to this broadcast'}</small>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="fhbc-media-standby-stage">
-                  <div className="fhbc-media-monitor-frame">
-                    <div className="fhbc-media-monitor-screen">
-                      <span className="fhbc-media-monitor-badge">
-                        <Radio size={14} aria-hidden="true" />
-                        <span>BROADCAST STAGE · OFF AIR</span>
-                      </span>
-                      <h3>No Livestream Active Right Now</h3>
-                      <p>{section.offlineStandbyNote}</p>
-                      <div className="fhbc-media-monitor-actions">
+                      <div className="fhbc-media-standby-center">
+                        <Radio size={34} aria-hidden="true" />
+                        <h2>{section.title || 'Live Sanctuary & Sermon Media'}</h2>
+                        <p>{section.offlineStandbyNote}</p>
                         {sermonCatalog.length > 0 && (
                           <button
                             type="button"
-                            onClick={() => openSermonModal(sermonCatalog[0])}
-                            className="fhbc-button fhbc-button-red"
+                            onClick={() => setStandbyPreviewId(sermonCatalog[0].id)}
+                            className="fhbc-media-standby-play-btn"
                           >
                             <Play size={15} fill="currentColor" aria-hidden="true" />
                             <span>Watch Latest Sermon</span>
                           </button>
                         )}
-                        <Link to="/portal/streaming" className="fhbc-button fhbc-button-outline">
-                          Sanctuary Portal <ArrowRight size={15} aria-hidden="true" />
-                        </Link>
                       </div>
                     </div>
-                  </div>
+                  )}
+                </div>
 
-                  <aside className="fhbc-media-monitor-aside">
-                    {nextUpcomingStream ? (
+                {/* Crisp Bottom Broadcast Caption Strip */}
+                <div className="fhbc-media-stage-caption">
+                  <div className="fhbc-media-stage-caption-text">
+                    {activeLiveStream ? (
                       <>
-                        <span className="fhbc-eyebrow">
-                          NEXT LIVE BROADCAST · {formatCountdownLabel(nextUpcomingStream.scheduled_start)}
-                        </span>
-                        <h3>{nextUpcomingStream.title}</h3>
-                        <time className="fhbc-media-upcoming-time">
-                          <CalendarDays size={14} aria-hidden="true" />
-                          <span>
-                            {publicDate(nextUpcomingStream.scheduled_start)}
-                            {publicTime(nextUpcomingStream.scheduled_start)
-                              ? ` · ${publicTime(nextUpcomingStream.scheduled_start)}`
-                              : ''}
-                          </span>
-                        </time>
-                        <p className="fhbc-media-aside-branch">
-                          {nextUpcomingBranch
-                            ? `${nextUpcomingBranch.name}${nextUpcomingBranch.is_main_branch ? ' (Main Branch)' : ''}`
-                            : 'All Campuses Broadcast'}
+                        <h1>{activeLiveStream.title}</h1>
+                        <p>
+                          {[
+                            activeLiveStream.description,
+                            activeLiveBranch ? `${activeLiveBranch.name}${activeLiveBranch.is_main_branch ? ' (Main Sanctuary)' : ''}` : 'All Campuses',
+                            activeLiveEvent ? activeLiveEvent.title : ''
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </p>
-                        {nextUpcomingStream.description && (
-                          <p className="fhbc-media-aside-desc">{nextUpcomingStream.description}</p>
-                        )}
-                        <div className="fhbc-media-aside-links">
-                          {nextUpcomingStream.event_id ? (
-                            <Link
-                              to={`/events?event=${encodeURIComponent(nextUpcomingStream.event_id)}`}
-                              className="fhbc-text-link"
-                            >
-                              View programme details <ArrowRight size={14} aria-hidden="true" />
-                            </Link>
-                          ) : nextUpcomingBranch ? (
-                            <Link
-                              to={`/locations/${encodeURIComponent(nextUpcomingBranch.id)}`}
-                              className="fhbc-text-link"
-                            >
-                              Visit branch page <ArrowRight size={14} aria-hidden="true" />
-                            </Link>
-                          ) : null}
-                        </div>
+                      </>
+                    ) : standbyPreviewEntry ? (
+                      <>
+                        <h1>{standbyPreviewEntry.title}</h1>
+                        <p>
+                          {[standbyPreviewEntry.speaker, standbyPreviewEntry.series, standbyPreviewEntry.branchName]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
                       </>
                     ) : (
                       <>
-                        <span className="fhbc-eyebrow">WEEKLY SERVICE TIMES</span>
-                        <h3>Upcoming Broadcast Schedule</h3>
-                        <p className="fhbc-media-aside-desc">
-                          Whenever a Faith Healing Bible Church branch begins a public livestream in SCMS, it appears automatically in this live stage player.
+                        <h1>Sunday Worship Service</h1>
+                        <p>
+                          {upcomingCardData
+                            ? `Next live service: ${upcomingCardData.title} · ${publicDate(upcomingCardData.startIso)}`
+                            : section.lead || 'Join us live for worship, prayer, and the Word of God.'}
                         </p>
-                        <div className="fhbc-media-aside-links">
-                          <Link to="/locations" className="fhbc-text-link">
-                            Browse branch service times <ArrowRight size={14} aria-hidden="true" />
-                          </Link>
-                          <Link to="/events" className="fhbc-text-link">
-                            View church events <ArrowRight size={14} aria-hidden="true" />
-                          </Link>
-                        </div>
                       </>
                     )}
-                  </aside>
+                  </div>
+                  {activeLiveParsed?.watchUrl && (
+                    <a
+                      href={activeLiveParsed.watchUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="fhbc-media-stage-source-link"
+                    >
+                      <span>Open Source</span>
+                      <ExternalLink size={13} aria-hidden="true" />
+                    </a>
+                  )}
                 </div>
-              )}
-            </section>
-          )}
-
-          {/* B. UPCOMING LIVE SERVICES */}
-          {section.showUpcomingBroadcasts && upcomingStreams.length > 0 && (
-            <section id="upcoming-broadcasts" className="fhbc-media-section" aria-labelledby="media-upcoming-heading">
-              <div className="fhbc-branch-sub-header">
-                <div>
-                  <span className="fhbc-eyebrow">SCHEDULED LIVESTREAMS</span>
-                  <h2 id="media-upcoming-heading">Upcoming Live Services</h2>
-                </div>
-                <Link to="/events" className="fhbc-text-link">
-                  View church calendar <ArrowRight size={15} aria-hidden="true" />
-                </Link>
               </div>
-              <div className="fhbc-media-upcoming-grid">
-                {upcomingStreams.map(stream => {
-                  const branch = stream.branch_id ? branchesById.get(stream.branch_id) : null;
-                  const linkedEvent = stream.event_id ? eventsById.get(stream.event_id) : null;
-                  return (
-                    <article className="fhbc-media-upcoming-card" key={stream.id}>
-                      <div className="fhbc-media-card-kicker">
-                        <span>{formatCountdownLabel(stream.scheduled_start)}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{branch ? branch.name : 'All Campuses'}</span>
+
+              {/* Column 2: Live Chat & Prayer Requests Card */}
+              <aside className="fhbc-media-chat-card" aria-label="Broadcast chat and prayer requests">
+                <div className="fhbc-media-chat-tabs" role="tablist" aria-label="Congregation interaction">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={communityTab === 'chat'}
+                    onClick={() => {
+                      setCommunityTab('chat');
+                      setComposerNotice(null);
+                    }}
+                    className={communityTab === 'chat' ? 'is-active' : ''}
+                  >
+                    <MessageSquare size={15} aria-hidden="true" />
+                    <span>Live Chat</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={communityTab === 'prayer'}
+                    onClick={() => {
+                      setCommunityTab('prayer');
+                      setComposerNotice(null);
+                    }}
+                    className={communityTab === 'prayer' ? 'is-active' : ''}
+                  >
+                    <HeartHandshake size={15} aria-hidden="true" />
+                    <span>Prayer Requests</span>
+                  </button>
+                </div>
+
+                <div className="fhbc-media-chat-feed" ref={chatScrollRef}>
+                  {communityTab === 'chat' ? (
+                    displayedChats.length > 0 ? (
+                      displayedChats.map(msg => (
+                        <div className="fhbc-media-chat-item" key={msg.id}>
+                          <span
+                            className="fhbc-media-chat-avatar"
+                            style={{ backgroundColor: getAvatarColor(msg.sender_name) }}
+                            aria-hidden="true"
+                          >
+                            {msg.sender_initials}
+                          </span>
+                          <div className="fhbc-media-chat-body">
+                            <div className="fhbc-media-chat-head">
+                              <strong>{msg.sender_name}</strong>
+                              <time>{formatChatTimestamp(msg.created_at)}</time>
+                            </div>
+                            <p>{msg.message}</p>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="fhbc-media-chat-empty">
+                        <MessageSquare size={22} aria-hidden="true" />
+                        <p>
+                          {activeLiveStream
+                            ? 'Welcome to the live service chat. Say hello and share an Amen below.'
+                            : 'Fellowship chat opens when a live service begins. Share an encouraging note below.'}
+                        </p>
                       </div>
-                      <h3>{stream.title}</h3>
-                      <time className="fhbc-media-upcoming-time">
-                        <CalendarDays size={14} aria-hidden="true" />
-                        <span>
-                          {publicDate(stream.scheduled_start)}
-                          {publicTime(stream.scheduled_start) ? ` · ${publicTime(stream.scheduled_start)}` : ''}
+                    )
+                  ) : displayedPrayers.length > 0 ? (
+                    displayedPrayers.map(req => (
+                      <div className="fhbc-media-chat-item" key={req.id}>
+                        <span
+                          className="fhbc-media-chat-avatar"
+                          style={{ backgroundColor: getAvatarColor(req.requester_name) }}
+                          aria-hidden="true"
+                        >
+                          {req.requester_initials}
                         </span>
-                      </time>
-                      {stream.description && <p>{stream.description}</p>}
-                      <div className="fhbc-media-upcoming-footer">
-                        {linkedEvent ? (
-                          <Link to={`/events?event=${encodeURIComponent(linkedEvent.id)}`} className="fhbc-text-link">
-                            Event details <ArrowRight size={14} aria-hidden="true" />
-                          </Link>
-                        ) : branch ? (
-                          <Link to={`/locations/${encodeURIComponent(branch.id)}`} className="fhbc-text-link">
-                            Branch page <ArrowRight size={14} aria-hidden="true" />
-                          </Link>
-                        ) : (
-                          <Link to="/portal/streaming" className="fhbc-text-link">
-                            Set reminder in portal <ArrowRight size={14} aria-hidden="true" />
-                          </Link>
-                        )}
-                        <span className="fhbc-media-platform-note">{stream.platform}</span>
+                        <div className="fhbc-media-chat-body">
+                          <div className="fhbc-media-chat-head">
+                            <strong>{req.requester_name}</strong>
+                            <time>{formatChatTimestamp(req.created_at)}</time>
+                          </div>
+                          <p>{req.request_text}</p>
+                        </div>
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {/* C. RECENT SERMONS & RECORDED BROADCASTS */}
-          {section.showRecentSermons && (
-            <section id="recent-sermons" className="fhbc-media-section" aria-labelledby="media-sermons-heading">
-              <div className="fhbc-media-section-toolbar">
-                <div>
-                  <span className="fhbc-eyebrow">ON-DEMAND LIBRARY</span>
-                  <h2 id="media-sermons-heading">Recent Sermons &amp; Broadcast Replays</h2>
+                    ))
+                  ) : (
+                    <div className="fhbc-media-chat-empty">
+                      <HeartHandshake size={22} aria-hidden="true" />
+                      <p>Share a prayer request below so the congregation can stand in prayer with you.</p>
+                    </div>
+                  )}
                 </div>
-                {sermonCatalog.length > 0 && (
-                  <div className="fhbc-media-filter-controls">
-                    <div className="fhbc-directory-search fhbc-media-search">
-                      <Search size={15} aria-hidden="true" />
-                      <input
-                        type="search"
-                        value={sermonSearch}
-                        onChange={e => setSermonSearch(e.target.value)}
-                        placeholder="Search sermons, speakers, or branches…"
-                        aria-label="Search recent sermons"
-                      />
-                      {sermonSearch && (
+
+                <form className="fhbc-media-chat-composer" onSubmit={handleCommunitySubmit}>
+                  {!signedInProfile && (
+                    <div className="fhbc-media-guest-row">
+                      {editingGuestName ? (
+                        <div className="fhbc-media-guest-input-wrap">
+                          <input
+                            type="text"
+                            value={guestDisplayName}
+                            onChange={e => setGuestDisplayName(e.target.value)}
+                            placeholder="Your display name"
+                            aria-label="Your display name"
+                            maxLength={48}
+                          />
+                          <button type="button" onClick={() => setEditingGuestName(false)}>
+                            Done
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => setSermonSearch('')}
-                          aria-label="Clear sermon search"
+                          className="fhbc-media-guest-toggle"
+                          onClick={() => setEditingGuestName(true)}
                         >
-                          <X size={14} />
+                          Posting as {guestDisplayName.trim() || 'Guest Viewer'} · Change name
                         </button>
                       )}
                     </div>
-                    {archivedStreams.length > 0 && publishedVideoItems.length > 0 && (
-                      <div className="fhbc-filter-tabs" role="tablist" aria-label="Filter video sources">
-                        {([
-                          { id: 'all', label: 'All' },
-                          { id: 'stream_replay', label: 'Service Replays' },
-                          { id: 'cms_video', label: 'Teaching Videos' }
-                        ] as const).map(tab => (
+                  )}
+                  {composerNotice && <div className="fhbc-media-composer-notice">{composerNotice}</div>}
+                  <div className="fhbc-media-chat-input-row">
+                    <input
+                      type="text"
+                      value={composerText}
+                      onChange={e => setComposerText(e.target.value)}
+                      placeholder={
+                        communityTab === 'chat' ? 'Type a message...' : 'Share a prayer request...'
+                      }
+                      aria-label={communityTab === 'chat' ? 'Type a chat message' : 'Share a prayer request'}
+                      maxLength={1000}
+                    />
+                    <button
+                      type="submit"
+                      disabled={composerBusy || !composerText.trim()}
+                      aria-label={communityTab === 'chat' ? 'Send chat message' : 'Submit prayer request'}
+                    >
+                      <Send size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </form>
+              </aside>
+
+              {/* Column 3: Upcoming Broadcast Card */}
+              <aside className="fhbc-media-upcoming-widget" aria-label="Upcoming broadcast countdown">
+                <div className="fhbc-media-widget-header">
+                  <div className="fhbc-media-widget-title">
+                    <CalendarDays size={18} aria-hidden="true" />
+                    <h2>Upcoming Broadcast</h2>
+                  </div>
+                  {upcomingStreams.length > 1 && (
+                    <div className="fhbc-media-widget-pager">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUpcomingIndex((safeUpcomingIndex - 1 + upcomingStreams.length) % upcomingStreams.length)
+                        }
+                        aria-label="Previous upcoming broadcast"
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUpcomingIndex((safeUpcomingIndex + 1) % upcomingStreams.length)}
+                        aria-label="Next upcoming broadcast"
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {upcomingCardData ? (
+                  <>
+                    <div className="fhbc-media-upcoming-preview">
+                      <div className="fhbc-media-cal-badge" aria-hidden="true">
+                        <span>{calendarParts.weekday}</span>
+                        <strong>{calendarParts.day}</strong>
+                        <small>{calendarParts.month}</small>
+                      </div>
+                      <div className="fhbc-media-upcoming-meta">
+                        <h3>{upcomingCardData.title}</h3>
+                        <p className="tabular-nums">
+                          {publicTime(upcomingCardData.startIso) || publicDate(upcomingCardData.startIso)}
+                          {upcomingCardData.endIso && publicTime(upcomingCardData.endIso)
+                            ? ` – ${publicTime(upcomingCardData.endIso)}`
+                            : ''}
+                        </p>
+                        <span>
+                          <MapPin size={12} aria-hidden="true" />
+                          <span>{upcomingCardData.locationName}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="fhbc-media-countdown-grid" aria-label="Countdown to broadcast">
+                      <div>
+                        <strong className="tabular-nums">{countdownParts.days}</strong>
+                        <span>Days</span>
+                      </div>
+                      <div>
+                        <strong className="tabular-nums">{countdownParts.hours}</strong>
+                        <span>Hours</span>
+                      </div>
+                      <div>
+                        <strong className="tabular-nums">{countdownParts.mins}</strong>
+                        <span>Mins</span>
+                      </div>
+                      <div>
+                        <strong className="tabular-nums">{countdownParts.secs}</strong>
+                        <span>Secs</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className={`fhbc-media-remind-btn ${reminderSavedForId === upcomingCardData.id ? 'is-saved' : ''}`}
+                      onClick={() => {
+                        triggerBroadcastCalendarReminder(
+                          upcomingCardData.title,
+                          upcomingCardData.startIso,
+                          upcomingCardData.locationName,
+                          upcomingCardData.description
+                        );
+                        setReminderSavedForId(upcomingCardData.id);
+                      }}
+                    >
+                      {reminderSavedForId === upcomingCardData.id ? (
+                        <>
+                          <Check size={16} aria-hidden="true" />
+                          <span>Reminder Added</span>
+                        </>
+                      ) : (
+                        <>
+                          <Bell size={16} aria-hidden="true" />
+                          <span>Remind Me</span>
+                        </>
+                      )}
+                    </button>
+                  </>
+                ) : (
+                  <div className="fhbc-media-upcoming-empty">
+                    <p>Upcoming church broadcasts and midweek gatherings are updated automatically when scheduled.</p>
+                    <Link to="/events" className="fhbc-media-remind-btn">
+                      <CalendarDays size={16} aria-hidden="true" />
+                      <span>Browse Church Calendar</span>
+                    </Link>
+                  </div>
+                )}
+
+                {section.enableShareButton && (
+                  <div className="fhbc-media-share-bar">
+                    <span>{shareFeedback || 'Share This Stream:'}</span>
+                    <div className="fhbc-media-share-icons">
+                      <a
+                        href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(currentShareUrl)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="fhbc-share-circle is-fb"
+                        aria-label="Share stream on Facebook"
+                      >
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                          <path d="M13.5 9H16V6h-2.5C11.57 6 10 7.57 10 9.5V11H8v3h2v7h3v-7h2.3l.7-3H13v-1.5c0-.28.22-.5.5-.5z" />
+                        </svg>
+                      </a>
+                      <a
+                        href={
+                          activeLiveParsed?.watchUrl ||
+                          upcomingCardData?.watchUrl ||
+                          'https://www.youtube.com/'
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                        className="fhbc-share-circle is-yt"
+                        aria-label="Open stream on YouTube"
+                      >
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                          <path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9A28.4 28.4 0 0 0 2 12a28.4 28.4 0 0 0 .4 4.8 2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9A28.4 28.4 0 0 0 22 12a28.4 28.4 0 0 0-.4-4.8zM10 15.2V8.8L15.6 12 10 15.2z" />
+                        </svg>
+                      </a>
+                      <button
+                        type="button"
+                        className="fhbc-share-circle is-copy"
+                        onClick={() =>
+                          void handleShare(
+                            activeLiveStream?.title || upcomingCardData?.title || 'Faith Healing Bible Church Live',
+                            activeLiveStream?.id || upcomingCardData?.shareId
+                          )
+                        }
+                        aria-label="Copy broadcast link"
+                      >
+                        {shareFeedback === 'Link copied' ? <Check size={14} /> : <Link2 size={14} />}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </aside>
+            </section>
+
+            {/* ROW 2: Sermon Library (Left) + Audio Messages (Right) */}
+            {(section.showRecentSermons || section.showAudioResources) && (
+              <section className="fhbc-media-catalog-grid" aria-label="Sermon library and audio messages">
+                {section.showRecentSermons && (
+                  <article id="media-sermon-library" ref={sermonLibraryRef} className="fhbc-media-panel-card">
+                    <div className="fhbc-media-panel-head">
+                      <div className="fhbc-media-panel-title">
+                        <span className="fhbc-media-panel-icon is-navy" aria-hidden="true">
+                          <Play size={14} fill="currentColor" />
+                        </span>
+                        <h2>Sermon Library</h2>
+                      </div>
+                      <div className="fhbc-media-panel-tools">
+                        {sermonCatalog.length > 0 && (
+                          <div className="fhbc-media-inline-search">
+                            <Search size={14} aria-hidden="true" />
+                            <input
+                              type="search"
+                              value={sermonSearch}
+                              onChange={e => setSermonSearch(e.target.value)}
+                              placeholder="Search sermons..."
+                              aria-label="Search sermons"
+                            />
+                            {sermonSearch && (
+                              <button type="button" onClick={() => setSermonSearch('')} aria-label="Clear search">
+                                <X size={13} />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {filteredSermons.length > 4 && (
                           <button
-                            key={tab.id}
+                            type="button"
+                            className="fhbc-media-view-all"
+                            onClick={() => setShowAllSermons(prev => !prev)}
+                          >
+                            <span>{showAllSermons ? 'Show Less' : 'View All'}</span>
+                            <ArrowRight size={14} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {(showSeriesFilters || selectedSeries !== 'all') && seriesOptions.length > 1 && (
+                      <div className="fhbc-media-series-bar" role="tablist" aria-label="Filter by sermon series">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={selectedSeries === 'all'}
+                          onClick={() => setSelectedSeries('all')}
+                          className={selectedSeries === 'all' ? 'is-active' : ''}
+                        >
+                          All Series
+                        </button>
+                        {seriesOptions.map(seriesName => (
+                          <button
+                            key={seriesName}
                             type="button"
                             role="tab"
-                            aria-selected={sermonSourceFilter === tab.id}
-                            onClick={() => setSermonSourceFilter(tab.id)}
-                            className={sermonSourceFilter === tab.id ? 'is-active' : ''}
+                            aria-selected={selectedSeries === seriesName}
+                            onClick={() => setSelectedSeries(seriesName)}
+                            className={selectedSeries === seriesName ? 'is-active' : ''}
                           >
-                            {tab.label}
+                            {seriesName}
                           </button>
                         ))}
                       </div>
                     )}
-                  </div>
-                )}
-              </div>
 
-              {filteredSermons.length > 0 ? (
-                <div className="fhbc-cms-media-grid">
-                  {filteredSermons.map(entry => {
-                    const playable = Boolean(
-                      entry.playbackUrl &&
-                        (isDirectVideoMediaUrl(entry.playbackUrl) ||
-                          parseBroadcastMediaUrl(entry.playbackUrl, entry.platform).valid)
-                    );
-                    return (
-                      <article className="fhbc-cms-media-card" key={entry.id}>
+                    {visibleSermons.length > 0 ? (
+                      <div className="fhbc-media-sermon-grid">
+                        {visibleSermons.map(entry => (
+                          <article className="fhbc-media-sermon-card" key={entry.id}>
+                            <button
+                              type="button"
+                              onClick={() => openSermonModal(entry)}
+                              className="fhbc-media-sermon-btn"
+                              aria-label={`Play ${entry.title}`}
+                            >
+                              <div className="fhbc-media-sermon-thumb">
+                                <MediaThumbnail
+                                  src={entry.thumbnailUrl}
+                                  alt={entry.title}
+                                  kicker={entry.series || entry.branchName}
+                                />
+                                {(entry.durationSeconds || entry.dateIso) && (
+                                  <time className="fhbc-media-duration-badge tabular-nums">
+                                    {entry.durationSeconds
+                                      ? formatStreamDuration(entry.durationSeconds)
+                                      : publicDate(entry.dateIso)}
+                                  </time>
+                                )}
+                              </div>
+                              <div className="fhbc-media-sermon-info">
+                                <h3>{entry.title}</h3>
+                                <div className="fhbc-media-sermon-bottom">
+                                  <div className="fhbc-media-sermon-meta">
+                                    <span>{entry.speaker || entry.branchName}</span>
+                                    <small>{entry.series}</small>
+                                  </div>
+                                  <span className="fhbc-media-sermon-play-circle" aria-hidden="true">
+                                    <Play size={13} fill="currentColor" />
+                                  </span>
+                                </div>
+                              </div>
+                            </button>
+                          </article>
+                        ))}
+                      </div>
+                    ) : sermonCatalog.length > 0 ? (
+                      <div className="fhbc-media-inline-empty">
+                        <p>No recorded sermons match your filter.</p>
                         <button
                           type="button"
-                          onClick={() => openSermonModal(entry)}
-                          className="fhbc-media-card-trigger"
-                          aria-label={`Watch ${entry.title}`}
+                          onClick={() => {
+                            setSermonSearch('');
+                            setSelectedSeries('all');
+                          }}
                         >
-                          <div className="fhbc-media-card-thumb">
-                            <MediaThumbnail
-                              src={entry.thumbnailUrl}
-                              alt={entry.title}
-                              kicker={entry.series || entry.branchName}
-                            />
-                            <div className="fhbc-media-thumb-overlay" aria-hidden="true">
-                              <span className="fhbc-media-play-badge">
-                                <Play size={14} fill="currentColor" />
-                                <span>{playable ? 'Watch Sermon' : 'View Details'}</span>
-                              </span>
-                              {entry.durationSeconds ? (
-                                <time>{formatStreamDuration(entry.durationSeconds)}</time>
-                              ) : null}
-                            </div>
-                          </div>
-                          <div className="fhbc-cms-media-body">
-                            <div className="fhbc-cms-media-top">
-                              <span>{entry.series || (entry.kind === 'stream_replay' ? 'Service Replay' : 'Video Teaching')}</span>
-                              {entry.dateIso && <time>{publicDate(entry.dateIso)}</time>}
-                            </div>
-                            <h3>{entry.title}</h3>
-                            <p className="fhbc-cms-media-speaker">
-                              {[entry.speaker, entry.branchName !== entry.speaker ? entry.branchName : '']
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </p>
-                            {entry.description && <p className="fhbc-media-card-desc">{entry.description}</p>}
-                            <span className="fhbc-text-link">
-                              Play inside Media Centre <ArrowRight size={15} aria-hidden="true" />
-                            </span>
-                          </div>
+                          Reset Filters
                         </button>
-                      </article>
-                    );
-                  })}
+                      </div>
+                    ) : (
+                      <div className="fhbc-media-inline-empty">
+                        <p>Recorded sermons and replays will appear here as broadcasts are archived or published.</p>
+                      </div>
+                    )}
+                  </article>
+                )}
+
+                {section.showAudioResources && (
+                  <article id="media-audio-messages" ref={audioMessagesRef} className="fhbc-media-panel-card fhbc-media-audio-panel">
+                    <div className="fhbc-media-panel-head">
+                      <div className="fhbc-media-panel-title">
+                        <Headphones size={20} className="fhbc-media-audio-head-icon" aria-hidden="true" />
+                        <h2>Audio Messages</h2>
+                      </div>
+                      {publishedAudioItems.length > 3 && (
+                        <button
+                          type="button"
+                          className="fhbc-media-view-all"
+                          onClick={() => setShowAllAudio(prev => !prev)}
+                        >
+                          <span>{showAllAudio ? 'Show Less' : 'View All'}</span>
+                          <ArrowRight size={14} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+
+                    {visibleAudioItems.length > 0 ? (
+                      <div className="fhbc-media-audio-list">
+                        {visibleAudioItems.map(item => {
+                          const isCurrent = activeAudioItem?.id === item.id;
+                          return (
+                            <div
+                              key={item.id}
+                              className={`fhbc-media-audio-row ${isCurrent ? 'is-playing' : ''}`}
+                            >
+                              <span className="fhbc-media-audio-badge" aria-hidden="true">
+                                <Music size={16} />
+                              </span>
+                              <div className="fhbc-media-audio-copy">
+                                <strong>{item.title}</strong>
+                                <span>{[item.speaker, item.series].filter(Boolean).join(' · ') || 'Church Audio'}</span>
+                              </div>
+                              {item.published_date && (
+                                <time className="fhbc-media-audio-time tabular-nums">
+                                  {publicDate(item.published_date)}
+                                </time>
+                              )}
+                              <button
+                                type="button"
+                                className="fhbc-media-audio-play"
+                                onClick={() => setActiveAudioItem(isCurrent ? null : item)}
+                                aria-label={isCurrent ? `Stop ${item.title}` : `Listen to ${item.title}`}
+                              >
+                                {isCurrent ? (
+                                  <Pause size={14} fill="currentColor" />
+                                ) : (
+                                  <Play size={14} fill="currentColor" />
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="fhbc-media-inline-empty">
+                        <p>Audio teachings and podcasts will appear here once published in the church library.</p>
+                      </div>
+                    )}
+
+                    {activeAudioItem && (
+                      <div className="fhbc-media-audio-dock">
+                        <div className="fhbc-media-audio-dock-head">
+                          <div>
+                            <strong>Now Listening: {activeAudioItem.title}</strong>
+                            {activeAudioItem.speaker && <span>{activeAudioItem.speaker}</span>}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveAudioItem(null)}
+                            aria-label="Close audio player"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                        {isDirectAudioMediaUrl(sanitizeCmsLinkUrl(activeAudioItem.media_url, '')) ? (
+                          <audio
+                            key={activeAudioItem.id}
+                            controls
+                            autoPlay
+                            src={sanitizeCmsLinkUrl(activeAudioItem.media_url, '')}
+                            className="fhbc-media-audio-player"
+                          />
+                        ) : sanitizeCmsLinkUrl(activeAudioItem.media_url, '') ? (
+                          <a
+                            href={sanitizeCmsLinkUrl(activeAudioItem.media_url, '')}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="fhbc-media-audio-ext"
+                          >
+                            <span>Open External Audio Stream</span>
+                            <ArrowUpRight size={14} aria-hidden="true" />
+                          </a>
+                        ) : (
+                          <p className="fhbc-media-audio-missing">Audio file URL is not attached yet.</p>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                )}
+              </section>
+            )}
+
+            {/* ROW 3: 5-Column Quick Navigation Tiles */}
+            <nav className="fhbc-media-quick-grid" aria-label="Quick media actions">
+              <button
+                type="button"
+                className="fhbc-media-quick-tile"
+                onClick={() => scrollToRef(liveStageRef)}
+              >
+                <span className="fhbc-media-quick-icon" aria-hidden="true">
+                  <Video size={19} />
+                </span>
+                <div>
+                  <strong>Watch Live</strong>
+                  <span>Join our live services</span>
                 </div>
-              ) : sermonCatalog.length > 0 ? (
-                <div className="fhbc-empty">
-                  <div className="fhbc-empty-icon">
-                    <Video size={24} />
+              </button>
+
+              <Link to="/events" className="fhbc-media-quick-tile">
+                <span className="fhbc-media-quick-icon" aria-hidden="true">
+                  <CalendarDays size={19} />
+                </span>
+                <div>
+                  <strong>Upcoming Events</strong>
+                  <span>See what&apos;s coming up</span>
+                </div>
+              </Link>
+
+              <button
+                type="button"
+                className={`fhbc-media-quick-tile ${showDownloadsDrawer ? 'is-active' : ''}`}
+                onClick={() => {
+                  setShowDownloadsDrawer(prev => !prev);
+                  window.setTimeout(() => scrollToRef(downloadsDrawerRef), 80);
+                }}
+              >
+                <span className="fhbc-media-quick-icon" aria-hidden="true">
+                  <Download size={19} />
+                </span>
+                <div>
+                  <strong>Downloads</strong>
+                  <span>Get sermon notes</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className="fhbc-media-quick-tile"
+                onClick={() => {
+                  setShowSeriesFilters(true);
+                  setShowAllSermons(true);
+                  scrollToRef(sermonLibraryRef);
+                }}
+              >
+                <span className="fhbc-media-quick-icon" aria-hidden="true">
+                  <Layers size={19} />
+                </span>
+                <div>
+                  <strong>Sermon Series</strong>
+                  <span>Explore our series</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className="fhbc-media-quick-tile"
+                onClick={() => {
+                  setShowAllAudio(true);
+                  scrollToRef(audioMessagesRef);
+                }}
+              >
+                <span className="fhbc-media-quick-icon" aria-hidden="true">
+                  <Podcast size={19} />
+                </span>
+                <div>
+                  <strong>Podcasts</strong>
+                  <span>Listen on the go</span>
+                </div>
+              </button>
+            </nav>
+
+            {/* Collapsible Sermon Notes & Study Guides Drawer */}
+            {showDownloadsDrawer && (
+              <section
+                id="media-downloads-drawer"
+                ref={downloadsDrawerRef}
+                className="fhbc-media-panel-card fhbc-media-downloads-card"
+                aria-label="Sermon notes and downloadable study guides"
+              >
+                <div className="fhbc-media-panel-head">
+                  <div className="fhbc-media-panel-title">
+                    <span className="fhbc-media-panel-icon is-navy" aria-hidden="true">
+                      <BookOpen size={14} />
+                    </span>
+                    <h2>Sermon Notes &amp; Study Downloads</h2>
                   </div>
-                  <h3>No sermons match your search</h3>
-                  <p>Try clearing your filter to browse all recorded broadcasts and teaching videos.</p>
                   <button
                     type="button"
-                    className="fhbc-empty-reset"
-                    onClick={() => {
-                      setSermonSearch('');
-                      setSermonSourceFilter('all');
-                    }}
+                    className="fhbc-media-view-all"
+                    onClick={() => setShowDownloadsDrawer(false)}
                   >
-                    Show all sermons
+                    <span>Close</span>
+                    <X size={14} aria-hidden="true" />
                   </button>
                 </div>
-              ) : (
-                <EmptyPublicState
-                  title="Recorded sermons coming soon"
-                  text="Completed livestreams and published sermon recordings will appear here for on-demand viewing."
-                />
-              )}
-            </section>
-          )}
 
-          {/* D. AUDIO MESSAGES & STUDY RESOURCES */}
-          {section.showAudioResources && audioAndStudyItems.length > 0 && (
-            <section id="audio-study-resources" className="fhbc-media-section" aria-labelledby="media-resources-heading">
-              <div className="fhbc-branch-sub-header">
-                <div>
-                  <span className="fhbc-eyebrow">LISTEN &amp; STUDY</span>
-                  <h2 id="media-resources-heading">Audio Messages &amp; Study Guides</h2>
-                </div>
-              </div>
-              <div className="fhbc-media-resources-grid">
-                {audioAndStudyItems.map(item => {
-                  const mediaLink = sanitizeCmsLinkUrl(item.media_url, '');
-                  const isDirectAudio = item.media_type === 'audio' && isDirectAudioMediaUrl(mediaLink);
-                  return (
-                    <article className="fhbc-media-resource-card" key={item.id}>
-                      <div className="fhbc-media-resource-head">
-                        <span className="fhbc-media-resource-icon" aria-hidden="true">
-                          {item.media_type === 'audio' ? <Headphones size={18} /> : <BookOpen size={18} />}
-                        </span>
-                        <div className="fhbc-media-card-kicker">
-                          <span>{item.media_type === 'audio' ? 'Audio Sermon' : 'Sermon Notes'}</span>
-                          {item.published_date && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <time>{publicDate(item.published_date)}</time>
-                            </>
+                {publishedNotesItems.length > 0 ? (
+                  <div className="fhbc-media-notes-grid">
+                    {publishedNotesItems.map(item => {
+                      const notesHref = sanitizeCmsLinkUrl(item.media_url, '');
+                      return (
+                        <article className="fhbc-media-note-item" key={item.id}>
+                          <div>
+                            <strong>{item.title}</strong>
+                            {(item.speaker || item.series) && (
+                              <span>{[item.speaker, item.series].filter(Boolean).join(' · ')}</span>
+                            )}
+                            {item.summary && <p>{item.summary}</p>}
+                          </div>
+                          {notesHref && (
+                            <a
+                              href={notesHref}
+                              target={notesHref.startsWith('http') ? '_blank' : undefined}
+                              rel={notesHref.startsWith('http') ? 'noreferrer' : undefined}
+                              className="fhbc-media-note-download"
+                            >
+                              <Download size={14} aria-hidden="true" />
+                              <span>Open Notes</span>
+                            </a>
                           )}
-                        </div>
-                      </div>
-                      <h3>{item.title}</h3>
-                      {(item.speaker || item.series) && (
-                        <p className="fhbc-cms-media-speaker">
-                          {[item.speaker, item.series].filter(Boolean).join(' · ')}
-                        </p>
-                      )}
-                      {item.summary && <p className="fhbc-media-resource-summary">{item.summary}</p>}
-                      {isDirectAudio && (
-                        <audio controls preload="metadata" src={mediaLink} className="fhbc-media-audio-player">
-                          Your browser does not support embedded audio playback.
-                        </audio>
-                      )}
-                      {mediaLink && (
-                        <a
-                          href={mediaLink}
-                          target={mediaLink.startsWith('http') ? '_blank' : undefined}
-                          rel={mediaLink.startsWith('http') ? 'noreferrer' : undefined}
-                          className="fhbc-text-link"
-                        >
-                          {item.media_type === 'sermon_notes'
-                            ? 'Open Sermon Notes'
-                            : isDirectAudio
-                              ? 'Download Audio'
-                              : 'Listen Online'}{' '}
-                          <ArrowUpRight size={15} aria-hidden="true" />
-                        </a>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="fhbc-media-inline-empty">
+                    <p>No sermon study notes have been published yet. Check back after the next Sunday teaching.</p>
+                  </div>
+                )}
+              </section>
+            )}
+          </>
+        )}
+      </div>
 
-        </>
-      )}
+      {/* ROW 4: Bottom Scripture Bar */}
+      <section className="fhbc-media-scripture-bar" aria-label="Church scripture message">
+        <div className="fhbc-media-scripture-inner">
+          <p>
+            <em>“For where two or three gather in my name, there am I with them.”</em>{' '}
+            <span>Matthew 18:20</span>
+          </p>
+          <Link to="/about" className="fhbc-media-about-btn">
+            <span>About Our Church</span>
+            <ArrowRight size={15} aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
 
       {/* Embedded On-Demand Sermon Player Modal */}
       {activeSermon && (
@@ -3982,11 +4809,15 @@ function MediaCentrePage({ data }: { data: PublicChurchData }) {
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }
 
 function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
+  if (path === '/media') {
+    return <MediaCentrePage data={data} />;
+  }
+
   const title = pageTitles[path] || 'Faith Healing Bible Church';
   const subtitle =
     data.cms.pageSubtitles[path as PublicWebsitePageKey] ||
@@ -4023,8 +4854,6 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
           <EventsDirectory data={data} />
         ) : path === '/ministries' ? (
           <SocialGroupsDirectory data={data} />
-        ) : path === '/media' ? (
-          <MediaCentrePage data={data} />
         ) : path === '/news' ? (
           <>
             <SectionHeading

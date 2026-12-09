@@ -563,6 +563,90 @@ export async function listPublicMediaRecordings(clientOverride?: any): Promise<S
   return [];
 }
 
+export interface PublicStreamChatItem {
+  id: string;
+  stream_id: string;
+  sender_name: string;
+  sender_initials: string;
+  message: string;
+  created_at: string;
+}
+
+export interface PublicStreamPrayerItem {
+  id: string;
+  stream_id: string;
+  requester_name: string;
+  requester_initials: string;
+  request_text: string;
+  status: string;
+  created_at: string;
+}
+
+function buildPublicDisplayInitials(name: string): string {
+  const parts = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'CM';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export async function listPublicStreamChatMessages(
+  streamId: string,
+  clientOverride?: any
+): Promise<PublicStreamChatItem[]> {
+  if (!streamId) return [];
+  try {
+    const client = clientOverride || getStreamReadClient();
+    const { data, error } = await client.rpc('get_public_stream_chat_messages', {
+      p_stream_id: streamId
+    });
+    if (error || !Array.isArray(data)) return [];
+    return data.map((row: any) => {
+      const senderName = String(row.sender_name || 'Congregation Member').trim();
+      return {
+        id: String(row.id),
+        stream_id: String(row.stream_id || streamId),
+        sender_name: senderName,
+        sender_initials: String(row.sender_initials || buildPublicDisplayInitials(senderName)),
+        message: String(row.message || ''),
+        created_at: String(row.created_at || new Date().toISOString())
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function listPublicStreamSharedPrayers(
+  streamId: string,
+  clientOverride?: any
+): Promise<PublicStreamPrayerItem[]> {
+  if (!streamId) return [];
+  try {
+    const client = clientOverride || getStreamReadClient();
+    const { data, error } = await client.rpc('get_public_stream_shared_prayers', {
+      p_stream_id: streamId
+    });
+    if (error || !Array.isArray(data)) return [];
+    return data.map((row: any) => {
+      const requesterName = String(row.requester_name || 'Congregation Member').trim();
+      return {
+        id: String(row.id),
+        stream_id: String(row.stream_id || streamId),
+        requester_name: requesterName,
+        requester_initials: String(row.requester_initials || buildPublicDisplayInitials(requesterName)),
+        request_text: String(row.request_text || ''),
+        status: String(row.status || 'pending'),
+        created_at: String(row.created_at || new Date().toISOString())
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function listLinkableEvents(): Promise<ChurchEvent[]> {
   const client = getStreamReadClient();
   const { data, error } = await client

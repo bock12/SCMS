@@ -33,10 +33,16 @@ const {
   isDirectVideoMediaUrl,
   listPublicMediaBroadcasts,
   listPublicMediaRecordings,
+  listPublicStreamChatMessages,
+  listPublicStreamSharedPrayers,
+  moderateStreamChatMessage,
   parseBroadcastMediaUrl,
   partitionAndRankPublicStreams,
   saveChurchStream,
-  saveStreamRecording
+  saveStreamRecording,
+  sendStreamChatMessage,
+  submitStreamPrayerRequest,
+  updateStreamPrayerRequest
 } = await import('./liveBroadcastService');
 const {
   DEFAULT_PUBLIC_WEBSITE_CMS,
@@ -298,4 +304,103 @@ describe('Public Media Centre streaming, recordings, and CMS integration', () =>
     expect(publicState.content.mediaSection.liveScope).toBe('main_branch_only');
     expect(publicState.content.mediaSection.showUpcomingBroadcasts).toBe(false);
   });
+
+  test('public chat and shared prayer RPCs expose only visible/shared items on public streams without PII', async () => {
+    await signInSuperAdmin();
+
+    const { data: adminProfileRow, error: profileErr } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('email', 'admin@faithconnect.church')
+      .single();
+    expect(profileErr).toBeNull();
+    const adminProfile = adminProfileRow as any;
+
+    const publicLive = await saveChurchStream({
+      branch_id: 'branch-1',
+      title: 'Sunday Morning Worship Live',
+      description: 'Public worship service',
+      platform: 'youtube',
+      privacy: 'public',
+      status: 'live',
+      embed_url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+      scheduled_start: '2026-12-08T09:00:00.000Z'
+    });
+
+    const membersOnlyLive = await saveChurchStream({
+      branch_id: 'branch-1',
+      title: 'Private Leaders Broadcast',
+      description: 'Internal broadcast',
+      platform: 'youtube',
+      privacy: 'members_only',
+      status: 'live',
+      embed_url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+      scheduled_start: '2026-12-08T11:00:00.000Z'
+    });
+
+    const visibleMsg = await sendStreamChatMessage(publicLive.id, adminProfile, 'Glory to God in the sanctuary!');
+    const hiddenMsg = await sendStreamChatMessage(publicLive.id, adminProfile, 'Moderated spam message');
+    await moderateStreamChatMessage(hiddenMsg.id, 'hidden');
+
+    await sendStreamChatMessage(membersOnlyLive.id, adminProfile, 'Confidential leader chat');
+
+    const sharedPrayer = await submitStreamPrayerRequest(
+      publicLive.id,
+      'Please pray for safe travels for our mission team.',
+      'shared'
+    );
+    await submitStreamPrayerRequest(
+      publicLive.id,
+      'Confidential personal medical matter.',
+      'private'
+    );
+    const archivedSharedPrayer = await submitStreamPrayerRequest(
+      publicLive.id,
+      'Archived shared prayer note.',
+      'shared'
+    );
+    await updateStreamPrayerRequest(archivedSharedPrayer.id, { status: 'archived' });
+    await submitStreamPrayerRequest(
+      membersOnlyLive.id,
+      'Internal leader stream prayer request.',
+      'shared'
+    );
+
+    await supabase.auth.signOut();
+
+    const rawChatRes = await supabase.rpc('get_public_stream_chat_messages', {
+      p_stream_id: publicLive.id
+    });
+    expect(rawChatRes.error).toBeNull();
+    const rawChats = (rawChatRes.data || []) as any[];
+    expect(rawChats.map(c => c.id)).toEqual([visibleMsg.id]);
+    expect(rawChats[0].message).toBe('Glory to God in the sanctuary!');
+    expect(rawChats[0].sender_profile_id).toBeUndefined();
+    expect(rawChats[0].email).toBeUndefined();
+
+    const chatItems = await listPublicStreamChatMessages(publicLive.id);
+    expect(chatItems.map(c => c.id)).toEqual([visibleMsg.id]);
+    expect(chatItems[0].sender_name.length).toBeGreaterThan(0);
+    expect(chatItems[0].sender_initials.length).toBeGreaterThan(0);
+
+    const privateStreamChats = await listPublicStreamChatMessages(membersOnlyLive.id);
+    expect(privateStreamChats).toHaveLength(0);
+
+    const rawPrayerRes = await supabase.rpc('get_public_stream_shared_prayers', {
+      p_stream_id: publicLive.id
+    });
+    expect(rawPrayerRes.error).toBeNull();
+    const rawPrayers = (rawPrayerRes.data || []) as any[];
+    expect(rawPrayers.map(p => p.id)).toEqual([sharedPrayer.id]);
+    expect(rawPrayers[0].request_text).toBe('Please pray for safe travels for our mission team.');
+    expect(rawPrayers[0].profile_id).toBeUndefined();
+    expect(rawPrayers[0].privacy_level).toBeUndefined();
+
+    const sharedPrayers = await listPublicStreamSharedPrayers(publicLive.id);
+    expect(sharedPrayers.map(p => p.id)).toEqual([sharedPrayer.id]);
+
+    const privateStreamPrayers = await listPublicStreamSharedPrayers(membersOnlyLive.id);
+    expect(privateStreamPrayers).toHaveLength(0);
+  });
 });
+
