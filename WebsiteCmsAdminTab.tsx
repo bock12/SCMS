@@ -98,6 +98,7 @@ interface WebsiteCmsAdminTabProps {
   onOpenLocations?: () => void;
   onOpenEvents?: () => void;
   onOpenStreaming?: () => void;
+  onOpenInquiries?: () => void;
 }
 
 type LeaderDraft = {
@@ -120,7 +121,8 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
   onOpenMinistries,
   onOpenLocations,
   onOpenEvents,
-  onOpenStreaming
+  onOpenStreaming,
+  onOpenInquiries
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<CmsSectionTab>('home');
   const [cms, setCms] = useState<PublicWebsiteCmsContent>(() =>
@@ -3396,11 +3398,23 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
             <div className="space-y-5">
               {/* Contact Information */}
               <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 text-xs">
-                <div className="border-b border-slate-100 pb-3">
-                  <h3 className="text-base font-black text-slate-900">Contact Office Details (/contact)</h3>
-                  <p className="text-xs text-slate-500">
-                    Also populates the Footer contact email link across every public page.
-                  </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-base font-black text-slate-900">Contact Office &amp; Enquiry Form (/contact)</h3>
+                    <p className="text-xs text-slate-500">
+                      Populates the Contact Us page office card, Footer email link, and live public enquiry form heading.
+                    </p>
+                  </div>
+                  {onOpenInquiries && (
+                    <button
+                      type="button"
+                      onClick={onOpenInquiries}
+                      className="min-h-[38px] px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Mail size={14} />
+                      <span>Open Contact Enquiries Inbox</span>
+                    </button>
+                  )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <div>
@@ -3481,7 +3495,7 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1.5">Side Panel Heading</label>
+                    <label className="font-bold text-slate-700 block mb-1.5">Contact Form Heading</label>
                     <input
                       type="text"
                       value={cms.contact.enquiryTitle}
@@ -3492,7 +3506,7 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="font-bold text-slate-700 block mb-1.5">Side Panel Message</label>
+                    <label className="font-bold text-slate-700 block mb-1.5">Contact Form Intro</label>
                     <input
                       type="text"
                       value={cms.contact.enquiryBody}

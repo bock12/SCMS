@@ -7,7 +7,7 @@ import {
   ShieldCheck, MapPin, Share2, ClipboardList, AlertCircle, Search, Filter, Plus, 
   CheckCircle2, Clock, Play, Radio, MessageSquare, Send, BookOpen, Heart, Sparkles, ChevronRight, ChevronLeft, ChevronDown, ArrowRight,
   Building2, Layers, Church, Gift, FileText, Download, Check, ShieldAlert, Award, Trophy, Star,
-  Printer, Upload, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft, ExternalLink, WifiOff, Globe
+  Printer, Upload, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft, ExternalLink, WifiOff, Globe, Mail
 } from 'lucide-react';
 import { supabase, resetLocalDatabase } from './supabaseClient';
 import { resolveMemberDataClient, supabaseAuthEnabled, supabaseDataClient, supabaseIntegrationEnabled } from './supabaseIntegration';
@@ -164,6 +164,7 @@ const getPortalPageMeta = (pathname: string, search: string): { section: string;
       financials: 'Tithes & Giving Ledger',
       streaming: 'Broadcast Studio',
       multitenant: 'Branches & Districts',
+      inquiries: 'Contact Enquiries',
       audit: 'Governance Audit Logs',
       cms: 'Website CMS',
       settings: 'Church Settings'
@@ -591,6 +592,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     { to: '/portal/admin?tab=welfare', icon: Heart, label: 'Church Welfare & Quotas', isDefault: false, permissions: ['manage_welfare', 'manage_finances', 'view_finances'] },
     { to: '/portal/admin?tab=streaming', icon: Video, label: 'Broadcast Studio', isDefault: false, permission: 'manage_streams' },
     { to: '/portal/admin?tab=multitenant', icon: Layers, label: 'Branches & Districts', isDefault: false, permission: 'manage_branches' },
+    { to: '/portal/admin?tab=inquiries', icon: Mail, label: 'Contact Enquiries', isDefault: false, permissions: ['manage_members', 'manage_branches', 'view_members'] },
     { to: '/portal/admin?tab=audit', icon: ClipboardList, label: 'Audit Logs', isDefault: false, permission: 'view_audit_logs' },
     { to: '/portal/admin?tab=cms', icon: Globe, label: 'Website CMS', isDefault: false, superAdminOnly: true },
     { to: '/portal/admin?tab=settings', icon: Settings, label: 'Church Settings', isDefault: false, permission: 'manage_branches' }

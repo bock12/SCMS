@@ -1428,3 +1428,57 @@ export interface PublicWebsiteCmsContent {
   updated_at?: string;
 }
 
+export type ContactInquiryCategory =
+  | 'general'
+  | 'prayer'
+  | 'first_visit'
+  | 'pastoral_care'
+  | 'membership'
+  | 'media_events';
+
+export type ContactInquiryStatus = 'new' | 'in_progress' | 'responded' | 'archived';
+
+export interface PublicContactInquiry {
+  id: string;
+  reference_code: string;
+  full_name: string;
+  email: string;
+  phone?: string | null;
+  category: ContactInquiryCategory;
+  branch_id?: string | null;
+  branch_name?: string | null;
+  subject?: string | null;
+  message: string;
+  status: ContactInquiryStatus;
+  assigned_to_profile_id?: string | null;
+  assigned_to_name?: string | null;
+  staff_notes?: string | null;
+  response_summary?: string | null;
+  responded_at?: string | null;
+  responded_by_profile_id?: string | null;
+  responded_by_name?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubmitPublicContactInquiryInput {
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  category: ContactInquiryCategory;
+  branchId?: string | null;
+  subject?: string | null;
+  message: string;
+}
+
+export interface PublicContactInquiryReceipt {
+  inquiry_id: string;
+  reference_code: string;
+  status: ContactInquiryStatus;
+  category: ContactInquiryCategory;
+  branch_id?: string | null;
+  branch_name?: string | null;
+  submitted_at: string;
+}
+
+

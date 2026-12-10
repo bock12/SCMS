@@ -5,11 +5,14 @@ import type {
   BranchServiceSchedule,
   ChurchBranch,
   ChurchEvent,
+  ContactInquiryCategory,
   District,
   EventLevel,
   Ministry,
   Profile,
+  PublicContactInquiryReceipt,
   PublicWebsiteCmsContent,
+  PublicWebsiteContactConfig,
   PublicWebsiteLeader,
   PublicWebsiteMediaItem,
   PublicWebsitePageKey,
@@ -90,6 +93,11 @@ import {
   submitPublicEventRsvp,
   type PublicEventRsvpResult
 } from './eventRegistrationService';
+import {
+  CONTACT_INQUIRY_CATEGORIES,
+  CONTACT_INQUIRY_CATEGORY_META,
+  submitPublicContactInquiry
+} from './contactInquiryService';
 import {
   formatStreamDuration,
   incrementStreamViewCount,
@@ -5745,7 +5753,7 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
           <AboutPageContent data={data} />
         ) : path === '/contact' ? (
           <div className="fhbc-contact-grid">
-            <div>
+            <div className="fhbc-contact-info">
               <SectionHeading
                 eyebrow={data.cms.contact.eyebrow}
                 title={data.cms.contact.title}
@@ -5753,7 +5761,7 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
               />
               {data.cms.contact.email && (
                 <div className="fhbc-contact-detail">
-                  <Mail size={17} />
+                  <Mail size={17} aria-hidden="true" />
                   <a href={`mailto:${data.cms.contact.email}`} className="fhbc-contact-link">
                     {data.cms.contact.email}
                   </a>
@@ -5761,7 +5769,7 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
               )}
               {data.cms.contact.phone && (
                 <div className="fhbc-contact-detail">
-                  <Phone size={17} />
+                  <Phone size={17} aria-hidden="true" />
                   <a href={`tel:${data.cms.contact.phone.replace(/\s+/g, '')}`} className="fhbc-contact-link">
                     {data.cms.contact.phone}
                   </a>
@@ -5769,22 +5777,22 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
               )}
               {data.cms.contact.officeAddress && (
                 <div className="fhbc-contact-detail">
-                  <MapPin size={17} /> <span>{data.cms.contact.officeAddress}</span>
+                  <MapPin size={17} aria-hidden="true" /> <span>{data.cms.contact.officeAddress}</span>
                 </div>
               )}
               {data.cms.contact.officeHours && (
                 <div className="fhbc-contact-detail">
-                  <Clock3 size={17} /> <span>{data.cms.contact.officeHours}</span>
+                  <Clock3 size={17} aria-hidden="true" /> <span>{data.cms.contact.officeHours}</span>
                 </div>
               )}
+              <div className="fhbc-contact-portal-note">
+                <span>Already a member?</span>
+                <Link to="/auth" className="fhbc-text-link">
+                  Sign in to SCMS Portal <ArrowRight size={15} />
+                </Link>
+              </div>
             </div>
-            <div className="fhbc-contact-placeholder">
-              <h3>{data.cms.contact.enquiryTitle}</h3>
-              <p>{data.cms.contact.enquiryBody}</p>
-              <Link to="/auth" className="fhbc-text-link">
-                SCMS Portal <ArrowRight size={16} />
-              </Link>
-            </div>
+            <PublicContactForm cmsContact={data.cms.contact} branches={data.branches} />
           </div>
         ) : path === '/give' ? (
           <>
@@ -5827,6 +5835,238 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
         )}
       </section>
     </main>
+  );
+}
+
+function PublicContactForm({
+  cmsContact,
+  branches
+}: {
+  cmsContact: PublicWebsiteContactConfig;
+  branches: ChurchBranch[];
+}) {
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [category, setCategory] = useState<ContactInquiryCategory>('general');
+  const [branchId, setBranchId] = useState('');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<PublicContactInquiryReceipt | null>(null);
+
+  const heading =
+    !cmsContact.enquiryTitle || cmsContact.enquiryTitle === 'Church office & member portal'
+      ? 'Send us a message'
+      : cmsContact.enquiryTitle;
+  const intro =
+    !cmsContact.enquiryBody ||
+    cmsContact.enquiryBody ===
+      'Church members can also sign in to the SCMS Portal for branch updates, events, giving records, and ministry coordination.'
+      ? 'Have a question, prayer need, or plan to visit soon? Complete this form and our church office or branch pastor will reply.'
+      : cmsContact.enquiryBody;
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (submitting) return;
+    setErrorMessage(null);
+    setSubmitting(true);
+    try {
+      const saved = await submitPublicContactInquiry({
+        fullName,
+        email,
+        phone: phone || null,
+        category,
+        branchId: branchId || null,
+        subject: subject || null,
+        message
+      });
+      setReceipt(saved);
+      setFullName('');
+      setEmail('');
+      setPhone('');
+      setSubject('');
+      setMessage('');
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to send your message right now. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReset = () => {
+    setReceipt(null);
+    setErrorMessage(null);
+    setCategory('general');
+    setBranchId('');
+  };
+
+  return (
+    <div className="fhbc-contact-form-card">
+      <div className="fhbc-contact-form-head">
+        <h3>{heading}</h3>
+        <p>{intro}</p>
+      </div>
+
+      {receipt ? (
+        <div className="fhbc-contact-confirmed" role="status">
+          <div className="fhbc-contact-confirmed-head">
+            <span className="fhbc-contact-confirmed-icon" aria-hidden="true">
+              <Check size={18} strokeWidth={2.6} />
+            </span>
+            <div>
+              <strong>Thank you — your message has been received</strong>
+              <p>
+                Our {receipt.branch_name ? `${receipt.branch_name} pastoral team` : 'Central Church Office'} will follow up with you soon.
+              </p>
+            </div>
+          </div>
+          <dl className="fhbc-contact-confirmed-meta">
+            <div>
+              <dt>Reference</dt>
+              <dd className="tabular-nums">{receipt.reference_code}</dd>
+            </div>
+            <div>
+              <dt>Topic</dt>
+              <dd>{CONTACT_INQUIRY_CATEGORY_META[receipt.category]?.label || receipt.category}</dd>
+            </div>
+            <div>
+              <dt>Destination</dt>
+              <dd>{receipt.branch_name || 'Central Church Office'}</dd>
+            </div>
+          </dl>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="fhbc-button fhbc-button-outline"
+          >
+            Send another message
+          </button>
+        </div>
+      ) : (
+        <form className="fhbc-contact-form" onSubmit={handleSubmit} noValidate>
+          {errorMessage && (
+            <div className="fhbc-contact-error" role="alert">
+              {errorMessage}
+            </div>
+          )}
+
+          <div className="fhbc-contact-form-row">
+            <label className="fhbc-contact-field">
+              <span>Full Name *</span>
+              <input
+                type="text"
+                required
+                maxLength={120}
+                autoComplete="name"
+                value={fullName}
+                onChange={e => setFullName(e.target.value)}
+                placeholder="e.g. Miriam Sesay"
+              />
+            </label>
+            <label className="fhbc-contact-field">
+              <span>Email Address *</span>
+              <input
+                type="email"
+                required
+                maxLength={160}
+                autoComplete="email"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                placeholder="you@example.com"
+              />
+            </label>
+          </div>
+
+          <div className="fhbc-contact-form-row">
+            <label className="fhbc-contact-field">
+              <span>Phone Number (Optional)</span>
+              <input
+                type="tel"
+                maxLength={40}
+                autoComplete="tel"
+                value={phone}
+                onChange={e => setPhone(e.target.value)}
+                placeholder="+1 (555) 000-0000"
+              />
+            </label>
+            <label className="fhbc-contact-field">
+              <span>Topic *</span>
+              <select
+                value={category}
+                onChange={e => setCategory(e.target.value as ContactInquiryCategory)}
+              >
+                {CONTACT_INQUIRY_CATEGORIES.map(key => (
+                  <option key={key} value={key}>
+                    {CONTACT_INQUIRY_CATEGORY_META[key].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="fhbc-contact-form-row">
+            <label className="fhbc-contact-field">
+              <span>Campus or Office</span>
+              <select
+                value={branchId}
+                onChange={e => setBranchId(e.target.value)}
+              >
+                <option value="">Central Church Office</option>
+                {branches.map(branch => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                    {branch.city ? ` — ${branch.city}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="fhbc-contact-field">
+              <span>Subject (Optional)</span>
+              <input
+                type="text"
+                maxLength={140}
+                value={subject}
+                onChange={e => setSubject(e.target.value)}
+                placeholder="Brief summary of your enquiry"
+              />
+            </label>
+          </div>
+
+          <label className="fhbc-contact-field">
+            <div className="fhbc-contact-field-label-row">
+              <span>Message *</span>
+              <span className="fhbc-contact-char-count tabular-nums">
+                {message.length}/3000
+              </span>
+            </div>
+            <textarea
+              required
+              rows={4}
+              maxLength={3000}
+              value={message}
+              onChange={e => setMessage(e.target.value)}
+              placeholder="Share how our pastoral team or church office can serve you..."
+            />
+          </label>
+
+          <div className="fhbc-contact-form-footer">
+            <p className="fhbc-contact-privacy-note">
+              No portal login required. Your enquiry goes directly to verified church leadership.
+            </p>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="fhbc-button fhbc-button-primary"
+            >
+              <Send size={15} aria-hidden="true" />
+              <span>{submitting ? 'Sending...' : 'Send Message'}</span>
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
 

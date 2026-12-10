@@ -243,9 +243,9 @@ export const DEFAULT_PUBLIC_WEBSITE_CMS: PublicWebsiteCmsContent = {
     phone: '+232 76 000 000',
     officeAddress: 'Faith Healing Bible Church Central Office',
     officeHours: 'Monday – Friday · 9:00 AM – 4:00 PM',
-    enquiryTitle: 'Church office & member portal',
+    enquiryTitle: 'Send us a message',
     enquiryBody:
-      'Church members can also sign in to the SCMS Portal for branch updates, events, giving records, and ministry coordination.'
+      'Have a question, prayer need, or plan to visit soon? Complete this form and our church office or branch pastor will reply.'
   },
   giving: {
     eyebrow: 'STEWARDSHIP & GENEROSITY',
@@ -863,10 +863,24 @@ export function mergePublicWebsiteCmsWithDefaults(
     },
     mediaItems: sanitizeMediaItems(input.mediaItems),
     newsItems: sanitizeNewsItems(input.newsItems),
-    contact: {
-      ...DEFAULT_PUBLIC_WEBSITE_CMS.contact,
-      ...(input.contact || {})
-    },
+    contact: (() => {
+      const mergedContact = {
+        ...DEFAULT_PUBLIC_WEBSITE_CMS.contact,
+        ...(input.contact || {})
+      };
+      const rawTitle = String(mergedContact.enquiryTitle || '').trim();
+      const rawBody = String(mergedContact.enquiryBody || '').trim();
+      const isLegacyTitle = rawTitle === 'Church office & member portal' || rawTitle.length === 0;
+      const isLegacyBody =
+        rawBody ===
+          'Church members can also sign in to the SCMS Portal for branch updates, events, giving records, and ministry coordination.' ||
+        rawBody.length === 0;
+      return {
+        ...mergedContact,
+        enquiryTitle: isLegacyTitle ? DEFAULT_PUBLIC_WEBSITE_CMS.contact.enquiryTitle : rawTitle,
+        enquiryBody: isLegacyBody ? DEFAULT_PUBLIC_WEBSITE_CMS.contact.enquiryBody : rawBody
+      };
+    })(),
     giving: {
       ...DEFAULT_PUBLIC_WEBSITE_CMS.giving,
       ...(input.giving || {}),

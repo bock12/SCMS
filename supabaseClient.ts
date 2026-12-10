@@ -1,4 +1,4 @@
-import type { Profile, District, ChurchBranch, BranchServiceSchedule, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, EventRegistration } from './types';
+import type { Profile, District, ChurchBranch, BranchServiceSchedule, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, EventRegistration, PublicContactInquiry } from './types';
 import { createBrowserMockFinanceStorage, createMockFinanceRpc, expandMockFinancePermissions } from './mockFinanceRpc';
 import { validateOptionalCoordinatePair } from './branchLocationService';
 import branchPastor1Portrait from './src/assets/images/leader_senior_pastor_1796661386879.jpg';
@@ -997,6 +997,75 @@ const initialEventRegistrations: EventRegistration[] = [
   }
 ];
 
+const initialContactInquiries: PublicContactInquiry[] = [
+  {
+    id: 'inq-1',
+    reference_code: 'FHBC-261201A',
+    full_name: 'Miriam Sesay',
+    email: 'miriam.sesay@example.com',
+    phone: '+1 (212) 555-0191',
+    category: 'first_visit',
+    branch_id: 'branch-1',
+    branch_name: 'Grace Cathedral (Main Campus)',
+    subject: 'Planning our Sunday family visit',
+    message: 'Hello church family, my spouse and two children are visiting New York this Sunday and would love to attend the 9:30 AM worship service. Could someone let us know about children’s ministry check-in?',
+    status: 'new',
+    assigned_to_profile_id: null,
+    assigned_to_name: null,
+    staff_notes: null,
+    response_summary: null,
+    responded_at: null,
+    responded_by_profile_id: null,
+    responded_by_name: null,
+    created_at: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
+    updated_at: new Date(Date.now() - 3 * 3600 * 1000).toISOString()
+  },
+  {
+    id: 'inq-2',
+    reference_code: 'FHBC-261130B',
+    full_name: 'Benjamin Koroma',
+    email: 'b.koroma@example.com',
+    phone: '+1 (215) 555-0163',
+    category: 'prayer',
+    branch_id: 'branch-2',
+    branch_name: 'Living Waters Sanctuary',
+    subject: 'Prayer support for upcoming surgery',
+    message: 'Requesting the pastoral team at Living Waters Sanctuary to stand with our family in prayer ahead of my father’s medical procedure this Thursday morning.',
+    status: 'in_progress',
+    assigned_to_profile_id: 'usr-pastor-1',
+    assigned_to_name: 'Sarah Johnson',
+    staff_notes: 'Shared with Thursday morning intercessory team; branch pastor scheduled a call.',
+    response_summary: null,
+    responded_at: null,
+    responded_by_profile_id: null,
+    responded_by_name: null,
+    created_at: new Date(Date.now() - 28 * 3600 * 1000).toISOString(),
+    updated_at: new Date(Date.now() - 10 * 3600 * 1000).toISOString()
+  },
+  {
+    id: 'inq-3',
+    reference_code: 'FHBC-261128C',
+    full_name: 'Rebecca Boateng',
+    email: 'rebecca.boateng@example.com',
+    phone: null,
+    category: 'membership',
+    branch_id: null,
+    branch_name: null,
+    subject: 'Water baptism and new members class',
+    message: 'I have been worshipping online for the past few months and would like information on the next New Believers & Membership Foundation class schedule.',
+    status: 'responded',
+    assigned_to_profile_id: 'usr-admin-1',
+    assigned_to_name: 'David Miller',
+    staff_notes: 'Sent foundation class dates and Grace Cathedral campus welcome guide.',
+    response_summary: 'Replied by email with upcoming December Foundation Class registration details.',
+    responded_at: new Date(Date.now() - 48 * 3600 * 1000).toISOString(),
+    responded_by_profile_id: 'usr-admin-1',
+    responded_by_name: 'David Miller',
+    created_at: new Date(Date.now() - 72 * 3600 * 1000).toISOString(),
+    updated_at: new Date(Date.now() - 48 * 3600 * 1000).toISOString()
+  }
+];
+
 function sanitizeProfileRecord(rawProfile: any): Profile {
   const {
     temporary_password: _tp,
@@ -1447,6 +1516,13 @@ function loadLocalDatabase() {
       if (!Array.isArray(parsed.stream_operational_events)) parsed.stream_operational_events = [];
       if (!Array.isArray(parsed.public_website_cms)) parsed.public_website_cms = [];
       if (!Array.isArray(parsed.public_website_leaders)) parsed.public_website_leaders = [];
+      let seededContactInquiries = false;
+      if (!Array.isArray(parsed.public_contact_inquiries)) parsed.public_contact_inquiries = [];
+      if (!parsed.public_contact_inquiries_seeded_v1 && parsed.public_contact_inquiries.length === 0) {
+        parsed.public_contact_inquiries = initialContactInquiries;
+        parsed.public_contact_inquiries_seeded_v1 = true;
+        seededContactInquiries = true;
+      }
       if (!Array.isArray(parsed.audit_logs)) parsed.audit_logs = [];
       if (!Array.isArray(parsed.stream_credentials)) {
         parsed.stream_credentials = [];
@@ -1509,7 +1585,7 @@ function loadLocalDatabase() {
       }
 
       const migrated = migrateUnifiedDirectoryData(parsed);
-      if (migrated.changed || migratedLegacyRoleAssignments || seededMinistryMembers || seededSchedules) {
+      if (migrated.changed || migratedLegacyRoleAssignments || seededMinistryMembers || seededSchedules || seededContactInquiries) {
         saveLocalDatabase(migrated.db);
       }
       return migrated.db;
@@ -1573,6 +1649,8 @@ function loadLocalDatabase() {
     stream_operational_events: [],
     public_website_cms: [],
     public_website_leaders: [],
+    public_contact_inquiries: initialContactInquiries,
+    public_contact_inquiries_seeded_v1: true,
     audit_logs: []
   };
 
@@ -1853,6 +1931,14 @@ class LocalQueryBuilder {
       resolve({
         data: null,
         error: { code: '42501', message: 'Permission denied for table private.stream_credentials' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'public_contact_inquiries') {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Permission denied for table public_contact_inquiries. Use contact inquiry RPC functions.' }
       });
       return;
     }
@@ -3122,6 +3208,88 @@ export const supabase = {
           registered_count: nextRegisteredCount,
           max_attendees: event.max_attendees ?? null,
           registered_at: now
+        },
+        error: null
+      };
+    }
+
+    if (functionName === 'submit_public_contact_inquiry') {
+      const fullName = String(args?.p_full_name || '').trim();
+      const email = String(args?.p_email || '').trim().toLowerCase();
+      const phone = args?.p_phone ? String(args.p_phone).trim() : '';
+      const category = String(args?.p_category || 'general').trim().toLowerCase();
+      const branchId = args?.p_branch_id ? String(args.p_branch_id).trim() : null;
+      const subject = args?.p_subject ? String(args.p_subject).trim() : '';
+      const message = String(args?.p_message || '').trim();
+      const validCategories = ['general', 'prayer', 'first_visit', 'pastoral_care', 'membership', 'media_events'];
+
+      if (fullName.length < 2 || fullName.length > 120) {
+        return { data: null, error: { code: '22023', message: 'Please enter your full name (2 to 120 characters).' } };
+      }
+      if (email.length < 5 || email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return { data: null, error: { code: '22023', message: 'Please enter a valid email address.' } };
+      }
+      if (phone.length > 40) {
+        return { data: null, error: { code: '22023', message: 'Phone number cannot exceed 40 characters.' } };
+      }
+      if (!validCategories.includes(category)) {
+        return { data: null, error: { code: '22023', message: 'Choose a valid enquiry topic.' } };
+      }
+      if (subject.length > 140) {
+        return { data: null, error: { code: '22023', message: 'Subject cannot exceed 140 characters.' } };
+      }
+      if (message.length < 5 || message.length > 3000) {
+        return { data: null, error: { code: '22023', message: 'Please enter a message between 5 and 3000 characters.' } };
+      }
+
+      let branchName: string | null = null;
+      if (branchId) {
+        const branch = (localDb.church_branches || []).find((item: any) => item.id === branchId);
+        if (!branch) {
+          return { data: null, error: { code: '23503', message: 'The selected branch could not be found.' } };
+        }
+        branchName = branch.name || null;
+      }
+
+      const id = createMockUuid();
+      const refCode = `FHBC-${id.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
+      const now = new Date().toISOString();
+      const record: PublicContactInquiry = {
+        id,
+        reference_code: refCode,
+        full_name: fullName,
+        email,
+        phone: phone || null,
+        category: category as PublicContactInquiry['category'],
+        branch_id: branchId || null,
+        branch_name: branchName,
+        subject: subject || null,
+        message,
+        status: 'new',
+        assigned_to_profile_id: null,
+        assigned_to_name: null,
+        staff_notes: null,
+        response_summary: null,
+        responded_at: null,
+        responded_by_profile_id: null,
+        responded_by_name: null,
+        created_at: now,
+        updated_at: now
+      };
+
+      localDb.public_contact_inquiries = [record, ...(localDb.public_contact_inquiries || [])];
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_contact_inquiries_updated'));
+
+      return {
+        data: {
+          inquiry_id: record.id,
+          reference_code: record.reference_code,
+          status: record.status,
+          category: record.category,
+          branch_id: record.branch_id,
+          branch_name: record.branch_name,
+          submitted_at: record.created_at
         },
         error: null
       };
@@ -8623,6 +8791,191 @@ export const supabase = {
       localDb.branch_service_schedules = schedules;
       saveLocalDatabase(localDb);
       return { data: true, error: null };
+    }
+
+    if (functionName === 'list_public_contact_inquiries') {
+      const readAssignments = [
+        ...getActorAssignmentsForPermission('manage_branches'),
+        ...getActorAssignmentsForPermission('manage_members'),
+        ...getActorAssignmentsForPermission('view_members')
+      ];
+      if (!isSuperAdminActor() && readAssignments.length === 0) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to view church contact enquiries.' } };
+      }
+
+      const filterStatus = args?.p_status ? String(args.p_status).trim().toLowerCase() : null;
+      const filterBranchId = args?.p_branch_id ? String(args.p_branch_id).trim() : null;
+      const filterCategory = args?.p_category ? String(args.p_category).trim().toLowerCase() : null;
+
+      const statusPriority: Record<string, number> = {
+        new: 0,
+        in_progress: 1,
+        responded: 2,
+        archived: 3
+      };
+
+      const branchesById = new Map<string, any>((localDb.church_branches || []).map((b: any) => [b.id, b]));
+      const profilesById = new Map<string, any>((localDb.profiles || []).map((p: any) => [p.id, p]));
+
+      const canViewInquiry = (item: PublicContactInquiry) => {
+        if (isSuperAdminActor()) return true;
+        if (!item.branch_id) {
+          return readAssignments.some((a: any) => a.scope_type === 'church');
+        }
+        const branch = branchesById.get(item.branch_id);
+        return actorCanManageScopeWith(readAssignments, 'branch', item.branch_id, branch?.district_id ?? null);
+      };
+
+      const rows = (localDb.public_contact_inquiries || [])
+        .filter((item: PublicContactInquiry) => {
+          if (!canViewInquiry(item)) return false;
+          if (filterStatus && item.status !== filterStatus) return false;
+          if (filterBranchId && item.branch_id !== filterBranchId) return false;
+          if (filterCategory && item.category !== filterCategory) return false;
+          return true;
+        })
+        .map((item: PublicContactInquiry) => {
+          const branch = item.branch_id ? branchesById.get(item.branch_id) : null;
+          const assignee = item.assigned_to_profile_id ? profilesById.get(item.assigned_to_profile_id) : null;
+          const responder = item.responded_by_profile_id ? profilesById.get(item.responded_by_profile_id) : null;
+          return {
+            ...item,
+            branch_name: branch?.name || item.branch_name || null,
+            assigned_to_name: assignee
+              ? `${assignee.first_name || ''} ${assignee.last_name || ''}`.trim() || item.assigned_to_name || null
+              : item.assigned_to_name || null,
+            responded_by_name: responder
+              ? `${responder.first_name || ''} ${responder.last_name || ''}`.trim() || item.responded_by_name || null
+              : item.responded_by_name || null
+          };
+        })
+        .sort((a: PublicContactInquiry, b: PublicContactInquiry) => {
+          const prio = (statusPriority[a.status] ?? 9) - (statusPriority[b.status] ?? 9);
+          if (prio !== 0) return prio;
+          return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+        });
+
+      return { data: rows, error: null };
+    }
+
+    if (functionName === 'update_public_contact_inquiry') {
+      const inquiryId = String(args?.p_inquiry_id || '').trim();
+      const inquiries: PublicContactInquiry[] = Array.isArray(localDb.public_contact_inquiries)
+        ? [...localDb.public_contact_inquiries]
+        : [];
+      const existingIdx = inquiries.findIndex(item => item.id === inquiryId);
+      if (existingIdx < 0) {
+        return { data: null, error: { code: '23503', message: 'This contact enquiry could not be found.' } };
+      }
+
+      const existing = inquiries[existingIdx];
+      const manageAssignments = [
+        ...getActorAssignmentsForPermission('manage_branches'),
+        ...getActorAssignmentsForPermission('manage_members')
+      ];
+      const branch = existing.branch_id
+        ? (localDb.church_branches || []).find((b: any) => b.id === existing.branch_id)
+        : null;
+      const authorized =
+        isSuperAdminActor() ||
+        (!existing.branch_id
+          ? manageAssignments.some((a: any) => a.scope_type === 'church')
+          : actorCanManageScopeWith(manageAssignments, 'branch', existing.branch_id, branch?.district_id ?? null));
+
+      if (!authorized) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to update this contact enquiry.' } };
+      }
+
+      const nextStatus = args?.p_status ? String(args.p_status).trim().toLowerCase() : null;
+      const validStatuses = ['new', 'in_progress', 'responded', 'archived'];
+      if (nextStatus && !validStatuses.includes(nextStatus)) {
+        return { data: null, error: { code: '22023', message: 'Invalid enquiry workflow status.' } };
+      }
+
+      const staffNotes =
+        args?.p_staff_notes !== undefined && args?.p_staff_notes !== null
+          ? String(args.p_staff_notes).trim() || null
+          : existing.staff_notes ?? null;
+      if (staffNotes && staffNotes.length > 2000) {
+        return { data: null, error: { code: '22023', message: 'Internal staff notes cannot exceed 2000 characters.' } };
+      }
+
+      const responseSummary =
+        args?.p_response_summary !== undefined && args?.p_response_summary !== null
+          ? String(args.p_response_summary).trim() || null
+          : existing.response_summary ?? null;
+      if (responseSummary && responseSummary.length > 2000) {
+        return { data: null, error: { code: '22023', message: 'Response summary cannot exceed 2000 characters.' } };
+      }
+
+      let assigneeId = existing.assigned_to_profile_id ?? null;
+      if (args?.p_clear_assignee) {
+        assigneeId = null;
+      } else if (args?.p_assigned_to_profile_id) {
+        const targetProfile = (localDb.profiles || []).find(
+          (p: any) => p.id === args.p_assigned_to_profile_id && p.record_status !== 'archived'
+        );
+        if (!targetProfile) {
+          return { data: null, error: { code: '23503', message: 'Selected assignee profile does not exist.' } };
+        }
+        assigneeId = targetProfile.id;
+      }
+
+      const effectiveStatus = (nextStatus || existing.status) as PublicContactInquiry['status'];
+      const now = new Date().toISOString();
+      const shouldSetResponded = effectiveStatus === 'responded' && !existing.responded_at;
+      const assigneeProfile = assigneeId ? (localDb.profiles || []).find((p: any) => p.id === assigneeId) : null;
+      const responderId = shouldSetResponded ? actor.id : (existing.responded_by_profile_id ?? null);
+      const responderProfile = responderId ? (localDb.profiles || []).find((p: any) => p.id === responderId) : null;
+
+      const updated: PublicContactInquiry = {
+        ...existing,
+        status: effectiveStatus,
+        branch_name: branch?.name || existing.branch_name || null,
+        assigned_to_profile_id: assigneeId,
+        assigned_to_name: assigneeProfile
+          ? `${assigneeProfile.first_name || ''} ${assigneeProfile.last_name || ''}`.trim() || null
+          : null,
+        staff_notes: staffNotes,
+        response_summary: responseSummary,
+        responded_at: shouldSetResponded ? now : (existing.responded_at ?? null),
+        responded_by_profile_id: responderId,
+        responded_by_name: responderProfile
+          ? `${responderProfile.first_name || ''} ${responderProfile.last_name || ''}`.trim() || null
+          : null,
+        updated_at: now
+      };
+
+      inquiries[existingIdx] = updated;
+      localDb.public_contact_inquiries = inquiries;
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_contact_inquiries_updated'));
+      return { data: updated, error: null };
+    }
+
+    if (functionName === 'delete_public_contact_inquiry') {
+      const manageAssignments = [
+        ...getActorAssignmentsForPermission('manage_branches'),
+        ...getActorAssignmentsForPermission('manage_members')
+      ];
+      const authorized = isSuperAdminActor() || manageAssignments.some((a: any) => a.scope_type === 'church');
+      if (!authorized) {
+        return {
+          data: null,
+          error: { code: '42501', message: 'Church-wide administrative permission is required to delete contact enquiries.' }
+        };
+      }
+
+      const inquiryId = String(args?.p_inquiry_id || '').trim();
+      const inquiries = Array.isArray(localDb.public_contact_inquiries) ? localDb.public_contact_inquiries : [];
+      const nextList = inquiries.filter((item: any) => item.id !== inquiryId);
+      const deleted = nextList.length !== inquiries.length;
+      if (deleted) {
+        localDb.public_contact_inquiries = nextList;
+        saveLocalDatabase(localDb);
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_contact_inquiries_updated'));
+      }
+      return { data: deleted, error: null };
     }
 
     return { data: null, error: { message: `Mock RPC function not implemented: ${functionName}` } };
