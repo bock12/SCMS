@@ -1221,7 +1221,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-4">
               {filteredDistrictPortalSummaries.map(summary => {
                 const { district, hqBranch, branchSummaries } = summary;
                 const canManageThisDistrict =
@@ -1720,7 +1720,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   No branches registered in this district yet.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3.5 sm:gap-4">
                   {districtBranches.map(branch => {
                     const leaders = branchLeadershipMap.get(branch.id) || [];
                     const canEditBranch = scope.manageableBranchIds.includes(branch.id);
@@ -1936,7 +1936,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3.5 sm:gap-4">
               {filteredStandaloneBranchSummaries.map(({ branch, memberCount }) => {
                 const leaders = branchLeadershipMap.get(branch.id) || [];
                 const canEditBranch = scope.manageableBranchIds.includes(branch.id);

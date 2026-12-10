@@ -2510,7 +2510,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
         </div>
       ) : (
         <>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3.5 sm:gap-5">
           {filtered.map(person => {
             const portalStatus = person.status || 'active';
             const membershipStatus = person.membership_status || 'active';
@@ -4162,7 +4162,7 @@ const MinistriesPage = ({ profile }: { profile: Profile | null }) => {
       )}
 
       {loadingMinistries ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6">
           {[1, 2, 3].map(n => (
             <div key={n} className="bg-white rounded-3xl border border-slate-200 p-6 h-64 animate-pulse space-y-4">
               <div className="h-4 bg-slate-100 rounded w-1/2" />
@@ -4189,7 +4189,7 @@ const MinistriesPage = ({ profile }: { profile: Profile | null }) => {
         </div>
       ) : (
         /* Ministries Grid */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6">
           {filteredMinistries.map((m) => {
             const roles = m.roles_and_responsibilities || [];
             const isSocial = m.type === 'social_fellowship';
@@ -12119,7 +12119,7 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
                 {filteredPastVideos.map(video => {
                   const attached = publishedRecordingsByStream[video.id] || [];
                   const primaryRec = attached[0] || null;
@@ -12236,8 +12236,8 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
           )}
 
           {activeLiveStream ? (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-              <div className="lg:col-span-2 space-y-4 min-w-0">
+            <div className="grid grid-cols-1 lg:grid-cols-3 2xl:grid-cols-12 gap-4 sm:gap-6">
+              <div className="lg:col-span-2 2xl:col-span-8 space-y-4 min-w-0">
                 <div className="aspect-video w-full bg-slate-950 rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl relative border border-slate-800">
                   {isStreamCurrentlyLive && liveMedia?.valid && liveMedia.embedUrl ? (
                     <iframe
@@ -12337,14 +12337,16 @@ const StreamingPage = ({ profile }: { profile: Profile | null }) => {
               </div>
 
               {/* Interactive Live Chat Panel */}
-              <LiveStreamChatPanel
-                streamId={activeLiveStream.id}
-                streamStatus={activeLiveStream.status}
-                currentProfile={profile}
-                messages={messages}
-                onMessagesChange={setMessages}
-                heightClassName="h-[480px] lg:h-[600px]"
-              />
+              <div className="lg:col-span-1 2xl:col-span-4 min-w-0">
+                <LiveStreamChatPanel
+                  streamId={activeLiveStream.id}
+                  streamStatus={activeLiveStream.status}
+                  currentProfile={profile}
+                  messages={messages}
+                  onMessagesChange={setMessages}
+                  heightClassName="h-[480px] lg:h-[600px] 2xl:h-[660px]"
+                />
+              </div>
             </div>
           ) : (
             <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 sm:p-12 text-center space-y-3">
@@ -13782,8 +13784,8 @@ const AppShell = () => {
                   onSelectConsole={setSelectedConsole}
                   onToggleMobileMenu={() => setMobileMenuOpen(prev => !prev)}
                 />
-                <main className="flex-1 min-w-0 w-full px-3 py-4 sm:px-6 sm:py-5 lg:px-8">
-                  <div className="max-w-7xl mx-auto w-full min-w-0">
+                <main className="flex-1 min-w-0 w-full px-3 py-4 sm:px-6 sm:py-5 lg:px-8 2xl:px-10 min-[1920px]:px-12">
+                  <div className="max-w-7xl xl:max-w-[1440px] 2xl:max-w-[1680px] min-[1920px]:max-w-[1920px] min-[2400px]:max-w-[2160px] mx-auto w-full min-w-0">
                     <Routes>
                       <Route index element={<OverviewPage profile={profile} />} />
                       <Route path="directory" element={<DirectoryPage profile={profile} />} />
