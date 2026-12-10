@@ -49,6 +49,7 @@ const {
   projectEventToNextUpcomingCycle,
   formatEventRecurrenceSummary
 } = await import('./eventAccountService');
+const { submitPublicEventRsvp } = await import('./eventRegistrationService');
 
 beforeEach(async () => {
   memoryStorage.clear();
@@ -347,3 +348,100 @@ describe('Three-Tier Organizational Event Levels', () => {
     ).toBe('Weekly');
   });
 });
+
+describe('Public Event RSVP (No Portal Access) & Branch Pastor Profiles', () => {
+  test('submitPublicEventRsvp confirms seats, prevents duplicate emails, enforces waitlist, and rejects closed events without portal login', async () => {
+    await supabase.auth.signOut();
+
+    const rsvp1 = await submitPublicEventRsvp({
+      eventId: 'evt-2',
+      fullName: 'Abigail Mensah',
+      email: 'abigail.mensah@example.org',
+      phone: '+1 (212) 555-0199'
+    });
+    expect(rsvp1.status).toBe('confirmed');
+    expect(rsvp1.attendee_name).toBe('Abigail Mensah');
+    expect(rsvp1.registered_count).toBe(183);
+
+    await expect(
+      submitPublicEventRsvp({
+        eventId: 'evt-2',
+        fullName: 'Abigail Mensah',
+        email: 'ABIGAIL.MENSAH@example.org'
+      })
+    ).rejects.toThrow(/already has an active RSVP/i);
+
+    await supabase.from('events').update({ registered_count: 60 }).eq('id', 'evt-3');
+    const waitlistRsvp = await submitPublicEventRsvp({
+      eventId: 'evt-3',
+      fullName: 'Samuel Peters',
+      email: 'samuel.peters@example.org'
+    });
+    expect(waitlistRsvp.status).toBe('waitlist');
+    expect(waitlistRsvp.registered_count).toBe(61);
+
+    await supabase.from('events').update({ status: 'completed' }).eq('id', 'evt-5');
+    await expect(
+      submitPublicEventRsvp({
+        eventId: 'evt-5',
+        fullName: 'Visitor Name',
+        email: 'visitor@example.org'
+      })
+    ).rejects.toThrow(/closed/i);
+
+    await signInAsChurchAdmin();
+    const { data: rosterRows } = await supabase
+      .from('event_registrations')
+      .select('*')
+      .eq('event_id', 'evt-2');
+    const abigailRow = (rosterRows || []).find((r: any) => r.email === 'abigail.mensah@example.org');
+    expect(abigailRow).toBeTruthy();
+    expect(abigailRow.member_id).toBeNull();
+    expect(abigailRow.status).toBe('confirmed');
+  });
+
+  test('updateChurchBranch persists branch pastor profile and contact details and rejects unsafe portrait URLs', async () => {
+    await signInAsChurchAdmin();
+
+    const updated = await updateChurchBranch({
+      id: 'branch-2',
+      district_id: 'dist-1',
+      name: 'Living Waters Sanctuary',
+      address: '45 River Road',
+      city: 'Philadelphia',
+      state: 'PA',
+      is_main_branch: false,
+      pastor_name: 'Pastor Miriam Vance',
+      pastor_title: 'Lead Campus Pastor',
+      pastor_bio: 'Shepherding families in Philadelphia with Scripture teaching and local outreach.',
+      pastor_photo_url: 'https://cdn.example.org/pastors/miriam-vance.jpg',
+      pastor_phone: '+1 (215) 555-0192',
+      pastor_email: 'miriam.vance@faithhealingbiblechurch.org'
+    });
+
+    expect(updated.pastor_name).toBe('Pastor Miriam Vance');
+    expect(updated.pastor_title).toBe('Lead Campus Pastor');
+    expect(updated.pastor_phone).toBe('+1 (215) 555-0192');
+    expect(updated.pastor_email).toBe('miriam.vance@faithhealingbiblechurch.org');
+    expect(updated.pastor_photo_url).toBe('https://cdn.example.org/pastors/miriam-vance.jpg');
+
+    const { data: persisted } = await supabase.from('church_branches').select('*').eq('id', 'branch-2').single();
+    const normalized = normalizeChurchBranch(persisted);
+    expect(normalized.pastor_name).toBe('Pastor Miriam Vance');
+    expect(normalized.pastor_email).toBe('miriam.vance@faithhealingbiblechurch.org');
+
+    await expect(
+      updateChurchBranch({
+        id: 'branch-2',
+        district_id: 'dist-1',
+        name: 'Living Waters Sanctuary',
+        address: '45 River Road',
+        city: 'Philadelphia',
+        state: 'PA',
+        pastor_name: 'Pastor Miriam Vance',
+        pastor_photo_url: 'javascript:alert(1)'
+      })
+    ).rejects.toThrow(/valid HTTPS URL/i);
+  });
+});
+

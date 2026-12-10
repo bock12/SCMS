@@ -162,6 +162,12 @@ export function normalizeChurchBranch(row: any): ChurchBranch {
     email: typeof row.email === 'string' ? row.email : null,
     image_url: sanitizeBranchImageUrl(row.image_url),
     gallery_images: sanitizeBranchGalleryImages(row.gallery_images),
+    pastor_name: typeof row.pastor_name === 'string' ? row.pastor_name : null,
+    pastor_title: typeof row.pastor_title === 'string' ? row.pastor_title : null,
+    pastor_bio: typeof row.pastor_bio === 'string' ? row.pastor_bio : null,
+    pastor_photo_url: sanitizeBranchImageUrl(row.pastor_photo_url),
+    pastor_phone: typeof row.pastor_phone === 'string' ? row.pastor_phone : null,
+    pastor_email: typeof row.pastor_email === 'string' ? row.pastor_email : null,
     is_main_branch: Boolean(row.is_main_branch),
     latitude: coords ? coords.lat : null,
     longitude: coords ? coords.lng : null
@@ -277,11 +283,21 @@ export async function setChurchBranchDetails(input: {
   email?: string | null;
   image_url?: string | null;
   gallery_images?: string[];
+  pastor_name?: string | null;
+  pastor_title?: string | null;
+  pastor_bio?: string | null;
+  pastor_photo_url?: string | null;
+  pastor_phone?: string | null;
+  pastor_email?: string | null;
 }): Promise<ChurchBranch> {
   const client = resolveMemberDataClient(supabase);
   const cleanImageUrl = input.image_url ? sanitizeBranchImageUrl(input.image_url) : null;
   if (input.image_url && String(input.image_url).trim() && !cleanImageUrl) {
     throw new Error('Branch cover photo must be a valid HTTPS URL or uploaded JPG, PNG, WebP, or GIF image.');
+  }
+  const cleanPastorPhotoUrl = input.pastor_photo_url ? sanitizeBranchImageUrl(input.pastor_photo_url) : null;
+  if (input.pastor_photo_url && String(input.pastor_photo_url).trim() && !cleanPastorPhotoUrl) {
+    throw new Error('Branch pastor photo must be a valid HTTPS URL or uploaded JPG, PNG, WebP, or GIF image.');
   }
   const cleanGallery = sanitizeBranchGalleryImages(input.gallery_images || []);
 
@@ -291,7 +307,13 @@ export async function setChurchBranchDetails(input: {
     p_phone: input.phone ? String(input.phone).trim() : null,
     p_email: input.email ? String(input.email).trim() : null,
     p_image_url: cleanImageUrl,
-    p_gallery_images: cleanGallery
+    p_gallery_images: cleanGallery,
+    p_pastor_name: input.pastor_name ? String(input.pastor_name).trim() : null,
+    p_pastor_title: input.pastor_title ? String(input.pastor_title).trim() : null,
+    p_pastor_bio: input.pastor_bio ? String(input.pastor_bio).trim() : null,
+    p_pastor_photo_url: cleanPastorPhotoUrl,
+    p_pastor_phone: input.pastor_phone ? String(input.pastor_phone).trim() : null,
+    p_pastor_email: input.pastor_email ? String(input.pastor_email).trim() : null
   });
 
   if (result.error || !result.data) {
@@ -315,6 +337,12 @@ export async function createChurchBranch(input: {
   email?: string | null;
   image_url?: string | null;
   gallery_images?: string[];
+  pastor_name?: string | null;
+  pastor_title?: string | null;
+  pastor_bio?: string | null;
+  pastor_photo_url?: string | null;
+  pastor_phone?: string | null;
+  pastor_email?: string | null;
 }): Promise<ChurchBranch> {
   const coordCheck = validateOptionalCoordinatePair(input.latitude, input.longitude);
   if (!coordCheck.valid) {
@@ -342,7 +370,13 @@ export async function createChurchBranch(input: {
     input.phone !== undefined ||
     input.email !== undefined ||
     input.image_url !== undefined ||
-    input.gallery_images !== undefined;
+    input.gallery_images !== undefined ||
+    input.pastor_name !== undefined ||
+    input.pastor_title !== undefined ||
+    input.pastor_bio !== undefined ||
+    input.pastor_photo_url !== undefined ||
+    input.pastor_phone !== undefined ||
+    input.pastor_email !== undefined;
 
   if (hasDetailsPayload) {
     return setChurchBranchDetails({
@@ -351,7 +385,13 @@ export async function createChurchBranch(input: {
       phone: input.phone ?? null,
       email: input.email ?? null,
       image_url: input.image_url ?? null,
-      gallery_images: input.gallery_images ?? []
+      gallery_images: input.gallery_images ?? [],
+      pastor_name: input.pastor_name ?? null,
+      pastor_title: input.pastor_title ?? null,
+      pastor_bio: input.pastor_bio ?? null,
+      pastor_photo_url: input.pastor_photo_url ?? null,
+      pastor_phone: input.pastor_phone ?? null,
+      pastor_email: input.pastor_email ?? null
     });
   }
 
@@ -373,6 +413,12 @@ export async function updateChurchBranch(input: {
   email?: string | null;
   image_url?: string | null;
   gallery_images?: string[];
+  pastor_name?: string | null;
+  pastor_title?: string | null;
+  pastor_bio?: string | null;
+  pastor_photo_url?: string | null;
+  pastor_phone?: string | null;
+  pastor_email?: string | null;
 }): Promise<ChurchBranch> {
   const coordCheck = validateOptionalCoordinatePair(input.latitude, input.longitude);
   if (!coordCheck.valid) {
@@ -401,7 +447,13 @@ export async function updateChurchBranch(input: {
     input.phone !== undefined ||
     input.email !== undefined ||
     input.image_url !== undefined ||
-    input.gallery_images !== undefined;
+    input.gallery_images !== undefined ||
+    input.pastor_name !== undefined ||
+    input.pastor_title !== undefined ||
+    input.pastor_bio !== undefined ||
+    input.pastor_photo_url !== undefined ||
+    input.pastor_phone !== undefined ||
+    input.pastor_email !== undefined;
 
   if (hasDetailsPayload) {
     return setChurchBranchDetails({
@@ -410,7 +462,13 @@ export async function updateChurchBranch(input: {
       phone: input.phone ?? null,
       email: input.email ?? null,
       image_url: input.image_url ?? null,
-      gallery_images: input.gallery_images ?? []
+      gallery_images: input.gallery_images ?? [],
+      pastor_name: input.pastor_name ?? null,
+      pastor_title: input.pastor_title ?? null,
+      pastor_bio: input.pastor_bio ?? null,
+      pastor_photo_url: input.pastor_photo_url ?? null,
+      pastor_phone: input.pastor_phone ?? null,
+      pastor_email: input.pastor_email ?? null
     });
   }
 

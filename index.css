@@ -526,9 +526,21 @@ html {
 .fhbc-branch-lightbox-nav button{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px;border:1px solid rgba(255,255,255,.28);border-radius:4px;background:rgba(255,255,255,.08);color:#fff;cursor:pointer;font:inherit}
 .fhbc-branch-lightbox-nav button:hover{background:rgba(255,255,255,.2)}
 
+.fhbc-branch-pastor-section{margin-top:34px}
+.fhbc-branch-pastor-card{display:grid;grid-template-columns:220px minmax(0,1fr);gap:28px;align-items:center;padding:24px 28px;background:#fff;border:1px solid #dfe6ef;border-left:4px solid var(--fhbc-red);border-radius:6px;box-shadow:0 12px 30px rgba(16,44,85,.05)}
+.fhbc-branch-pastor-media{width:100%;aspect-ratio:4/5;border-radius:6px;overflow:hidden;background:#0b203d;border:1px solid #dde4ee}
+.fhbc-branch-pastor-media img{width:100%;height:100%;object-fit:cover;object-position:50% 20%;display:block}
+.fhbc-branch-pastor-monogram{width:100%;height:100%;display:grid;place-items:center;background:linear-gradient(155deg,#102c55 0%,#091d38 100%);color:#e9c58e;font-family:var(--fhbc-serif,Georgia,serif);font-size:44px;font-weight:700;letter-spacing:.06em}
+.fhbc-branch-pastor-body{min-width:0}
+.fhbc-branch-pastor-body h2{font-size:clamp(22px,2.5vw,28px);line-height:1.18;color:var(--fhbc-navy);margin:10px 0 12px;text-wrap:balance}
+.fhbc-branch-pastor-bio{font-size:14.5px;line-height:1.75;color:#475569;margin:0 0 18px;max-width:66ch}
+.fhbc-branch-pastor-contacts{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.fhbc-branch-pastor-contact-btn{min-height:42px;max-width:100%;overflow-wrap:anywhere}
+
 @media(max-width:960px){
   .fhbc-branch-hero{padding:72px 0 60px}
   .fhbc-branch-detail-grid{grid-template-columns:1fr;gap:28px}
+  .fhbc-branch-pastor-card{grid-template-columns:180px minmax(0,1fr);gap:22px;padding:22px}
   .fhbc-branch-facts-card dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}
   .fhbc-branch-facts-card dl>div{padding-bottom:10px}
   .fhbc-branch-facts-card dl>div:last-child,.fhbc-branch-facts-card dl>div:nth-last-child(2){border-bottom:0;padding-bottom:0}
@@ -549,6 +561,10 @@ html {
   .fhbc-branch-facts-card dl>div:nth-last-child(2){border-bottom:1px solid #e5eaf1;padding-bottom:12px}
   .fhbc-branch-facts-actions{flex-direction:column;align-items:stretch}
   .fhbc-branch-facts-actions .fhbc-button,.fhbc-branch-facts-actions .fhbc-text-link{width:100%;justify-content:center}
+  .fhbc-branch-pastor-card{grid-template-columns:1fr;gap:18px;padding:20px}
+  .fhbc-branch-pastor-media{max-width:210px}
+  .fhbc-branch-pastor-contacts{flex-direction:column;align-items:stretch}
+  .fhbc-branch-pastor-contact-btn{width:100%;min-height:44px;justify-content:center;white-space:normal;text-align:center}
   .fhbc-branch-sub-section{margin-top:40px;padding-top:32px}
   .fhbc-public-card-inner{padding:19px}
   .fhbc-branch-schedules-grid,.fhbc-branch-page-content .fhbc-public-ministry-grid{grid-template-columns:1fr}
@@ -613,13 +629,38 @@ html {
 .fhbc-event-upcoming-dates time{font-weight:750;color:var(--fhbc-navy);white-space:nowrap}
 .fhbc-event-modal-actions{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px;padding-top:18px;border-top:1px solid #e2e8f0;margin-top:4px}
 .fhbc-event-modal-actions .fhbc-button{min-height:42px;padding:0 18px;border-radius:5px;font-size:12.5px;white-space:nowrap}
-.fhbc-event-action-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:0 14px;border:1px solid #d5dee9;border-radius:5px;background:#fff;color:var(--fhbc-navy);text-decoration:none;font-size:12.5px;font-weight:750;white-space:nowrap;transition:border-color .16s ease,color .16s ease,background .16s ease}
+.fhbc-event-action-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:0 14px;border:1px solid #d5dee9;border-radius:5px;background:#fff;color:var(--fhbc-navy);text-decoration:none;font-size:12.5px;font-weight:750;white-space:nowrap;cursor:pointer;font-family:inherit;transition:border-color .16s ease,color .16s ease,background .16s ease}
 .fhbc-event-action-btn:hover{border-color:var(--fhbc-navy);background:#f8fafc;color:var(--fhbc-red)}
+.fhbc-button-navy{background:var(--fhbc-navy);color:#fff;border:1px solid var(--fhbc-navy)}
+.fhbc-button-navy:hover{background:#0b2142;color:#fff}
+
+.fhbc-event-rsvp-region{margin-top:16px}
+.fhbc-event-rsvp-confirmed{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 18px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:6px}
+.fhbc-event-rsvp-confirmed-icon{width:36px;height:36px;border-radius:50%;background:#16a34a;color:#fff;display:grid;place-items:center;flex-shrink:0}
+.fhbc-event-rsvp-confirmed-copy{flex:1;min-width:0}
+.fhbc-event-rsvp-confirmed-copy strong{display:block;font-size:14px;color:#14532d}
+.fhbc-event-rsvp-confirmed-copy p{margin:3px 0 0;font-size:12.5px;color:#166534;font-variant-numeric:tabular-nums}
+.fhbc-event-rsvp-form{padding:18px 20px;background:#f8fafc;border:1px solid #dfe6ef;border-radius:6px}
+.fhbc-event-rsvp-form-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.fhbc-event-rsvp-form-head h4{margin:0;font-size:16px;color:var(--fhbc-navy)}
+.fhbc-event-rsvp-form-head p{margin:4px 0 0;font-size:12.5px;line-height:1.5;color:#64748b}
+.fhbc-event-rsvp-close{width:34px;height:34px;border:1px solid #dbe3ed;border-radius:6px;background:#fff;color:#475569;display:grid;place-items:center;cursor:pointer;flex-shrink:0}
+.fhbc-event-rsvp-close:hover{color:var(--fhbc-red);border-color:var(--fhbc-red)}
+.fhbc-event-rsvp-error{margin-bottom:12px;padding:10px 12px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:5px;font-size:12.5px;font-weight:600}
+.fhbc-event-rsvp-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.fhbc-event-rsvp-fields label{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:11.5px;font-weight:750;color:#334155}
+.fhbc-event-rsvp-fields input{width:100%;min-width:0;min-height:42px;padding:0 12px;border:1px solid #cbd5e1;border-radius:5px;background:#fff;color:var(--fhbc-navy);font:inherit;font-size:13.5px;font-weight:500}
+.fhbc-event-rsvp-fields input:focus{outline:2px solid rgba(16,44,85,.2);border-color:var(--fhbc-navy)}
+.fhbc-event-rsvp-submit-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid #e2e8f0}
+.fhbc-event-rsvp-submit-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.fhbc-event-rsvp-submit-buttons .fhbc-button{min-height:42px;padding:0 18px;border-radius:5px;font-size:12.5px}
+.fhbc-event-rsvp-submit-row .fhbc-text-link{margin-top:0;min-height:36px}
 
 @media(max-width:980px){
   .fhbc-event-modal{max-width:min(720px,100%)}
   .fhbc-event-modal-body{padding:24px 24px 26px}
   .fhbc-event-modal-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fhbc-event-rsvp-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:650px){
   .fhbc-event-select-group{width:100%}
@@ -629,6 +670,14 @@ html {
   .fhbc-event-modal-facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px 0;margin-bottom:18px}
   .fhbc-event-upcoming-dates{grid-template-columns:1fr}
   .fhbc-event-modal-actions{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;padding-top:16px}
+  .fhbc-event-rsvp-confirmed{flex-direction:column;align-items:flex-start}
+  .fhbc-event-rsvp-confirmed .fhbc-event-action-btn{width:100%;min-height:44px}
+  .fhbc-event-rsvp-form{padding:16px}
+  .fhbc-event-rsvp-fields{grid-template-columns:1fr}
+  .fhbc-event-rsvp-fields input{min-height:44px}
+  .fhbc-event-rsvp-submit-row{flex-direction:column;align-items:stretch}
+  .fhbc-event-rsvp-submit-buttons{flex-direction:row;flex-wrap:wrap}
+  .fhbc-event-rsvp-submit-buttons .fhbc-button,.fhbc-event-rsvp-submit-buttons .fhbc-event-action-btn{min-height:44px;flex:1 1 140px}
 }
 @media(max-width:480px){
   .fhbc-event-modal-facts{grid-template-columns:1fr}

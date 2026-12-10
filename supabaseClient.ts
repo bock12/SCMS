@@ -1,6 +1,10 @@
 import type { Profile, District, ChurchBranch, BranchServiceSchedule, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, EventRegistration } from './types';
 import { createBrowserMockFinanceStorage, createMockFinanceRpc, expandMockFinancePermissions } from './mockFinanceRpc';
 import { validateOptionalCoordinatePair } from './branchLocationService';
+import branchPastor1Portrait from './src/assets/images/leader_senior_pastor_1796661386879.jpg';
+import branchPastor2Portrait from './src/assets/images/leader_executive_pastor_1796661388810.jpg';
+import branchPastor3Portrait from './src/assets/images/leader_missions_director_1796661387088.jpg';
+import branchPastor4Portrait from './src/assets/images/leader_nextgen_pastor_1796661388073.jpg';
 
 // Storage keys
 function createMockUuid(): string {
@@ -35,6 +39,12 @@ const initialBranches: ChurchBranch[] = [
     description: 'Headquarters worship sanctuary for Metropolitan Central District, hosting weekly corporate worship, midweek prayer, discipleship classes, and district gatherings.',
     image_url: null,
     gallery_images: [],
+    pastor_name: 'Pastor Sarah Johnson',
+    pastor_title: 'Senior Campus Pastor',
+    pastor_bio: 'Shepherding Grace Cathedral with steadfast biblical teaching, prayerful leadership, and compassionate care for families across New York.',
+    pastor_photo_url: branchPastor1Portrait,
+    pastor_phone: '+1 (212) 555-0142',
+    pastor_email: 'sarah.johnson@faithhealingbiblechurch.org',
     is_main_branch: true,
     latitude: 40.7128,
     longitude: -74.006
@@ -51,6 +61,12 @@ const initialBranches: ChurchBranch[] = [
     description: 'Warm neighborhood assembly in Philadelphia committed to family discipleship, evangelism, and Sunday celebration worship.',
     image_url: null,
     gallery_images: [],
+    pastor_name: 'Pastor Daniel Brooks',
+    pastor_title: 'Branch Pastor',
+    pastor_bio: 'Dedicated to equipping households in Scripture, strengthening neighborhood fellowship, and welcoming first-time guests into church life.',
+    pastor_photo_url: branchPastor2Portrait,
+    pastor_phone: '+1 (215) 555-0186',
+    pastor_email: 'daniel.brooks@faithhealingbiblechurch.org',
     is_main_branch: false,
     latitude: null,
     longitude: null
@@ -67,6 +83,12 @@ const initialBranches: ChurchBranch[] = [
     description: 'Pacific Coast fellowship hub anchored in Bible teaching, youth outreach, and compassionate city care.',
     image_url: null,
     gallery_images: [],
+    pastor_name: 'Pastor Esther Okafor',
+    pastor_title: 'Branch Pastor',
+    pastor_bio: 'Passionate about intercessory prayer, young-adult discipleship, and building a welcoming spiritual home across Greater Los Angeles.',
+    pastor_photo_url: branchPastor3Portrait,
+    pastor_phone: '+1 (310) 555-0124',
+    pastor_email: 'esther.okafor@faithhealingbiblechurch.org',
     is_main_branch: false,
     latitude: null,
     longitude: null
@@ -83,6 +105,12 @@ const initialBranches: ChurchBranch[] = [
     description: 'Midwest regional congregation uniting believers around Scripture teaching, prayer vigils, and community support.',
     image_url: null,
     gallery_images: [],
+    pastor_name: 'Pastor Caleb Mensah',
+    pastor_title: 'Branch Pastor',
+    pastor_bio: 'Leading Chicago believers in expository preaching, family care, and practical community mercy ministry.',
+    pastor_photo_url: branchPastor4Portrait,
+    pastor_phone: '+1 (312) 555-0198',
+    pastor_email: 'caleb.mensah@faithhealingbiblechurch.org',
     is_main_branch: false,
     latitude: null,
     longitude: null
@@ -1283,6 +1311,30 @@ function migrateUnifiedDirectoryData(parsed: any): { db: any; changed: boolean }
       }
       if (branch.email === undefined && seedMatch?.email) {
         next.email = seedMatch.email;
+        rowChanged = true;
+      }
+      if (branch.pastor_name === undefined && seedMatch?.pastor_name) {
+        next.pastor_name = seedMatch.pastor_name;
+        rowChanged = true;
+      }
+      if (branch.pastor_title === undefined && seedMatch?.pastor_title) {
+        next.pastor_title = seedMatch.pastor_title;
+        rowChanged = true;
+      }
+      if (branch.pastor_bio === undefined && seedMatch?.pastor_bio) {
+        next.pastor_bio = seedMatch.pastor_bio;
+        rowChanged = true;
+      }
+      if (branch.pastor_photo_url === undefined && seedMatch?.pastor_photo_url) {
+        next.pastor_photo_url = seedMatch.pastor_photo_url;
+        rowChanged = true;
+      }
+      if (branch.pastor_phone === undefined && seedMatch?.pastor_phone) {
+        next.pastor_phone = seedMatch.pastor_phone;
+        rowChanged = true;
+      }
+      if (branch.pastor_email === undefined && seedMatch?.pastor_email) {
+        next.pastor_email = seedMatch.pastor_email;
         rowChanged = true;
       }
       if (rowChanged) changed = true;
@@ -2994,6 +3046,87 @@ export const supabase = {
         });
       return { data: rows, error: null };
     }
+
+    if (functionName === 'submit_public_event_rsvp') {
+      const eventId = String(args?.p_event_id || '').trim();
+      const fullName = String(args?.p_full_name || '').trim();
+      const email = String(args?.p_email || '').trim().toLowerCase();
+      const phone = args?.p_phone ? String(args.p_phone).trim() : '';
+
+      if (!eventId) {
+        return { data: null, error: { code: '22023', message: 'Select an event before submitting an RSVP.' } };
+      }
+      if (fullName.length < 2 || fullName.length > 120) {
+        return { data: null, error: { code: '22023', message: 'Please enter your full name (2 to 120 characters).' } };
+      }
+      if (email.length < 5 || email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return { data: null, error: { code: '22023', message: 'Please enter a valid email address.' } };
+      }
+      if (phone.length > 40) {
+        return { data: null, error: { code: '22023', message: 'Phone number cannot exceed 40 characters.' } };
+      }
+
+      const event = (localDb.events || []).find((item: any) => item.id === eventId);
+      if (!event) {
+        return { data: null, error: { code: '23503', message: 'This event could not be found.' } };
+      }
+      if (!['upcoming', 'ongoing'].includes(String(event.status || 'upcoming'))) {
+        return { data: null, error: { code: '22023', message: 'RSVP is closed for this event.' } };
+      }
+
+      const duplicate = (localDb.event_registrations || []).some(
+        (item: any) =>
+          item.event_id === eventId &&
+          item.status !== 'cancelled' &&
+          String(item.email || '').trim().toLowerCase() === email
+      );
+      if (duplicate) {
+        return { data: null, error: { code: '23505', message: 'This email already has an active RSVP for this event.' } };
+      }
+
+      const activeCount = (localDb.event_registrations || []).filter(
+        (item: any) => item.event_id === eventId && item.status !== 'cancelled'
+      ).length;
+      const effectiveCount = Math.max(Number(event.registered_count || 0), activeCount);
+      const status: 'confirmed' | 'waitlist' =
+        event.max_attendees && effectiveCount >= Number(event.max_attendees) ? 'waitlist' : 'confirmed';
+      const now = new Date().toISOString();
+
+      const saved = {
+        id: createMockUuid(),
+        event_id: eventId,
+        member_id: null,
+        member_name: fullName,
+        email,
+        phone: phone || '',
+        registered_at: now,
+        registered_by_profile_id: null,
+        checked_in_at: null,
+        status
+      };
+
+      const nextRegisteredCount = effectiveCount + 1;
+      localDb.event_registrations = [...(localDb.event_registrations || []), saved];
+      localDb.events = (localDb.events || []).map((item: any) =>
+        item.id === eventId ? { ...item, registered_count: nextRegisteredCount } : item
+      );
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_events_updated'));
+
+      return {
+        data: {
+          registration_id: saved.id,
+          event_id: eventId,
+          status,
+          attendee_name: saved.member_name,
+          registered_count: nextRegisteredCount,
+          max_attendees: event.max_attendees ?? null,
+          registered_at: now
+        },
+        error: null
+      };
+    }
+
     if (
       !actor ||
       !actor.auth_user_id ||
@@ -4806,7 +4939,13 @@ export const supabase = {
         p_phone = null,
         p_email = null,
         p_image_url = null,
-        p_gallery_images = []
+        p_gallery_images = [],
+        p_pastor_name = null,
+        p_pastor_title = null,
+        p_pastor_bio = null,
+        p_pastor_photo_url = null,
+        p_pastor_phone = null,
+        p_pastor_email = null
       } = args;
       const existing = (localDb.church_branches || []).find((b: any) => b.id === p_branch_id);
       if (!existing) {
@@ -4828,6 +4967,13 @@ export const supabase = {
       const phone = p_phone ? String(p_phone).trim() : null;
       const email = p_email ? String(p_email).trim() : null;
       const imageUrl = p_image_url ? String(p_image_url).trim() : null;
+      const pastorName = p_pastor_name ? String(p_pastor_name).trim() : null;
+      const pastorTitle = p_pastor_title ? String(p_pastor_title).trim() : null;
+      const pastorBio = p_pastor_bio ? String(p_pastor_bio).trim() : null;
+      const pastorPhotoUrl = p_pastor_photo_url ? String(p_pastor_photo_url).trim() : null;
+      const pastorPhone = p_pastor_phone ? String(p_pastor_phone).trim() : null;
+      const pastorEmail = p_pastor_email ? String(p_pastor_email).trim() : null;
+
       if (description && description.length > 4000) {
         return { data: null, error: { code: '22023', message: 'Branch overview description cannot exceed 4000 characters.' } };
       }
@@ -4839,6 +4985,24 @@ export const supabase = {
       }
       if (imageUrl && !isValidBranchImage(imageUrl)) {
         return { data: null, error: { code: '22023', message: 'Branch cover photo must be a valid HTTPS URL or uploaded JPG, PNG, WebP, or GIF image.' } };
+      }
+      if (pastorName && pastorName.length > 120) {
+        return { data: null, error: { code: '22023', message: 'Branch pastor name cannot exceed 120 characters.' } };
+      }
+      if (pastorTitle && pastorTitle.length > 120) {
+        return { data: null, error: { code: '22023', message: 'Branch pastor title cannot exceed 120 characters.' } };
+      }
+      if (pastorBio && pastorBio.length > 2000) {
+        return { data: null, error: { code: '22023', message: 'Branch pastor bio cannot exceed 2000 characters.' } };
+      }
+      if (pastorPhone && pastorPhone.length > 60) {
+        return { data: null, error: { code: '22023', message: 'Branch pastor phone cannot exceed 60 characters.' } };
+      }
+      if (pastorEmail && (pastorEmail.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pastorEmail))) {
+        return { data: null, error: { code: '22023', message: 'Branch pastor email must be a valid email address.' } };
+      }
+      if (pastorPhotoUrl && !isValidBranchImage(pastorPhotoUrl)) {
+        return { data: null, error: { code: '22023', message: 'Branch pastor photo must be a valid HTTPS URL or uploaded JPG, PNG, WebP, or GIF image.' } };
       }
       if (!Array.isArray(p_gallery_images) || p_gallery_images.length > 12) {
         return { data: null, error: { code: '22023', message: 'Branch gallery must be an array of up to 12 photos.' } };
@@ -4860,7 +5024,13 @@ export const supabase = {
         phone,
         email,
         image_url: imageUrl,
-        gallery_images: cleanGallery
+        gallery_images: cleanGallery,
+        pastor_name: pastorName,
+        pastor_title: pastorTitle,
+        pastor_bio: pastorBio,
+        pastor_photo_url: pastorPhotoUrl,
+        pastor_phone: pastorPhone,
+        pastor_email: pastorEmail
       };
       localDb.church_branches = (localDb.church_branches || []).map((b: any) => (b.id === p_branch_id ? updated : b));
       saveLocalDatabase(localDb);

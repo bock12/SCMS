@@ -127,6 +127,12 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
   const [branchEmail, setBranchEmail] = useState('');
   const [branchImageUrl, setBranchImageUrl] = useState('');
   const [branchGalleryImages, setBranchGalleryImages] = useState<string[]>([]);
+  const [branchPastorName, setBranchPastorName] = useState('');
+  const [branchPastorTitle, setBranchPastorTitle] = useState('');
+  const [branchPastorBio, setBranchPastorBio] = useState('');
+  const [branchPastorPhone, setBranchPastorPhone] = useState('');
+  const [branchPastorEmail, setBranchPastorEmail] = useState('');
+  const [branchPastorPhotoUrl, setBranchPastorPhotoUrl] = useState('');
   const [branchMediaBusy, setBranchMediaBusy] = useState(false);
   const [branchIsMain, setBranchIsMain] = useState(false);
   const [branchLatInput, setBranchLatInput] = useState('');
@@ -497,6 +503,12 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     setBranchEmail('');
     setBranchImageUrl('');
     setBranchGalleryImages([]);
+    setBranchPastorName('');
+    setBranchPastorTitle('');
+    setBranchPastorBio('');
+    setBranchPastorPhone('');
+    setBranchPastorEmail('');
+    setBranchPastorPhotoUrl('');
     setBranchIsMain(false);
     setBranchLatInput('');
     setBranchLngInput('');
@@ -520,6 +532,12 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     setBranchEmail(branch.email || '');
     setBranchImageUrl(branch.image_url || '');
     setBranchGalleryImages(Array.isArray(branch.gallery_images) ? branch.gallery_images : []);
+    setBranchPastorName(branch.pastor_name || '');
+    setBranchPastorTitle(branch.pastor_title || '');
+    setBranchPastorBio(branch.pastor_bio || '');
+    setBranchPastorPhone(branch.pastor_phone || '');
+    setBranchPastorEmail(branch.pastor_email || '');
+    setBranchPastorPhotoUrl(branch.pastor_photo_url || '');
     setBranchIsMain(branch.is_main_branch);
     const coords = getValidCoordinatePair(branch.latitude, branch.longitude);
     setBranchLatInput(coords ? String(coords.lat) : '');
@@ -718,6 +736,45 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     }
   };
 
+  const handleUploadPastorPortrait = async (file: File) => {
+    setBranchModalError(null);
+    setBranchMediaBusy(true);
+    try {
+      const optimized = await optimizeBranchImageFile(file, 900);
+      setBranchPastorPhotoUrl(optimized.dataUrl);
+    } catch (cause) {
+      setBranchModalError(cause instanceof Error ? cause.message : 'Unable to upload pastor portrait.');
+    } finally {
+      setBranchMediaBusy(false);
+    }
+  };
+
+  const handlePrefillAppointedPastor = () => {
+    if (!editingBranch) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const branchAppointments = leadershipAppointments.filter(
+      item =>
+        item.scope_type === 'branch' &&
+        item.branch_id === editingBranch.id &&
+        item.status === 'active' &&
+        item.effective_from <= today &&
+        (!item.effective_to || item.effective_to >= today)
+    );
+    const pastorAppt =
+      branchAppointments.find(item => item.title.toLowerCase().includes('pastor')) || branchAppointments[0];
+    if (!pastorAppt) return;
+    const appointedMember = profileById.get(pastorAppt.profile_id);
+    if (!appointedMember) return;
+
+    setBranchPastorName(`${appointedMember.first_name} ${appointedMember.last_name}`.trim());
+    setBranchPastorTitle(pastorAppt.title || 'Branch Pastor');
+    if (appointedMember.phone) setBranchPastorPhone(appointedMember.phone);
+    if (appointedMember.email) setBranchPastorEmail(appointedMember.email);
+    if (appointedMember.avatar_url && sanitizeBranchImageUrl(appointedMember.avatar_url)) {
+      setBranchPastorPhotoUrl(appointedMember.avatar_url);
+    }
+  };
+
   const handleSaveBranch = async (event: React.FormEvent) => {
     event.preventDefault();
     setBranchModalError(null);
@@ -730,6 +787,18 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     const trimmedCover = branchImageUrl.trim();
     if (trimmedCover && !sanitizeBranchImageUrl(trimmedCover)) {
       setBranchModalError('Cover image must be a valid HTTPS URL or uploaded JPG, PNG, WebP, or GIF file.');
+      return;
+    }
+
+    const trimmedPastorPhoto = branchPastorPhotoUrl.trim();
+    if (trimmedPastorPhoto && !sanitizeBranchImageUrl(trimmedPastorPhoto)) {
+      setBranchModalError('Branch pastor portrait must be a valid HTTPS URL or uploaded JPG, PNG, WebP, or GIF file.');
+      return;
+    }
+
+    const trimmedPastorEmail = branchPastorEmail.trim();
+    if (trimmedPastorEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedPastorEmail)) {
+      setBranchModalError('Branch pastor email must be a valid email address.');
       return;
     }
 
@@ -752,7 +821,13 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           phone: branchPhone,
           email: branchEmail,
           image_url: trimmedCover || null,
-          gallery_images: branchGalleryImages
+          gallery_images: branchGalleryImages,
+          pastor_name: branchPastorName,
+          pastor_title: branchPastorTitle,
+          pastor_bio: branchPastorBio,
+          pastor_photo_url: trimmedPastorPhoto || null,
+          pastor_phone: branchPastorPhone,
+          pastor_email: trimmedPastorEmail || null
         });
         setShowBranchModal(false);
         setNotice(`Updated branch "${updated.name}".`);
@@ -770,7 +845,13 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           phone: branchPhone,
           email: branchEmail,
           image_url: trimmedCover || null,
-          gallery_images: branchGalleryImages
+          gallery_images: branchGalleryImages,
+          pastor_name: branchPastorName,
+          pastor_title: branchPastorTitle,
+          pastor_bio: branchPastorBio,
+          pastor_photo_url: trimmedPastorPhoto || null,
+          pastor_phone: branchPastorPhone,
+          pastor_email: trimmedPastorEmail || null
         });
         setShowBranchModal(false);
         setNotice(`Created branch "${created.name}".`);
@@ -2425,6 +2506,167 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   )}
                 </div>
               </div>
+
+              {/* Branch Pastor Profile & Contact (Optional) */}
+              {(() => {
+                const today = new Date().toISOString().slice(0, 10);
+                const hasAppointedPastor = Boolean(
+                  editingBranch &&
+                    leadershipAppointments.some(
+                      item =>
+                        item.scope_type === 'branch' &&
+                        item.branch_id === editingBranch.id &&
+                        item.status === 'active' &&
+                        item.effective_from <= today &&
+                        (!item.effective_to || item.effective_to >= today)
+                    )
+                );
+                return (
+                  <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 min-w-0">
+                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200/80 pb-2">
+                      <div className="min-w-0">
+                        <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                          <Users size={14} className="text-indigo-600 shrink-0" />
+                          <span>Branch Pastor Profile &amp; Contact <span className="font-normal text-slate-500">(optional)</span></span>
+                        </span>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Shown publicly on this branch&apos;s page so visitors can connect with local pastoral leadership.
+                        </p>
+                      </div>
+                      {hasAppointedPastor && (
+                        <button
+                          type="button"
+                          onClick={handlePrefillAppointedPastor}
+                          className="min-h-[34px] px-2.5 py-1 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          <UserPlus size={12} />
+                          <span>Pre-fill from appointed pastor</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="block text-xs font-bold text-slate-700 min-w-0">
+                        Pastor Name
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={branchPastorName}
+                          onChange={e => setBranchPastorName(e.target.value)}
+                          placeholder="e.g. Pastor Sarah Johnson"
+                          className="mt-1 w-full min-w-0 min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                        />
+                      </label>
+                      <label className="block text-xs font-bold text-slate-700 min-w-0">
+                        Pastor Role / Title
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={branchPastorTitle}
+                          onChange={e => setBranchPastorTitle(e.target.value)}
+                          placeholder="e.g. Branch Pastor"
+                          className="mt-1 w-full min-w-0 min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="block text-xs font-bold text-slate-700 min-w-0">
+                      Pastoral Welcome Note / Bio
+                      <textarea
+                        rows={2}
+                        maxLength={2000}
+                        value={branchPastorBio}
+                        onChange={e => setBranchPastorBio(e.target.value)}
+                        placeholder="Short public introduction from the branch pastor to church visitors and families."
+                        className="mt-1 w-full min-w-0 px-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="block text-xs font-bold text-slate-700 min-w-0">
+                        Pastor Contact Phone
+                        <div className="relative mt-1">
+                          <Phone size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          <input
+                            type="text"
+                            maxLength={60}
+                            value={branchPastorPhone}
+                            onChange={e => setBranchPastorPhone(e.target.value)}
+                            placeholder="e.g. +1 (212) 555-0142"
+                            className="w-full min-w-0 min-h-[42px] pl-8 pr-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                          />
+                        </div>
+                      </label>
+                      <label className="block text-xs font-bold text-slate-700 min-w-0">
+                        Pastor Contact Email
+                        <div className="relative mt-1">
+                          <Mail size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          <input
+                            type="email"
+                            maxLength={160}
+                            value={branchPastorEmail}
+                            onChange={e => setBranchPastorEmail(e.target.value)}
+                            placeholder="e.g. pastor@faithhealingbiblechurch.org"
+                            className="w-full min-w-0 min-h-[42px] pl-8 pr-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                          />
+                        </div>
+                      </label>
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                      <label className="block text-xs font-bold text-slate-700">
+                        Pastor Portrait Photo
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={branchPastorPhotoUrl}
+                          onChange={e => setBranchPastorPhotoUrl(e.target.value)}
+                          placeholder="Paste HTTPS portrait URL or upload"
+                          className="flex-1 min-w-0 min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-medium"
+                        />
+                        <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
+                          <Upload size={13} />
+                          <span>{branchMediaBusy ? 'Processing…' : 'Upload Portrait'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/gif"
+                            disabled={branchMediaBusy}
+                            onChange={e => {
+                              const file = e.target.files?.[0];
+                              if (file) void handleUploadPastorPortrait(file);
+                              e.currentTarget.value = '';
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                        {branchPastorPhotoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setBranchPastorPhotoUrl('')}
+                            className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 text-slate-600 font-bold text-xs cursor-pointer shrink-0"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      {branchPastorPhotoUrl && sanitizeBranchImageUrl(branchPastorPhotoUrl) && (
+                        <div className="flex items-center gap-3 p-2 rounded-xl border border-slate-200 bg-white">
+                          <img
+                            src={branchPastorPhotoUrl}
+                            alt="Pastor portrait preview"
+                            className="w-14 h-16 rounded-lg object-cover object-top border border-slate-200 shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                          <span className="text-[11px] font-medium text-slate-600">
+                            Portrait ready for the public branch page.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Branch GPS Location Picker (Optional) */}
               {(() => {

@@ -1,5 +1,64 @@
 import type { EventRegistration } from './types';
 import { supabase } from './supabaseClient';
+import { supabaseDataClient, supabaseMemberIntegrationEnabled } from './supabaseIntegration';
+
+export interface PublicEventRsvpResult {
+  registration_id: string;
+  event_id: string;
+  status: 'confirmed' | 'waitlist';
+  attendee_name: string;
+  registered_count: number;
+  max_attendees?: number | null;
+  registered_at: string;
+}
+
+const PUBLIC_RSVP_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function submitPublicEventRsvp(input: {
+  eventId: string;
+  fullName: string;
+  email: string;
+  phone?: string | null;
+}): Promise<PublicEventRsvpResult> {
+  const eventId = String(input.eventId || '').trim();
+  const fullName = String(input.fullName || '').trim();
+  const email = String(input.email || '').trim().toLowerCase();
+  const phone = input.phone ? String(input.phone).trim() : '';
+
+  if (!eventId) {
+    throw new Error('Select an event before submitting an RSVP.');
+  }
+  if (fullName.length < 2 || fullName.length > 120) {
+    throw new Error('Please enter your full name (2 to 120 characters).');
+  }
+  if (email.length < 5 || email.length > 160 || !PUBLIC_RSVP_EMAIL_REGEX.test(email)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  if (phone.length > 40) {
+    throw new Error('Phone number cannot exceed 40 characters.');
+  }
+
+  const client = supabaseMemberIntegrationEnabled && supabaseDataClient ? supabaseDataClient : supabase;
+  const { data, error } = await client.rpc('submit_public_event_rsvp', {
+    p_event_id: eventId,
+    p_full_name: fullName,
+    p_email: email,
+    p_phone: phone || null
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Unable to submit RSVP right now.');
+  }
+  if (!data) {
+    throw new Error('The RSVP response could not be confirmed.');
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('church_events_updated'));
+  }
+
+  return data as PublicEventRsvpResult;
+}
 
 export async function registerEventMember(input: {
   eventId: string;

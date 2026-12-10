@@ -62,6 +62,12 @@ export interface ChurchBranch {
   description?: string | null;
   image_url?: string | null;
   gallery_images?: string[];
+  pastor_name?: string | null;
+  pastor_title?: string | null;
+  pastor_bio?: string | null;
+  pastor_photo_url?: string | null;
+  pastor_phone?: string | null;
+  pastor_email?: string | null;
   status?: 'active' | 'inactive' | 'archived';
   is_main_branch: boolean;
   district?: District;

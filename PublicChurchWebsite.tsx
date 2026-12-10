@@ -87,6 +87,10 @@ import {
 } from './eventAccountService';
 import { resolveEventLocation } from './branchLocationService';
 import {
+  submitPublicEventRsvp,
+  type PublicEventRsvpResult
+} from './eventRegistrationService';
+import {
   formatStreamDuration,
   incrementStreamViewCount,
   isDirectAudioMediaUrl,
@@ -2094,6 +2098,7 @@ function BranchDetailPage({ branchId, data }: { branchId: string; data: PublicCh
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [pastorImgFailed, setPastorImgFailed] = useState(false);
 
   const branch = data.branches.find(b => b.id === branchId) || null;
   const district = branch?.district_id ? data.districts.find(d => d.id === branch.district_id) || null : null;
@@ -2103,6 +2108,7 @@ function BranchDetailPage({ branchId, data }: { branchId: string; data: PublicCh
     setSelectedPhotoIdx(0);
     setLightboxOpen(false);
     setHeroImgFailed(false);
+    setPastorImgFailed(false);
   }, [branchId]);
 
   useEffect(() => {
@@ -2375,6 +2381,75 @@ function BranchDetailPage({ branchId, data }: { branchId: string; data: PublicCh
           </aside>
         </div>
 
+        {(() => {
+          const pastorName = branch.pastor_name?.trim() || '';
+          const pastorTitle = branch.pastor_title?.trim() || 'Branch Pastor';
+          const pastorBio = branch.pastor_bio?.trim() || '';
+          const pastorPhone = branch.pastor_phone?.trim() || '';
+          const pastorEmail = branch.pastor_email?.trim() || '';
+          const pastorPhotoUrl = !pastorImgFailed ? sanitizeBranchImageUrl(branch.pastor_photo_url) : null;
+          const hasPastorProfile = Boolean(pastorName || pastorBio || pastorPhone || pastorEmail || pastorPhotoUrl);
+          if (!hasPastorProfile) return null;
+
+          const pastorInitials =
+            pastorName
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map(part => part.charAt(0).toUpperCase())
+              .join('') || 'BP';
+
+          return (
+            <section className="fhbc-branch-pastor-section" aria-labelledby="branch-pastor-heading">
+              <div className="fhbc-branch-pastor-card">
+                <div className="fhbc-branch-pastor-media">
+                  {pastorPhotoUrl ? (
+                    <img
+                      src={pastorPhotoUrl}
+                      alt={pastorName ? `${pastorName} — ${pastorTitle}` : `${branch.name} ${pastorTitle}`}
+                      referrerPolicy="no-referrer"
+                      onError={() => setPastorImgFailed(true)}
+                    />
+                  ) : (
+                    <div className="fhbc-branch-pastor-monogram" aria-hidden="true">
+                      <span>{pastorInitials}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="fhbc-branch-pastor-body">
+                  <span className="fhbc-eyebrow">{pastorTitle}</span>
+                  <h2 id="branch-pastor-heading">{pastorName || `${branch.name} Pastoral Office`}</h2>
+                  {pastorBio && <p className="fhbc-branch-pastor-bio">{pastorBio}</p>}
+
+                  {(pastorPhone || pastorEmail) && (
+                    <div className="fhbc-branch-pastor-contacts">
+                      {pastorPhone && (
+                        <a
+                          href={`tel:${pastorPhone.replace(/\s+/g, '')}`}
+                          className="fhbc-event-action-btn fhbc-branch-pastor-contact-btn"
+                        >
+                          <Phone size={15} aria-hidden="true" />
+                          <span>{pastorPhone}</span>
+                        </a>
+                      )}
+                      {pastorEmail && (
+                        <a
+                          href={`mailto:${pastorEmail}`}
+                          className="fhbc-event-action-btn fhbc-branch-pastor-contact-btn"
+                        >
+                          <Mail size={15} aria-hidden="true" />
+                          <span>{pastorEmail}</span>
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+          );
+        })()}
+
         <section className="fhbc-branch-sub-section" aria-labelledby="branch-services-heading">
           <div className="fhbc-branch-sub-header">
             <div>
@@ -2605,10 +2680,38 @@ function BranchDetailPage({ branchId, data }: { branchId: string; data: PublicCh
   );
 }
 
+const PUBLIC_EVENT_RSVP_STORAGE_KEY = 'fhbc_public_event_rsvps_v1';
+
+function readStoredPublicRsvps(): Record<string, PublicEventRsvpResult> {
+  try {
+    if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') return {};
+    const raw = window.localStorage.getItem(PUBLIC_EVENT_RSVP_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, PublicEventRsvpResult>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredPublicRsvp(eventId: string, confirmation: PublicEventRsvpResult): Record<string, PublicEventRsvpResult> {
+  const next = { ...readStoredPublicRsvps(), [eventId]: confirmation };
+  try {
+    if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+      window.localStorage.setItem(PUBLIC_EVENT_RSVP_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+  return next;
+}
+
 function EventsDirectory({ data }: { data: PublicChurchData }) {
   const location = useLocation();
   const navigate = useNavigate();
   const section = data.cms.eventsSection || DEFAULT_PUBLIC_WEBSITE_CMS.eventsSection;
+  const routeEventMatch = location.pathname.match(/^\/events\/([^/]+)\/?$/);
+  const routeEventId = routeEventMatch ? decodeURIComponent(routeEventMatch[1]) : '';
 
   const [selectedEventLevel, setSelectedEventLevel] = useState<'all' | EventLevel>('all');
   const [selectedDistrictId, setSelectedDistrictId] = useState('all');
@@ -2616,6 +2719,15 @@ function EventsDirectory({ data }: { data: PublicChurchData }) {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeEvent, setActiveEvent] = useState<ChurchEvent | null>(null);
+  const [rsvpPanelOpen, setRsvpPanelOpen] = useState(false);
+  const [rsvpFullName, setRsvpFullName] = useState('');
+  const [rsvpEmail, setRsvpEmail] = useState('');
+  const [rsvpPhone, setRsvpPhone] = useState('');
+  const [rsvpSubmitting, setRsvpSubmitting] = useState(false);
+  const [rsvpError, setRsvpError] = useState<string | null>(null);
+  const [rsvpConfirmations, setRsvpConfirmations] = useState<Record<string, PublicEventRsvpResult>>(() =>
+    readStoredPublicRsvps()
+  );
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -2624,7 +2736,7 @@ function EventsDirectory({ data }: { data: PublicChurchData }) {
     const levelParam = params.get('level');
     const categoryParam = params.get('category');
     const queryParam = params.get('q');
-    const eventParam = params.get('event');
+    const eventParam = routeEventId || params.get('event');
 
     if (districtParam) setSelectedDistrictId(districtParam);
     if (branchParam) setSelectedBranchId(branchParam);
@@ -2640,7 +2752,12 @@ function EventsDirectory({ data }: { data: PublicChurchData }) {
     } else if (!eventParam) {
       setActiveEvent(null);
     }
-  }, [location.search, data.events]);
+  }, [location.search, routeEventId, data.events]);
+
+  useEffect(() => {
+    setRsvpPanelOpen(false);
+    setRsvpError(null);
+  }, [activeEvent?.id]);
 
   useEffect(() => {
     if (!activeEvent) return;
@@ -2654,7 +2771,7 @@ function EventsDirectory({ data }: { data: PublicChurchData }) {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [activeEvent, location.search]);
+  }, [activeEvent, location.search, routeEventId]);
 
   const openEventModal = (evt: ChurchEvent) => {
     setActiveEvent(evt);
@@ -2666,7 +2783,7 @@ function EventsDirectory({ data }: { data: PublicChurchData }) {
   const closeEventModal = () => {
     setActiveEvent(null);
     const params = new URLSearchParams(location.search);
-    if (params.has('event')) {
+    if (routeEventId || params.has('event')) {
       params.delete('event');
       const nextSearch = params.toString();
       navigate(nextSearch ? `/events?${nextSearch}` : '/events', { replace: true });
@@ -2795,6 +2912,44 @@ function EventsDirectory({ data }: { data: PublicChurchData }) {
           .filter(o => o.status !== 'cancelled')
           .slice(0, 4)
       : [];
+
+  const activeRsvp = activeEvent ? rsvpConfirmations[activeEvent.id] || null : null;
+  const activeEventRegisteredCount = activeEvent
+    ? Math.max(activeEvent.registered_count || 0, activeRsvp?.registered_count || 0)
+    : 0;
+  const activeEventIsFull = Boolean(
+    activeEvent?.max_attendees && activeEventRegisteredCount >= activeEvent.max_attendees
+  );
+  const activeEventAcceptsRsvp = Boolean(
+    activeEvent && ['upcoming', 'ongoing'].includes(String(activeEvent.status || 'upcoming'))
+  );
+
+  const handlePublicRsvpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEvent || rsvpSubmitting) return;
+    setRsvpError(null);
+    setRsvpSubmitting(true);
+    try {
+      const confirmation = await submitPublicEventRsvp({
+        eventId: activeEvent.id,
+        fullName: rsvpFullName,
+        email: rsvpEmail,
+        phone: rsvpPhone
+      });
+      const updatedConfirmations = writeStoredPublicRsvp(activeEvent.id, confirmation);
+      setRsvpConfirmations(updatedConfirmations);
+      setActiveEvent(prev =>
+        prev && prev.id === activeEvent.id
+          ? { ...prev, registered_count: confirmation.registered_count }
+          : prev
+      );
+      setRsvpPanelOpen(false);
+    } catch (cause) {
+      setRsvpError(cause instanceof Error ? cause.message : 'Unable to submit RSVP right now.');
+    } finally {
+      setRsvpSubmitting(false);
+    }
+  };
 
   return (
     <>
@@ -3135,7 +3290,7 @@ function EventsDirectory({ data }: { data: PublicChurchData }) {
                   </dd>
                 </div>
 
-                {section.showRegistrationInfo && (activeEvent.max_attendees || (activeEvent.registered_count || 0) > 0) && (
+                {section.showRegistrationInfo && (activeEvent.max_attendees || activeEventRegisteredCount > 0) && (
                   <div>
                     <dt>
                       <Users size={13} aria-hidden="true" />
@@ -3143,8 +3298,8 @@ function EventsDirectory({ data }: { data: PublicChurchData }) {
                     </dt>
                     <dd>
                       {activeEvent.max_attendees
-                        ? `${activeEvent.registered_count || 0} / ${activeEvent.max_attendees} seats`
-                        : `${activeEvent.registered_count || 0} registered`}
+                        ? `${activeEventRegisteredCount} / ${activeEvent.max_attendees} seats`
+                        : `${activeEventRegisteredCount} registered`}
                     </dd>
                   </div>
                 )}
@@ -3179,14 +3334,29 @@ function EventsDirectory({ data }: { data: PublicChurchData }) {
               )}
 
               <div className="fhbc-event-modal-actions">
-                <Link
-                  to="/portal/calendar"
-                  className="fhbc-button fhbc-button-red"
-                  onClick={() => setActiveEvent(null)}
-                >
-                  <span>RSVP in Portal</span>
-                  <ArrowRight size={14} aria-hidden="true" />
-                </Link>
+                {activeEventAcceptsRsvp && (
+                  <button
+                    type="button"
+                    className={`fhbc-button ${activeRsvp ? 'fhbc-button-navy' : 'fhbc-button-red'}`}
+                    onClick={() => {
+                      setRsvpError(null);
+                      setRsvpPanelOpen(prev => !prev);
+                    }}
+                    aria-expanded={rsvpPanelOpen}
+                  >
+                    {activeRsvp && !rsvpPanelOpen ? (
+                      <>
+                        <Check size={15} aria-hidden="true" />
+                        <span>{activeRsvp.status === 'waitlist' ? 'On Waitlist' : 'RSVP Confirmed'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{activeEventIsFull ? 'Join Waitlist' : 'RSVP Now'}</span>
+                        <ArrowRight size={14} aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
+                )}
 
                 {activeEventLocation.googleMapsHref && (
                   <a
@@ -3226,6 +3396,144 @@ function EventsDirectory({ data }: { data: PublicChurchData }) {
                   </Link>
                 )}
               </div>
+
+              {(rsvpPanelOpen || activeRsvp) && activeEventAcceptsRsvp && (
+                <div className="fhbc-event-rsvp-region">
+                  {activeRsvp && !rsvpPanelOpen ? (
+                    <div className="fhbc-event-rsvp-confirmed" role="status">
+                      <div className="fhbc-event-rsvp-confirmed-icon" aria-hidden="true">
+                        <Check size={18} />
+                      </div>
+                      <div className="fhbc-event-rsvp-confirmed-copy">
+                        <strong>
+                          {activeRsvp.status === 'waitlist'
+                            ? `Waitlist spot recorded for ${activeRsvp.attendee_name}`
+                            : `RSVP confirmed for ${activeRsvp.attendee_name}`}
+                        </strong>
+                        <p>
+                          {activeEvent.max_attendees
+                            ? `${activeEventRegisteredCount} of ${activeEvent.max_attendees} seats currently reserved.`
+                            : `${activeEventRegisteredCount} total attendee${activeEventRegisteredCount === 1 ? '' : 's'} registered.`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="fhbc-event-action-btn"
+                        onClick={() => {
+                          setRsvpFullName('');
+                          setRsvpEmail('');
+                          setRsvpPhone('');
+                          setRsvpError(null);
+                          setRsvpPanelOpen(true);
+                        }}
+                      >
+                        Register another guest
+                      </button>
+                    </div>
+                  ) : (
+                    <form className="fhbc-event-rsvp-form" onSubmit={handlePublicRsvpSubmit}>
+                      <div className="fhbc-event-rsvp-form-head">
+                        <div>
+                          <h4>{activeEventIsFull ? 'Join the Event Waitlist' : 'Reserve Your Seat'}</h4>
+                          <p>
+                            No member portal login required — enter your details to be added directly to the event roster.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="fhbc-event-rsvp-close"
+                          onClick={() => {
+                            setRsvpPanelOpen(false);
+                            setRsvpError(null);
+                          }}
+                          aria-label="Close RSVP form"
+                        >
+                          <X size={16} />
+                        </button>
+                      </div>
+
+                      {rsvpError && (
+                        <div className="fhbc-event-rsvp-error" role="alert">
+                          {rsvpError}
+                        </div>
+                      )}
+
+                      <div className="fhbc-event-rsvp-fields">
+                        <label>
+                          <span>Full Name *</span>
+                          <input
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={120}
+                            value={rsvpFullName}
+                            onChange={e => setRsvpFullName(e.target.value)}
+                            placeholder="Grace Campbell"
+                            disabled={rsvpSubmitting}
+                          />
+                        </label>
+                        <label>
+                          <span>Email Address *</span>
+                          <input
+                            type="email"
+                            required
+                            maxLength={160}
+                            value={rsvpEmail}
+                            onChange={e => setRsvpEmail(e.target.value)}
+                            placeholder="you@example.com"
+                            disabled={rsvpSubmitting}
+                          />
+                        </label>
+                        <label>
+                          <span>Phone Number (Optional)</span>
+                          <input
+                            type="tel"
+                            maxLength={40}
+                            value={rsvpPhone}
+                            onChange={e => setRsvpPhone(e.target.value)}
+                            placeholder="+1 (555) 000-0000"
+                            disabled={rsvpSubmitting}
+                          />
+                        </label>
+                      </div>
+
+                      <div className="fhbc-event-rsvp-submit-row">
+                        <div className="fhbc-event-rsvp-submit-buttons">
+                          <button
+                            type="submit"
+                            className="fhbc-button fhbc-button-red"
+                            disabled={rsvpSubmitting}
+                          >
+                            {rsvpSubmitting
+                              ? 'Submitting…'
+                              : activeEventIsFull
+                                ? 'Join Waitlist'
+                                : 'Confirm RSVP'}
+                          </button>
+                          <button
+                            type="button"
+                            className="fhbc-event-action-btn"
+                            disabled={rsvpSubmitting}
+                            onClick={() => {
+                              setRsvpPanelOpen(false);
+                              setRsvpError(null);
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                        <Link
+                          to="/portal/calendar"
+                          className="fhbc-text-link"
+                          onClick={() => setActiveEvent(null)}
+                        >
+                          Member? Manage in Portal <ArrowRight size={14} aria-hidden="true" />
+                        </Link>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -5527,6 +5835,7 @@ export default function PublicChurchWebsite() {
   const path = location.pathname;
   const branchRouteMatch = path.match(/^\/(?:locations|branches)\/([^/]+)\/?$/);
   const branchRouteId = branchRouteMatch ? decodeURIComponent(branchRouteMatch[1]) : null;
+  const normalizedContentPath = /^\/events\/[^/]+\/?$/.test(path) ? '/events' : path;
   const data = usePublicChurchData();
   return (
     <div className="fhbc-site">
@@ -5538,7 +5847,7 @@ export default function PublicChurchWebsite() {
       ) : branchRouteId ? (
         <BranchDetailPage branchId={branchRouteId} data={data} />
       ) : (
-        <ContentPage path={path} data={data} />
+        <ContentPage path={normalizedContentPath} data={data} />
       )}
       <Footer cms={data.cms} localChurchLogo={data.churchSettingsLogo} />
     </div>
