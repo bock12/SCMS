@@ -181,7 +181,7 @@ BEGIN
     v_title := COALESCE(NULLIF(pg_catalog.btrim(p_payload->>'title'),''), v_event.title);
     v_start_time := CASE WHEN p_payload ? 'start_time' THEN (p_payload->>'start_time')::timestamptz ELSE v_event.start_time END;
     v_end_time := CASE WHEN p_payload ? 'end_time' THEN (p_payload->>'end_time')::timestamptz ELSE v_event.end_time END;
-    v_status := v_event.status;
+    v_status := CASE WHEN p_payload ? 'status' THEN p_payload->>'status' ELSE v_event.status END;
     v_recurrence := CASE WHEN p_payload ? 'recurrence' THEN p_payload->>'recurrence' ELSE v_event.recurrence END;
     v_excluded_months := CASE WHEN p_payload ? 'excluded_months' THEN p_payload->'excluded_months' ELSE v_event.excluded_months END;
     v_recurrence_config := CASE WHEN p_payload ? 'recurrence_config' THEN p_payload->'recurrence_config' ELSE v_event.recurrence_config END;
@@ -242,6 +242,9 @@ BEGIN
     RETURN v_result;
   END IF;
 
+  IF v_status NOT IN ('upcoming','ongoing','completed') THEN
+    RAISE EXCEPTION 'Event status must be upcoming, ongoing, or completed; use cancellation to cancel an event.' USING ERRCODE = '22023';
+  END IF;
   IF v_recurrence NOT IN ('one_time','daily','weekly','biweekly','monthly','nth_weekday_monthly','quarterly','yearly') THEN
     RAISE EXCEPTION 'Unsupported event recurrence.' USING ERRCODE = '22023';
   END IF;
@@ -297,6 +300,7 @@ BEGIN
     district_id = v_district_id,
     event_level = v_level,
     title = v_title,
+    status = v_status,
     description = CASE WHEN p_payload ? 'description' THEN NULLIF(p_payload->>'description','') ELSE description END,
     category = CASE WHEN p_payload ? 'category' THEN NULLIF(p_payload->>'category','') ELSE category END,
     start_time = v_start_time,
