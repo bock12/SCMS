@@ -3079,6 +3079,157 @@ export const supabase = {
       return mockFinanceRpc.rpc(functionName, args);
     }
 
+    if (functionName === 'manage_event') {
+      const { p_action, p_event_id, p_payload = {} } = args;
+      const fail = (message: string, code = '22023') => ({
+        data: null,
+        error: { code, message }
+      });
+      if (!actor || actor.status === 'suspended' || actor.status === 'archived' ||
+          actor.portal_access_status === 'suspended' || actor.portal_access_status === 'archived' ||
+          actor.record_status === 'inactive' || actor.record_status === 'archived') {
+        return fail('An active linked church profile is required.', '42501');
+      }
+      if (!['create', 'update', 'cancel'].includes(p_action)) {
+        return fail('Unsupported event operation.');
+      }
+      if (!p_payload || typeof p_payload !== 'object' || Array.isArray(p_payload)) {
+        return fail('Event details must be provided as an object.');
+      }
+
+      const branches = localDb.church_branches || [];
+      const districts = localDb.districts || [];
+      const assignments = (localDb.profile_role_assignments || []).filter((assignment: any) =>
+        assignment.profile_id === actor.id &&
+        assignment.is_active &&
+        (!assignment.expires_at || new Date(assignment.expires_at).getTime() > Date.now()) &&
+        (!assignment.assigned_at || new Date(assignment.assigned_at).getTime() <= Date.now())
+      );
+      const hasManageEventScope = (level: string, branchId: string | null, districtId: string | null) =>
+        assignments.some((assignment: any) => {
+          const role = (localDb.roles || []).find((item: any) => item.id === assignment.role_id && item.is_active);
+          if (!role) return false;
+          const permissionIds = (localDb.role_permissions || [])
+            .filter((link: any) => link.role_id === role.id)
+            .map((link: any) => link.permission_id);
+          const canManageEvents = (localDb.permissions || []).some((permission: any) =>
+            permission.key === 'manage_events' && permissionIds.includes(permission.id)
+          );
+          if (!canManageEvents) return false;
+          if (assignment.scope_type === 'church') return true;
+          if (level === 'district') {
+            return assignment.scope_type === 'district' && assignment.district_id === districtId;
+          }
+          if (level === 'branch') {
+            if (assignment.scope_type === 'branch') return assignment.branch_id === branchId;
+            if (assignment.scope_type === 'district') {
+              const branch = branches.find((item: any) => item.id === branchId);
+              return Boolean(branch && branch.district_id === assignment.district_id);
+            }
+          }
+          return false;
+        });
+
+      const events = localDb.events || [];
+      let existing: any = null;
+      let level = 'branch';
+      let branchId: string | null = null;
+      let districtId: string | null = null;
+      if (p_action === 'create') {
+        if (p_event_id) return fail('A new event cannot include an existing event ID.');
+        level = p_payload.event_level || 'branch';
+        branchId = p_payload.branch_id || null;
+        districtId = p_payload.district_id || null;
+      } else {
+        if (!p_event_id) return fail('An event ID is required.');
+        existing = events.find((event: any) => event.id === p_event_id);
+        if (!existing) return fail('The event could not be found.', 'P0002');
+        if (existing.status === 'cancelled') return fail('Cancelled events cannot be edited.');
+        level = p_action === 'cancel' ? (existing.event_level || (existing.branch_id ? 'branch' : 'church')) : (p_payload.event_level || existing.event_level || 'branch');
+        branchId = p_action === 'cancel' ? (existing.branch_id || null) : (Object.prototype.hasOwnProperty.call(p_payload, 'branch_id') ? (p_payload.branch_id || null) : (existing.branch_id || null));
+        districtId = p_action === 'cancel' ? (existing.district_id || null) : (Object.prototype.hasOwnProperty.call(p_payload, 'district_id') ? (p_payload.district_id || null) : (existing.district_id || null));
+      }
+
+      if (!['branch', 'district', 'church'].includes(level)) return fail('Event level must be branch, district, or church.');
+      if (level === 'branch') {
+        const branch = branches.find((item: any) => item.id === branchId);
+        if (!branch) return fail('A branch event must belong to an existing branch.');
+        if (districtId && districtId !== (branch.district_id || null)) return fail('The event district must match the selected branch district.');
+        districtId = branch.district_id || null;
+      } else if (level === 'district') {
+        if (!districtId || branchId || !districts.some((item: any) => item.id === districtId)) {
+          return fail('A district event must belong to one existing district and no branch.');
+        }
+      } else if (branchId || districtId) {
+        return fail('A church-wide event cannot be assigned to a branch or district.');
+      }
+
+      if (!hasManageEventScope(level, branchId, districtId)) {
+        return fail('You do not have permission to manage events in the selected scope.', '42501');
+      }
+      if (p_action === 'update' && (
+        (existing.event_level || (existing.branch_id ? 'branch' : 'church')) !== level ||
+        (existing.branch_id || null) !== branchId ||
+        (existing.district_id || null) !== districtId
+      ) && !hasManageEventScope(existing.event_level || (existing.branch_id ? 'branch' : 'church'), existing.branch_id || null, existing.district_id || null)) {
+        return fail('You must have permission in both the current and new event scopes to move an event.', '42501');
+      }
+      if (p_action === 'cancel') {
+        const cancelled = { ...existing, status: 'cancelled', updated_at: new Date().toISOString() };
+        localDb.events = events.map((event: any) => event.id === p_event_id ? cancelled : event);
+        saveLocalDatabase(localDb);
+        return { data: cancelled, error: null };
+      }
+
+      const title = String(p_payload.title ?? existing?.title ?? '').trim();
+      const startTime = p_payload.start_time ?? existing?.start_time;
+      const endTime = p_payload.end_time ?? existing?.end_time;
+      if (!title || title.length > 180) return fail('Event title is required and cannot exceed 180 characters.');
+      if (!startTime || !endTime || new Date(endTime).getTime() <= new Date(startTime).getTime()) {
+        return fail('Event end time must be later than its start time.');
+      }
+      const recurrence = p_payload.recurrence ?? existing?.recurrence ?? 'one_time';
+      if (!['one_time','daily','weekly','biweekly','monthly','nth_weekday_monthly','quarterly','yearly'].includes(recurrence)) {
+        return fail('Unsupported event recurrence.');
+      }
+      const excludedMonths = p_payload.excluded_months ?? existing?.excluded_months ?? [];
+      if (!Array.isArray(excludedMonths) || excludedMonths.length > 12 ||
+          excludedMonths.some((month: any) => !Number.isInteger(month) || month < 0 || month > 11)) {
+        return fail('Excluded recurrence months must be integer values from 0 through 11.');
+      }
+      const recurrenceConfig = p_payload.recurrence_config ?? existing?.recurrence_config ?? {};
+      if (!recurrenceConfig || typeof recurrenceConfig !== 'object' || Array.isArray(recurrenceConfig)) {
+        return fail('Recurrence configuration must be an object.');
+      }
+      const now = new Date().toISOString();
+      const saved = {
+        ...(existing || {}),
+        ...p_payload,
+        id: existing?.id || (globalThis.crypto?.randomUUID?.() || `evt-${Date.now()}-${Math.random().toString(16).slice(2)}`),
+        branch_id: branchId,
+        district_id: districtId,
+        event_level: level,
+        title,
+        start_time: startTime,
+        end_time: endTime,
+        recurrence,
+        excluded_months: excludedMonths,
+        recurrence_config: recurrenceConfig,
+        status: existing?.status || 'upcoming',
+        registered_count: existing?.registered_count || 0,
+        created_by_profile_id: existing?.created_by_profile_id || actor.id,
+        created_at: existing?.created_at || now,
+        updated_at: now
+      };
+      if (existing) {
+        localDb.events = events.map((event: any) => event.id === p_event_id ? saved : event);
+      } else {
+        localDb.events = [...events, saved];
+      }
+      saveLocalDatabase(localDb);
+      return { data: saved, error: null };
+    }
+
     if (functionName === 'increment_stream_view_count') {
       const { p_stream_id } = args;
       const streams = localDb.streams || [];
