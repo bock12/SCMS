@@ -251,7 +251,13 @@ BEGIN
   FOR v_month IN SELECT value FROM jsonb_array_elements(v_excluded_months)
   LOOP
     IF jsonb_typeof(v_month) <> 'number'
-      OR (v_month #>> '{}') !~ '^(0|[1-9]|10|11)
+      OR (v_month #>> '{}')::numeric < 0
+      OR (v_month #>> '{}')::numeric > 11
+      OR trunc((v_month #>> '{}')::numeric) <> (v_month #>> '{}')::numeric THEN
+      RAISE EXCEPTION 'Excluded recurrence months must be integer values from 0 through 11.' USING ERRCODE = '22023';
+    END IF;
+  END LOOP;
+  IF jsonb_typeof(v_recurrence_config) <> 'object' THEN
     RAISE EXCEPTION 'Recurrence configuration must be an object.' USING ERRCODE = '22023';
   END IF;
 
