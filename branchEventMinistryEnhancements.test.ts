@@ -471,3 +471,54 @@ describe('Public Event RSVP (No Portal Access) & Branch Pastor Profiles', () => 
 });
 
 
+
+describe('Protected event authoring mock RPC', () => {
+  test('creates, updates, and cancels events while preserving recurrence and history', async () => {
+    await signInAsChurchAdmin();
+    const { createChurchEvent, updateChurchEvent, cancelChurchEvent } = await import('./eventManagementService');
+    const created = await createChurchEvent({
+      event_level: 'branch',
+      branch_id: 'branch-1',
+      title: 'Mock protected event',
+      start_time: '2027-01-10T09:00:00.000Z',
+      end_time: '2027-01-10T11:00:00.000Z',
+      recurrence: 'monthly',
+      recurrence_pattern: 'First Sunday',
+      recurrence_nth: 1,
+      recurrence_weekday: 0,
+      excluded_months: [0, 7],
+      recurrence_config: { interval: 1 }
+    });
+    expect(created.id).toBeTruthy();
+    expect(created.status).toBe('upcoming');
+    expect(created.district_id).toBe('dist-1');
+    expect(created.recurrence).toBe('monthly');
+    expect(created.excluded_months).toEqual([0, 7]);
+
+    const updated = await updateChurchEvent(created.id, {
+      title: 'Updated mock protected event',
+      recurrence: 'weekly',
+      recurrence_pattern: 'Every Sunday'
+    });
+    expect(updated.title).toBe('Updated mock protected event');
+    expect(updated.recurrence).toBe('weekly');
+
+    const cancelled = await cancelChurchEvent(created.id);
+    expect(cancelled.status).toBe('cancelled');
+    const { data: retained } = await supabase.from('events').select('*').eq('id', created.id).single();
+    expect(retained).toBeTruthy();
+    expect(retained.status).toBe('cancelled');
+  });
+
+  test('district-scoped event managers cannot author events in another district', async () => {
+    await signInAsDistrictAdmin('dist-1');
+    const { createChurchEvent } = await import('./eventManagementService');
+    await expect(createChurchEvent({
+      event_level: 'branch',
+      branch_id: 'branch-3',
+      title: 'Out-of-district event',
+      start_time: '2027-01-12T09:00:00.000Z',
+      end_time: '2027-01-12T10:00:00.000Z'
+    })).rejects.toThrow(/permission/i);
+  });
+});
