@@ -106,10 +106,14 @@ BEGIN
   )
   RETURNING * INTO v_reg;
 
-  -- The registration-count trigger maintains the canonical count for every
-  -- registration path, including this public RSVP RPC.
-  SELECT registered_count INTO v_new_registered_count
-  FROM public.events
+  -- Recalculate from registrations rather than incrementing a value that
+  -- the registration-count trigger may already have synchronized.
+  SELECT count(*)::integer INTO v_new_registered_count
+  FROM public.event_registrations
+  WHERE event_id = p_event_id AND status <> 'cancelled';
+
+  UPDATE public.events
+  SET registered_count = v_new_registered_count, updated_at = now()
   WHERE id = p_event_id;
 
   RETURN jsonb_build_object(
