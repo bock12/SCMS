@@ -109,6 +109,9 @@ jobs:
       - name: Verify finance transaction lifecycle
         run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/finance_transaction_lifecycle.sql
 
+      - name: Verify member giving submission, review and canonical receipt lifecycle
+        run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/member_giving_submission_lifecycle.sql
+
       - name: Verify finance document listing and authorization
         run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/finance_document_listing.sql
 
