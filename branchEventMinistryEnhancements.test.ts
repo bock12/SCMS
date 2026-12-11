@@ -524,3 +524,19 @@ describe('Protected event authoring mock RPC', () => {
     })).rejects.toThrow(/permission/i);
   });
 });
+
+  test('mock event authoring rejects invalid coordinate pairs and recurrence ordinals', async () => {
+    await signInAsChurchAdmin();
+    const { createChurchEvent } = await import('./eventManagementService');
+    const base = {
+      event_level: 'branch',
+      branch_id: 'branch-1',
+      title: 'Invalid event payload',
+      start_time: '2027-01-12T09:00:00.000Z',
+      end_time: '2027-01-12T10:00:00.000Z'
+    };
+    await expect(createChurchEvent({ ...base, latitude: 100, longitude: 10 }))
+      .rejects.toThrow(/coordinates/i);
+    await expect(createChurchEvent({ ...base, recurrence: 'monthly', recurrence_nth: 5 }))
+      .rejects.toThrow(/ordinal/i);
+  });
