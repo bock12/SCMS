@@ -46,6 +46,55 @@ FROM public.church_branches cb
 WHERE e.branch_id = cb.id AND e.district_id IS NULL;
 UPDATE public.events SET event_level = 'church' WHERE branch_id IS NULL;
 
+CREATE OR REPLACE FUNCTION private.can_manage_event_scope(
+  p_event_level text,
+  p_branch_id uuid,
+  p_district_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profile_role_assignments a
+    JOIN public.roles r ON r.id = a.role_id AND r.is_active
+    JOIN public.role_permissions rp ON rp.role_id = r.id
+    JOIN public.permissions p ON p.id = rp.permission_id AND p.key = 'manage_events'
+    WHERE a.profile_id = private.current_profile_id()
+      AND a.is_active
+      AND (a.expires_at IS NULL OR a.expires_at > now())
+      AND (
+        (p_event_level = 'church' AND a.scope_type = 'church')
+        OR (
+          p_event_level = 'district'
+          AND (
+            a.scope_type = 'church'
+            OR (a.scope_type = 'district' AND a.district_id = p_district_id)
+          )
+        )
+        OR (
+          p_event_level = 'branch'
+          AND (
+            a.scope_type = 'church'
+            OR (a.scope_type = 'branch' AND a.branch_id = p_branch_id)
+            OR (
+              a.scope_type = 'district'
+              AND EXISTS (
+                SELECT 1 FROM public.church_branches cb
+                WHERE cb.id = p_branch_id AND cb.district_id = a.district_id
+              )
+            )
+          )
+        )
+      )
+  )
+$;
+
+REVOKE ALL ON FUNCTION private.can_manage_event_scope(text, uuid, uuid) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION private.manage_event(
   p_action text,
   p_event_id uuid DEFAULT NULL,
@@ -88,7 +137,7 @@ BEGIN
     RAISE EXCEPTION 'An active church portal profile is required.' USING ERRCODE = '42501';
   END IF;
 
-  IF p_action NOT IN ('create','update','cancel') THEN
+  IF p_action IS NULL OR p_action NOT IN ('create','update','cancel') THEN
     RAISE EXCEPTION 'Unsupported event operation.' USING ERRCODE = '22023';
   END IF;
   IF p_payload IS NULL OR jsonb_typeof(p_payload) <> 'object' THEN
@@ -174,7 +223,7 @@ BEGIN
     v_scope_id := NULL;
   END IF;
 
-  IF NOT private.has_permission('manage_events', v_scope_id) THEN
+  IF NOT private.can_manage_event_scope(v_level, v_branch_id, v_district_id) THEN
     RAISE EXCEPTION 'You do not have permission to manage events in the selected scope.' USING ERRCODE = '42501';
   END IF;
   IF p_action = 'update' AND (
@@ -182,10 +231,7 @@ BEGIN
     OR v_event.branch_id IS DISTINCT FROM v_branch_id
     OR v_event.district_id IS DISTINCT FROM v_district_id
   ) THEN
-    IF NOT private.has_permission(
-      'manage_events',
-      CASE v_event.event_level WHEN 'branch' THEN v_event.branch_id WHEN 'district' THEN v_event.district_id ELSE NULL END
-    ) THEN
+    IF NOT private.can_manage_event_scope(v_event.event_level, v_event.branch_id, v_event.district_id) THEN
       RAISE EXCEPTION 'You must have permission in both the current and new event scopes to move an event.' USING ERRCODE = '42501';
     END IF;
   END IF;
