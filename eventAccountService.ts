@@ -1,5 +1,6 @@
 import { EventAccount, EventFundingTransaction, EventRecurrence, ChurchEvent, EventOccurrence, OccurrenceOverride, EventLevel } from './types';
 import { supabase } from './supabaseClient';
+import { manageChurchEvent } from './eventManagementService';
 
 export const resolveEventLevel = (
   evt: Partial<ChurchEvent> | Partial<EventOccurrence> | null | undefined
@@ -814,7 +815,11 @@ export const advanceRecurringEventDate = async (event: ChurchEvent): Promise<Chu
   };
 
   try {
-    await supabase.from('events').update(updatedPayload).eq('id', event.id);
+    await manageChurchEvent('update', event.id, {
+      start_time: updatedPayload.start_time,
+      end_time: updatedPayload.end_time,
+      next_occurrence: updatedPayload.next_occurrence
+    });
   } catch (e) {
     console.warn("Error updating recurring event in Supabase:", e);
   }
