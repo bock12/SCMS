@@ -175,7 +175,11 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_finance_auth::text, true);
   v_finance_queue := public.get_finance_giving_submissions('branch', v_branch_id);
   IF jsonb_array_length(v_finance_queue->'submissions') <> 2 THEN
-    RAISE EXCEPTION 'Branch Finance Officer did not receive both pending giving submissions';
+    RAISE EXCEPTION 'Branch Finance Officer did not receive both pending giving submissions (queue %, stored branch rows %, actor %, manage permission %)',
+      v_finance_queue,
+      (SELECT count(*) FROM public.member_giving_submissions WHERE branch_id = v_branch_id),
+      private.current_profile_id(),
+      private.has_permission('manage_finances', v_branch_id);
   END IF;
 
   -- Rejection records the decision but creates no financial document or giving record.
