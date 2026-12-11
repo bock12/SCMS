@@ -1,8 +1,29 @@
 -- CORE-EVT-001: protected event creation, editing, cancellation, and scope enforcement.
 BEGIN;
 
-SELECT set_config('scms.evt001_actor_auth_id', '92000000-0000-4000-8000-000000000001', true);
-SELECT set_config('scms.evt001_actor_profile_id', '93000000-0000-4000-8000-000000000001', true);
+INSERT INTO auth.users (id, email, raw_app_meta_data)
+VALUES ('e1000000-0000-4000-8000-000000000001', 'evt001-author@example.invalid', '{}'::jsonb);
+
+INSERT INTO public.profiles (
+  id, auth_user_id, branch_id, first_name, last_name,
+  record_status, portal_access_status, membership_status
+) VALUES (
+  'e2000000-0000-4000-8000-000000000001',
+  'e1000000-0000-4000-8000-000000000001',
+  '91000000-0000-4000-8000-000000000001',
+  'Event', 'Author', 'active', 'active', 'active'
+);
+
+INSERT INTO public.profile_role_assignments (
+  profile_id, role_id, scope_type, branch_id, district_id, assigned_at, is_active
+)
+SELECT
+  'e2000000-0000-4000-8000-000000000001',
+  r.id, 'branch', '91000000-0000-4000-8000-000000000001', NULL, now(), true
+FROM public.roles r WHERE r.name = 'admin';
+
+SELECT set_config('scms.evt001_actor_auth_id', 'e1000000-0000-4000-8000-000000000001', true);
+SELECT set_config('scms.evt001_actor_profile_id', 'e2000000-0000-4000-8000-000000000001', true);
 SELECT set_config('scms.evt001_branch_a', '91000000-0000-4000-8000-000000000001', true);
 SELECT set_config('scms.evt001_branch_b', '91000000-0000-4000-8000-000000000002', true);
 
