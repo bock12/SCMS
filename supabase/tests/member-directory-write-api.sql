@@ -856,8 +856,8 @@ DECLARE
   v_member_id uuid := current_setting('scms.mem02_self_profile_id')::uuid;
   v_branch_id uuid := current_setting('scms.test_scope_branch_a')::uuid;
 BEGIN
-  INSERT INTO public.ministries (id, name, branch_id, status)
-  VALUES (v_ministry_id, 'MEM03 Survival Choir', v_branch_id, 'active');
+  INSERT INTO public.ministries (id, name, branch_id, entity_type, status)
+  VALUES (v_ministry_id, 'MEM03 Survival Choir', v_branch_id, 'department', 'active');
 
   INSERT INTO public.ministry_members (ministry_id, member_id, branch_id, role_title, status)
   VALUES (v_ministry_id, v_member_id, v_branch_id, 'Member', 'active');
