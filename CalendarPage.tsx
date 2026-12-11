@@ -32,6 +32,7 @@ import {
   X
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
+import { registerEventMember, cancelEventRegistration } from './eventRegistrationService';
 import { resolveMemberDataClient } from './supabaseIntegration';
 import { normalizeChurchBranch } from './branchManagementService';
 import { resolveEventLocation, type ResolvedEventLocation } from './branchLocationService';
@@ -489,12 +490,11 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
 
   const handleRSVPToggle = async (evt: ChurchEvent) => {
     if (busyEventId === evt.id) return;
+    if (!profile?.id) {
+      showToast('Sign in with a church member account to manage your RSVP.', 'error');
+      return;
+    }
     setBusyEventId(evt.id);
-
-    const userEmail = profile?.email || 'member@faithconnect.church';
-    const userName = profile
-      ? `${profile.first_name} ${profile.last_name}`.trim()
-      : 'Grace Cathedral Member';
 
     try {
       const existingReg = getEventUserReg(evt);
@@ -505,51 +505,22 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
           return;
         }
 
-        const { error: deleteError } = await supabase
-          .from('event_registrations')
-          .delete()
-          .eq('id', existingReg.id);
-        if (deleteError) throw deleteError;
-
-        if (existingReg.status === 'confirmed') {
-          const newCount = Math.max(0, (evt.registered_count || 1) - 1);
-          const { error: countError } = await supabase
-            .from('events')
-            .update({ registered_count: newCount })
-            .eq('id', evt.id);
-          if (countError) throw countError;
-        }
+        await cancelEventRegistration(existingReg.id);
         showToast(`Your RSVP for "${evt.title}" has been cancelled.`);
       } else {
-        const isAtCapacity = (evt.registered_count || 0) >= (evt.max_attendees || 9999);
-        const regStatus: EventRegistration['status'] = isAtCapacity ? 'waitlist' : 'confirmed';
+        const registration = await registerEventMember({
+          eventId: evt.id,
+          memberId: profile.id,
+          email: profile.email || null,
+          phone: profile.phone || null
+        });
 
-        const newReg: Omit<EventRegistration, 'id'> = {
-          event_id: evt.id,
-          user_id: profile?.auth_user_id || profile?.id,
-          member_id: profile?.id,
-          member_name: userName,
-          email: userEmail,
-          phone: profile?.phone || '',
-          registered_at: new Date().toISOString(),
-          status: regStatus
-        };
-
-        const { error: registrationError } = await supabase
-          .from('event_registrations')
-          .insert(newReg);
-        if (registrationError) throw registrationError;
-
-        if (!isAtCapacity) {
-          const newCount = (evt.registered_count || 0) + 1;
-          const { error: countError } = await supabase
-            .from('events')
-            .update({ registered_count: newCount })
-            .eq('id', evt.id);
-          if (countError) throw countError;
+        if (registration.status === 'confirmed') {
           showToast(`Seat confirmed for "${evt.title}".`);
-        } else {
+        } else if (registration.status === 'waitlist') {
           showToast(`"${evt.title}" is at capacity — you have been added to the waitlist.`);
+        } else {
+          showToast(`Your registration for "${evt.title}" was saved.`);
         }
       }
 
