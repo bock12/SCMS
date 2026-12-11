@@ -174,10 +174,19 @@ BEGIN
   -- Finance Officer sees only the authorized branch queue.
   PERFORM set_config('request.jwt.claim.sub', v_finance_auth::text, true);
   v_finance_queue := public.get_finance_giving_submissions('branch', v_branch_id);
-  IF jsonb_array_length(v_finance_queue->'submissions') <> 2 THEN
-    RAISE EXCEPTION 'Branch Finance Officer did not receive both pending giving submissions (queue %, stored branch rows %, actor %, manage permission %)',
+  IF NOT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_finance_queue->'submissions') AS item(value)
+    WHERE item.value->>'id' = v_submission_id::text
+      AND item.value->>'status' = 'pending_verification'
+  ) OR NOT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_finance_queue->'submissions') AS item(value)
+    WHERE item.value->>'id' = v_other_submission_id::text
+      AND item.value->>'status' = 'pending_verification'
+  ) THEN
+    RAISE EXCEPTION 'Branch Finance Officer did not receive both newly submitted giving records (queue %, actor %, manage permission %)',
       v_finance_queue,
-      (SELECT count(*) FROM public.member_giving_submissions WHERE branch_id = v_branch_id),
       private.current_profile_id(),
       private.has_permission('manage_finances', v_branch_id);
   END IF;
