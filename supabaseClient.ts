@@ -3192,6 +3192,31 @@ export const supabase = {
       if (!['upcoming','ongoing','completed'].includes(nextStatus)) {
         return fail('Event status must be upcoming, ongoing, or completed; use cancellation to cancel an event.');
       }
+      const latitude = p_payload.latitude !== undefined
+        ? (p_payload.latitude === null || p_payload.latitude === '' ? null : Number(p_payload.latitude))
+        : (existing?.latitude ?? null);
+      const longitude = p_payload.longitude !== undefined
+        ? (p_payload.longitude === null || p_payload.longitude === '' ? null : Number(p_payload.longitude))
+        : (existing?.longitude ?? null);
+      if ((latitude === null) !== (longitude === null) ||
+          (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) ||
+          (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180))) {
+        return fail('Event coordinates must be a valid latitude/longitude pair.');
+      }
+      const maxAttendees = p_payload.max_attendees !== undefined
+        ? (p_payload.max_attendees === null || p_payload.max_attendees === '' ? null : Number(p_payload.max_attendees))
+        : (existing?.max_attendees ?? null);
+      if (maxAttendees !== null && (!Number.isInteger(maxAttendees) || maxAttendees <= 0)) {
+        return fail('Maximum attendees must be a positive whole number.');
+      }
+      const recurrenceNth = p_payload.recurrence_nth ?? existing?.recurrence_nth ?? null;
+      const recurrenceWeekday = p_payload.recurrence_weekday ?? existing?.recurrence_weekday ?? null;
+      if (recurrenceNth !== null && ![-1, 1, 2, 3, 4].includes(Number(recurrenceNth))) {
+        return fail('The monthly recurrence ordinal is invalid.');
+      }
+      if (recurrenceWeekday !== null && (!Number.isInteger(Number(recurrenceWeekday)) || Number(recurrenceWeekday) < 0 || Number(recurrenceWeekday) > 6)) {
+        return fail('The recurrence weekday must be between 0 and 6.');
+      }
       const recurrence = p_payload.recurrence ?? existing?.recurrence ?? 'one_time';
       if (!['one_time','daily','weekly','biweekly','monthly','nth_weekday_monthly','quarterly','yearly'].includes(recurrence)) {
         return fail('Unsupported event recurrence.');
@@ -3216,6 +3241,11 @@ export const supabase = {
         title,
         start_time: startTime,
         end_time: endTime,
+        latitude,
+        longitude,
+        max_attendees: maxAttendees,
+        recurrence_nth: recurrenceNth,
+        recurrence_weekday: recurrenceWeekday,
         recurrence,
         excluded_months: excludedMonths,
         recurrence_config: recurrenceConfig,
