@@ -443,6 +443,31 @@ describe('Public Event RSVP (No Portal Access) & Branch Pastor Profiles', () => 
       })
     ).rejects.toThrow(/valid HTTPS URL/i);
   });
+
+  test('syncPastRecurringEventsAutomatically projects expired recurring events without mutating the source object', async () => {
+    const { syncPastRecurringEventsAutomatically } = await import('./eventAccountService');
+    const pastWeekly: ChurchEvent = {
+      id: 'evt-read-only-projection',
+      title: 'Read-only recurring event',
+      category: 'Worship Service',
+      target_audience: 'All Members',
+      start_time: '2026-12-01T09:00:00.000Z',
+      end_time: '2026-12-01T11:30:00.000Z',
+      branch_id: 'branch-1',
+      event_level: 'branch',
+      is_virtual: false,
+      organizer_name: 'Worship Team',
+      description: 'Weekly worship.',
+      status: 'upcoming',
+      registered_count: 0,
+      recurrence: 'weekly'
+    };
+    const originalStart = pastWeekly.start_time;
+    const projected = await syncPastRecurringEventsAutomatically([pastWeekly]);
+    expect(projected[0].start_time).not.toBe(originalStart);
+    expect(pastWeekly.start_time).toBe(originalStart);
+    expect(projected[0].id).toBe(pastWeekly.id);
+  });
 });
 
 
