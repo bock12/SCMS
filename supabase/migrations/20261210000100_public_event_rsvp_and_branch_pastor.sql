@@ -106,11 +106,11 @@ BEGIN
   )
   RETURNING * INTO v_reg;
 
-  UPDATE public.events
-  SET registered_count = GREATEST(coalesce(registered_count, 0), v_active_count) + 1,
-      updated_at = now()
-  WHERE id = p_event_id
-  RETURNING registered_count INTO v_new_registered_count;
+  -- The registration-count trigger maintains the canonical count for every
+  -- registration path, including this public RSVP RPC.
+  SELECT registered_count INTO v_new_registered_count
+  FROM public.events
+  WHERE id = p_event_id;
 
   RETURN jsonb_build_object(
     'registration_id', v_reg.id,
