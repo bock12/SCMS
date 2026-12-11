@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 
 async function seedCrossBranchTransfer(page: any) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  // The public website now links to the dedicated portal sign-in route.
+  await page.goto('/#/auth');
   await expect(page.getByText('Quick 1-Click Demo Accounts')).toBeVisible();
   await page.getByRole('button', { name: /Sarah Johnson/ }).click();
   await expect(page).toHaveURL(/\/portal(?:\/|$)/);

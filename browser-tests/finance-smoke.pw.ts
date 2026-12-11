@@ -4,7 +4,8 @@ test.describe('SCMS finance browser smoke', () => {
   test('authorized finance user can open the transaction workspace', async ({ page }) => {
     await page.goto('/');
 
-    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    // The public website now links to the dedicated portal sign-in route.
+  await page.goto('/#/auth');
     await expect(page.getByText('Quick 1-Click Demo Accounts')).toBeVisible();
     await page.getByRole('button', { name: /Sarah Johnson/ }).click();
     await expect(page).toHaveURL(/\/portal(?:\/|$)/);

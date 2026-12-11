@@ -4,7 +4,8 @@ const eventFinanceId = '8f000000-0000-4000-8000-000000000003';
 
 async function signInAndSeed(page: any) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  // The public website now links to the dedicated portal sign-in route.
+  await page.goto('/#/auth');
   await expect(page.getByText('Quick 1-Click Demo Accounts')).toBeVisible();
   await page.getByRole('button', { name: /Sarah Johnson/ }).click();
   await expect(page).toHaveURL(/\/portal(?:\/|$)/);
