@@ -1392,32 +1392,39 @@ function LocationsDirectory({ data }: { data: PublicChurchData }) {
         ? section.standaloneHeading || 'Central Congregations'
         : activeDistrictGroups.find(g => g.district.id === selectedDistrictId)?.district.name || 'Selected District';
 
-  const renderBranchCard = (branch: ChurchBranch) => {
+  const renderBranchCard = (branch: ChurchBranch, index = 0) => {
     const schedules = data.serviceSchedules.filter(s => s.branch_id === branch.id);
     const hasCoords = typeof branch.latitude === 'number' && typeof branch.longitude === 'number';
     const directionsUrl = publicBranchDirections(branch);
     const addressLine = publicBranchAddress(branch) || 'Address to be confirmed';
     const photos = collectBranchPhotos(branch);
-    const coverUrl = photos[0] || null;
+    const fallbackBranchPhotos = [locationsHeroCampusImg, aboutChurchImg, socialGroupGeneralImg];
+    const coverUrl = photos[0] || fallbackBranchPhotos[index % fallbackBranchPhotos.length];
     const branchPath = `/locations/${encodeURIComponent(branch.id)}`;
 
     return (
-      <article className={`fhbc-public-card ${coverUrl ? 'has-cover' : ''}`} key={branch.id}>
-        {coverUrl && (
-          <Link to={branchPath} className="fhbc-public-card-cover" aria-label={`Open ${branch.name} page`}>
-            <img src={coverUrl} alt={branch.name} loading="lazy" referrerPolicy="no-referrer" />
-            {photos.length > 1 && (
-              <span className="fhbc-public-card-photo-count">
-                <ImageIcon size={12} aria-hidden="true" />
-                {photos.length} photos
-              </span>
-            )}
-          </Link>
-        )}
+      <article className="fhbc-public-card has-cover" key={branch.id}>
+        <Link to={branchPath} className="fhbc-public-card-cover" aria-label={`Open ${branch.name} page`}>
+          <img
+            src={coverUrl}
+            alt={branch.name}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={event => {
+              const target = event.currentTarget;
+              if (target.src !== locationsHeroCampusImg) {
+                target.src = locationsHeroCampusImg;
+              }
+            }}
+          />
+          {photos.length > 1 && (
+            <span className="fhbc-public-card-photo-count">
+              <ImageIcon size={12} aria-hidden="true" />
+              {photos.length} photos
+            </span>
+          )}
+        </Link>
         <div className="fhbc-public-card-inner">
-          <span className="fhbc-public-card-icon" aria-hidden="true">
-            <Church size={20} />
-          </span>
           <div className="fhbc-public-card-body">
             <div className="fhbc-public-card-kicker">
               <span>{branch.is_main_branch ? 'Main Congregation' : 'Local Congregation'}</span>
@@ -1427,10 +1434,10 @@ function LocationsDirectory({ data }: { data: PublicChurchData }) {
                   <span>GPS Verified</span>
                 </>
               )}
-              {!coverUrl && photos.length > 0 && (
+              {branch.pastor_name && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{photos.length} photos</span>
+                  <span>Pastor {branch.pastor_name}</span>
                 </>
               )}
             </div>
@@ -1440,40 +1447,44 @@ function LocationsDirectory({ data }: { data: PublicChurchData }) {
               </Link>
             </h4>
             {branch.description && <p className="fhbc-branch-excerpt">{branch.description}</p>}
-            <p className="fhbc-branch-address">
-              <MapPin size={13} aria-hidden="true" />
-              <span>{addressLine}</span>
-            </p>
-            {(branch.phone || branch.email) && (
-              <div className="fhbc-branch-contact-inline">
-                {branch.phone && (
-                  <span>
-                    <Phone size={12} aria-hidden="true" />
-                    {branch.phone}
-                  </span>
-                )}
-                {branch.email && (
-                  <span>
-                    <Mail size={12} aria-hidden="true" />
-                    {branch.email}
-                  </span>
-                )}
-              </div>
-            )}
+            <div className="fhbc-branch-meta-row">
+              <p className="fhbc-branch-address">
+                <MapPin size={14} aria-hidden="true" />
+                <span>{addressLine}</span>
+              </p>
+              {(branch.phone || branch.email) && (
+                <div className="fhbc-branch-contact-inline">
+                  {branch.phone && (
+                    <span>
+                      <Phone size={13} aria-hidden="true" />
+                      {branch.phone}
+                    </span>
+                  )}
+                  {branch.email && (
+                    <span>
+                      <Mail size={13} aria-hidden="true" />
+                      {branch.email}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
             {section.showServiceTimes && schedules.length > 0 && (
               <div className="fhbc-branch-service-list">
                 <strong>Weekly Service Schedule</strong>
-                {schedules.map(schedule => (
-                  <div key={schedule.id}>
-                    <span>
-                      {WEEKDAY_NAMES[schedule.day_of_week] || 'Weekly'} · {schedule.title}
-                    </span>
-                    <time>
-                      {formatScheduleTime(schedule.start_time)}
-                      {schedule.end_time ? ` – ${formatScheduleTime(schedule.end_time)}` : ''}
-                    </time>
-                  </div>
-                ))}
+                <div className="fhbc-branch-service-items">
+                  {schedules.map(schedule => (
+                    <div key={schedule.id}>
+                      <span>
+                        {WEEKDAY_NAMES[schedule.day_of_week] || 'Weekly'} · {schedule.title}
+                      </span>
+                      <time>
+                        {formatScheduleTime(schedule.start_time)}
+                        {schedule.end_time ? ` – ${formatScheduleTime(schedule.end_time)}` : ''}
+                      </time>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
             <div className="fhbc-branch-actions">
