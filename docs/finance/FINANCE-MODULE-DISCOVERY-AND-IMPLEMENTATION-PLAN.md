@@ -4,7 +4,7 @@
 **Branch:** `main`  
 **Discovery checkpoint:** `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`  
 **Discovery date:** 2026-12-11  
-**Status:** FIN-COMP-001 through FIN-COMP-006 verified complete; attachment UI scope decision and consolidated acceptance remain open.
+**Status:** Complete for first-release scope; FIN-COMP-001 through FIN-COMP-006 and FIN-COMP-008 accepted; FIN-COMP-007 attachment UI explicitly deferred.
 
 > This document supersedes older FIN-INT planning statements wherever they say that canonical receipt/payment creation, mock finance state, transfer support, or source-payment UI integration are still pending. Historical FIN-INT documents remain useful implementation history, but this document is the current completion plan.
 
@@ -12,7 +12,7 @@
 
 The purpose of this discovery is to determine whether Finance can be closed as a module and the project can move to the next SCMS module without carrying hidden accounting, data-ownership, security or validation gaps.
 
-**Discovery conclusion:** Finance's P0/P1 completion work packages FIN-COMP-001 through FIN-COMP-006 are now implemented and validated: expanded PostgreSQL coverage, legacy local configuration cleanup, member giving/payment-channel verification, budget/requisition parity, transfer/reconciliation sign-off and posted-only reporting/legacy boundaries. Finance is not yet Complete because the first-release scope for private attachment upload/download UI has not been decided and the final acceptance/handoff record remains open.
+**Acceptance conclusion:** Finance's P0/P1 completion work packages FIN-COMP-001 through FIN-COMP-006 are implemented and validated: expanded PostgreSQL coverage, legacy local configuration cleanup, member giving/payment-channel verification, budget/requisition parity, transfer/reconciliation sign-off and posted-only reporting/legacy boundaries. The product decision is to defer private invoice/receipt attachment upload/download UI from the first release. The private database/storage foundation and SQL security test remain; no user-facing attachment workflow is claimed. FIN-COMP-008 is complete on the exact application/test checkpoint recorded below.
 
 No live Supabase access, migration replay, seed, write or deployment is authorized by this plan.
 
@@ -114,9 +114,9 @@ Review that each sensitive workflow has explicit positive and negative tests for
 
 Add tests only where the existing SQL/mock/browser coverage does not already prove the behavior.
 
-### G6 — Private attachments need an explicit product-scope decision
+### G6 — Private attachment UI explicitly deferred
 
-The private attachment schema and SQL security test exist, but the source inventory did not identify a dedicated Finance attachment UI. Decide whether Finance MVP requires upload/download of invoices, receipts and supporting evidence. If yes, add a scoped UI/service workflow with private storage, metadata authorization, file-size/type validation and browser tests. If not, mark the UI deferred and retain the secure database foundation without implying user-facing attachment support.
+**First-release decision (2026-12-11):** defer user-facing upload/download of invoices, receipts and supporting evidence. The private attachment schema/storage foundation and SQL security test remain in place, but no dedicated Finance attachment UI or user-facing upload/download capability is included in this release. A later implementation must add scoped authorization, private storage, metadata authorization, file-size/type validation and browser tests before the feature is exposed.
 
 ## 5. Finance completion implementation plan
 
@@ -130,8 +130,8 @@ Execute in small, independent commits on `main`.
 | FIN-COMP-004 | P1 | Source-linked budgets and requisitions parity | Run event-budget and requisition SQL tests in CI; review partial payment reservations, retries, rejection release, overpayment and posted-only actuals; close uncovered role/scope cases | Browser and PostgreSQL tests pass on exact commit |
 | FIN-COMP-005 | P1 | Transfers and reconciliation sign-off | Review same-branch/cross-branch approval, atomic posting, clearing-account reconciliation, out-of-scope counterpart visibility, retries and rejection | Browser and PostgreSQL lifecycle/security tests pass |
 | FIN-COMP-006 | P1 | Reports, exports and legacy boundary | Confirm required report catalogue, posted-only calculations, base-currency aggregation, scope filters, export behavior and legacy archive separation | Report tests reconcile to posted journals; no legacy values in official totals |
-| FIN-COMP-007 | P2 | Attachment UI decision and implementation | Record MVP decision; if required, build secure upload/download UI; otherwise record explicit deferral | Approved scope and matching tests |
-| FIN-COMP-008 | P1 | Consolidated Finance acceptance | Execute the full acceptance matrix, verify docs and task queue, record evidence and residual deferred items | All mandatory acceptance criteria below pass; Finance can be marked Complete |
+| FIN-COMP-007 | P2 | Attachment UI decision and implementation | Record MVP decision; if required, build secure upload/download UI; otherwise record explicit deferral | First-release UI explicitly deferred 2026-12-11; database/storage foundation retained |
+| FIN-COMP-008 | P1 | Consolidated Finance acceptance | Execute the full acceptance matrix, verify docs and task queue, record evidence and residual deferred items | Complete on application/test checkpoint `474c607`; all mandatory first-release criteria passed and explicit deferrals recorded |
 
 ### Execution record — 2026-12-11
 
@@ -143,10 +143,10 @@ Execute in small, independent commits on `main`.
 | FIN-COMP-004 | Complete | Event-budget overpayment denial and posted-only actuals plus requisition partial-payment, reservation, retry, rejection-release and overpayment tests passed |
 | FIN-COMP-005 | Complete | Same-branch/cross-branch transfer, dual approvals, atomic posting, rejection and clearing reconciliation tests passed |
 | FIN-COMP-006 | Complete | Posted-only reporting, currency/scope, trial balance, consolidation/elimination, CSV serialization and legacy archive exclusion verified |
-| FIN-COMP-007 | Awaiting product decision | No dedicated Finance attachment UI was found; secure schema/storage foundation and SQL test exist |
-| FIN-COMP-008 | Blocked by FIN-COMP-007 | Final Finance acceptance and handoff follow the attachment UI scope decision |
+| FIN-COMP-007 | Deferred — excluded from first release | Product decision recorded 2026-12-11: no attachment UI in first release; secure schema/storage foundation and SQL test retained; no user-facing upload/download is claimed |
+| FIN-COMP-008 | Complete | First-release acceptance matrix passed on `474c607`; dedicated Build, Finance Browser and Finance PostgreSQL workflows passed; deferred attachment UI and live-service items recorded |
 
-Exact application/test checkpoint: `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`. Dedicated build, Finance browser and Finance PostgreSQL workflows all passed. The independent global baseline workflow failure is tracked separately in the SCMS task queue.
+Exact application/test checkpoint: `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`. Dedicated build, Finance browser and Finance PostgreSQL workflows all passed: [Build run 48888672244](https://github.com/bock12/SCMS/actions/runs/48888672244), [Finance Browser run 48888672247](https://github.com/bock12/SCMS/actions/runs/48888672247), and [Finance PostgreSQL run 48888672232](https://github.com/bock12/SCMS/actions/runs/48888672232). FIN-COMP-007 is deferred by product decision; FIN-COMP-008 is complete. The independent global PostgreSQL baseline failure is tracked separately as SCMS-OPS-BASELINE-001. Documentation-only closeout does not change the application checkpoint or represent live Supabase validation.
 
 ### Recommended execution order
 
@@ -154,8 +154,8 @@ Exact application/test checkpoint: `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`. D
 2. FIN-COMP-002: remove duplicate/obsolete local configuration paths without changing canonical data ownership.
 3. FIN-COMP-003 and FIN-COMP-004: close giving, payment-channel, event-budget and requisition parity.
 4. FIN-COMP-005 and FIN-COMP-006: close transfer/reconciliation and reporting acceptance.
-5. FIN-COMP-007: resolve the attachment scope decision.
-6. FIN-COMP-008: run the full module exit gate and hand off to the next module.
+5. FIN-COMP-007: explicitly defer attachment UI from the first release while retaining private schema/storage security foundation.
+6. FIN-COMP-008: complete the first-release acceptance matrix and hand off to Events & Calendar.
 
 Do not reopen receipt/payment creation or redesign the accounting schema unless discovery during these tasks reveals a specific reproducible defect.
 
@@ -209,7 +209,7 @@ Finance is Complete only when all mandatory conditions below are evidenced on a 
 
 ## 8. Handoff to the next SCMS module
 
-Once FIN-COMP-008 passes, Finance is closed for the current single-church/initial-branch development scope. The next module should be selected from the SCMS task queue based on dependencies and risk. Finance interfaces remain stable through typed services and narrow RPCs; other modules should integrate to those contracts rather than writing finance tables directly.
+FIN-COMP-008 has passed. Finance is closed for the current single-church/initial-branch first-release development scope, with private attachment UI, live payment-provider operation, live Supabase rollout and production authentication explicitly deferred. The next module is CORE-EVT-001 — Events & Calendar, as ordered in the SCMS task queue. Finance interfaces remain stable through typed services and narrow RPCs; other modules should integrate to those contracts rather than writing finance tables directly.
 
 The next module discovery must use the same process:
 1. Inspect current UI routes and rendered workflows.
