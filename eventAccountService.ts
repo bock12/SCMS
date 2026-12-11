@@ -832,31 +832,12 @@ export const advanceRecurringEventDate = async (event: ChurchEvent): Promise<Chu
 export const syncPastRecurringEventsAutomatically = async (
   events: ChurchEvent[]
 ): Promise<ChurchEvent[]> => {
+  // Calendar loading is a read path: project recurring events in memory rather
+  // than silently mutating the canonical event row from a page fetch.
   const now = Date.now();
-  const hasDue = events.some(
-    e =>
-      e.recurrence &&
-      e.recurrence !== 'one_time' &&
-      e.status !== 'cancelled' &&
-      new Date(e.end_time || e.start_time).getTime() < now
+  return events.map(evt =>
+    projectEventToNextUpcomingCycle(evt, now) || evt
   );
-  if (!hasDue) return events;
-
-  const updatedList: ChurchEvent[] = [];
-  for (const evt of events) {
-    if (
-      evt.recurrence &&
-      evt.recurrence !== 'one_time' &&
-      evt.status !== 'cancelled' &&
-      new Date(evt.end_time || evt.start_time).getTime() < now
-    ) {
-      const rolled = await advanceRecurringEventDate(evt);
-      updatedList.push(rolled);
-    } else {
-      updatedList.push(evt);
-    }
-  }
-  return updatedList;
 };
 
 export interface ScheduleConflict {
