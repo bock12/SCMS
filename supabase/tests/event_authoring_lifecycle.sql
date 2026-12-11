@@ -31,6 +31,7 @@ DECLARE
   v_event public.events;
   v_updated public.events;
   v_cancelled public.events;
+  v_registration public.event_registrations;
 BEGIN
   v_event := public.manage_event('create', NULL, jsonb_build_object(
     'event_level','branch',
@@ -54,6 +55,17 @@ BEGIN
     OR v_event.recurrence <> 'monthly'
     OR v_event.excluded_months <> '[0,7]'::jsonb THEN
     RAISE EXCEPTION 'Created event did not preserve its actor, branch/district scope, or recurrence fields.';
+  END IF;
+
+  v_registration := public.manage_event_registration(
+    'register_guest', v_event.id, NULL, NULL, 'CORE-EVT-001 Guest', NULL, NULL
+  );
+  IF (SELECT registered_count FROM public.events WHERE id = v_event.id) <> 1 THEN
+    RAISE EXCEPTION 'Event registered_count was not synchronized after guest registration.';
+  END IF;
+  PERFORM public.manage_event_registration('cancel', NULL, v_registration.id, NULL, NULL, NULL, NULL);
+  IF (SELECT registered_count FROM public.events WHERE id = v_event.id) <> 0 THEN
+    RAISE EXCEPTION 'Event registered_count was not synchronized after registration cancellation.';
   END IF;
 
   v_updated := public.manage_event('update', v_event.id, jsonb_build_object(
