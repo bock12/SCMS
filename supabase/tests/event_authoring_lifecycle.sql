@@ -60,12 +60,14 @@ BEGIN
     'title','CORE-EVT-001 Updated Event',
     'description','Updated through the protected API.',
     'recurrence','weekly',
-    'recurrence_pattern','Every Sunday'
+    'recurrence_pattern','Every Sunday',
+    'status','ongoing'
   ));
   IF v_updated.title <> 'CORE-EVT-001 Updated Event'
     OR v_updated.description <> 'Updated through the protected API.'
     OR v_updated.recurrence <> 'weekly'
-    OR v_updated.recurrence_pattern <> 'Every Sunday' THEN
+    OR v_updated.recurrence_pattern <> 'Every Sunday'
+    OR v_updated.status <> 'ongoing' THEN
     RAISE EXCEPTION 'Event update did not persist supplied changes.';
   END IF;
 
