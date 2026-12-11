@@ -5,11 +5,9 @@ import { financeSupabase } from './financeSupabaseClient';
 import { getFinanceLedgerEntries, mapFinanceLedgerEntriesToWorkspaceRecords } from './financeLedgerService';
 import { hasEffectivePermission } from './permissionResolutionService';
 import { usePermissionResolution } from './usePermissionResolution';
-import { Profile, FinancialRecord, GivingConfig, MobileMoneyGateway, GivingFund, DepartmentRequisition, EventBudgetApproval } from './types';
-import { getGivingConfig, saveGivingConfig } from './givingConfig';
+import { Profile, FinancialRecord, DepartmentRequisition } from './types';
 import { getDatabaseRequisitions } from './requisitionService';
 import { getFinanceScopeEventBudgets } from './eventBudgetFinanceService';
-import { getEventBudgetApprovals } from './eventBudgetService';
 import { getChurchProfile } from './churchProfileService';
 import { FinanceConfigurationWorkspace } from './FinanceConfigurationWorkspace';
 import { getMyFinanceScopes, type FinanceOwnershipScope, type FinanceScopeOption } from './financeConfigurationService';
@@ -156,7 +154,6 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
   const [records, setRecords] = useState<FinancialRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
-  const [givingConfig, setGivingConfig] = useState<GivingConfig>(getGivingConfig());
   const [churchProfile, setChurchProfile] = useState(getChurchProfile());
 
   useEffect(() => {
@@ -343,32 +340,6 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
   };
 
 
-  // Event Budget Disbursement Modal State
-  const [disburseEventBudget, setDisburseEventBudget] = useState<EventBudgetApproval | null>(null);
-  const [evtDisburseChannel, setEvtDisburseChannel] = useState<'mobile_money' | 'bank_transfer' | 'cash'>('mobile_money');
-  const [evtDisburseAccountInfo, setEvtDisburseAccountInfo] = useState('');
-  const [evtDisburseTxnRef, setEvtDisburseTxnRef] = useState('');
-  const [evtDisburseProofUrl, setEvtDisburseProofUrl] = useState('');
-  const [evtDisburseSuccessMsg, setEvtDisburseSuccessMsg] = useState<string | null>(null);
-
-  // Mobile Money Provider Form State
-  const [editingGatewayId, setEditingGatewayId] = useState<string | null>(null);
-  const [showGatewayForm, setShowGatewayForm] = useState(false);
-  const [gwProvider, setGwProvider] = useState('');
-  const [gwMerchantNumber, setGwMerchantNumber] = useState('');
-  const [gwMerchantName, setGwMerchantName] = useState('');
-  const [gwInstructions, setGwInstructions] = useState('');
-
-  // Bank Form State
-  const [bankName, setBankName] = useState(givingConfig.bank_details.bank_name);
-  const [bankAccName, setBankAccName] = useState(givingConfig.bank_details.account_name);
-  const [bankAccNum, setBankAccNum] = useState(givingConfig.bank_details.account_number);
-  const [bankSwift, setBankSwift] = useState(givingConfig.bank_details.swift_code || '');
-
-  // Fund Form State
-  const [newFundName, setNewFundName] = useState('');
-  const [newFundDesc, setNewFundDesc] = useState('');
-
   const fetchRecords = async () => {
     setLoading(true);
     setLedgerError(null);
@@ -392,16 +363,10 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
     }
     void fetchRecords();
     void fetchMembers();
-    setGivingConfig(getGivingConfig());
     const handleDocumentsUpdated = () => { void fetchRecords(); };
     window.addEventListener('finance_documents_updated', handleDocumentsUpdated);
     return () => window.removeEventListener('finance_documents_updated', handleDocumentsUpdated);
   }, [financePermissionsLoading, canViewFinance]);
-
-  const handlePersistConfig = (updated: GivingConfig) => {
-    setGivingConfig(updated);
-    saveGivingConfig(updated);
-  };
 
   const openPostedReportsSection = () => {
     setWorkspaceTab('ledger');
@@ -417,266 +382,6 @@ const FinanceOfficerWorkspaceContent: React.FC<FinanceOfficerWorkspaceProps> = (
       setSelectedFinanceScope({ type: 'church', id: null });
     }
     setWorkspaceTab('setup');
-  };
-
-  const openEventBudgetDisbursementModal = (b: EventBudgetApproval) => {
-    setDisburseEventBudget(b);
-    setEvtDisburseTxnRef(`DISB-EVT-${Math.floor(100000 + Math.random() * 900000)}`);
-    setEvtDisburseAccountInfo('Afrimoney / Orange Money Ministry Account');
-    setEvtDisburseProofUrl('Bank_Payment_Receipt_Signed.pdf');
-  };
-
-  const handleConfirmEventBudgetDisbursement = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!disburseEventBudget) return;
-    setDisburseEventBudget(null);
-    alert('Legacy event-budget disbursement is disabled. Use the canonical event budget workflow to create an approved payment and journal.');
-  };
-
-  const handlePrintEventBudgetInvoice = (b: EventBudgetApproval) => {
-    const printWin = window.open('', '_blank');
-    if (!printWin) return;
-    const cp = getChurchProfile();
-
-    const items = b.items_breakdown || [];
-    const total = b.total_budget || items.reduce((sum, i) => sum + (i.total_price || 0), 0);
-
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>${cp.name} - Proforma Invoice ${b.invoice_number || 'INV-EVT'} - ${b.event_title}</title>
-          <style>
-            @page { size: A4; margin: 0; }
-            body { 
-              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; 
-              margin: 0; padding: 0; color: #1e293b; background: #ffffff;
-              -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
-            }
-            .invoice-wrapper { width: 100%; max-width: 800px; margin: 0 auto; background: #ffffff; box-sizing: border-box; }
-            .header-banner { background: linear-gradient(135deg, #0b3866 0%, #0f4c81 50%, #002060 100%); color: #ffffff; padding: 36px 48px 30px 48px; border-bottom-left-radius: 60px 24px; border-bottom-right-radius: 60px 24px; display: flex; justify-content: space-between; align-items: flex-start; }
-            .invoice-title { font-size: 34px; font-weight: 900; letter-spacing: 2px; margin: 0; text-transform: uppercase; }
-            .invoice-number { font-size: 14px; font-weight: 800; letter-spacing: 1px; text-align: right; opacity: 0.95; margin-top: 6px; }
-            .body-padding { padding: 28px 48px 12px 48px; }
-            .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 20px; }
-            .meta-box h4 { font-size: 13px; font-weight: 800; color: #0f172a; margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px; }
-            .meta-box p { font-size: 13px; color: #475569; margin: 2px 0; line-height: 1.5; }
-            .date-row { font-size: 13px; color: #334155; font-weight: 600; margin-bottom: 20px; }
-            table.items-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-            table.items-table th { background-color: #0b3866 !important; color: #ffffff !important; font-size: 12px; font-weight: 800; text-align: left; padding: 10px 14px; border: 1px solid #0b3866; text-transform: uppercase; letter-spacing: 0.5px; }
-            table.items-table td { padding: 10px 14px; font-size: 13px; color: #334155; border: 1px solid #cbd5e1; }
-            table.items-table tr:nth-child(even) td { background-color: #f8fafc; }
-            .subtotal-container { display: flex; justify-content: flex-end; margin-bottom: 20px; }
-            .subtotal-box { background-color: #0b3866 !important; color: #ffffff !important; padding: 8px 20px; border-radius: 4px; display: flex; justify-content: space-between; align-items: center; width: 280px; font-size: 14px; font-weight: 800; }
-            .notes-section { margin-bottom: 16px; }
-            .notes-section h5 { font-size: 13px; font-weight: 800; color: #1e293b; margin: 0 0 4px 0; }
-            .notes-lines { font-size: 12px; color: #64748b; border-bottom: 1px dashed #cbd5e1; padding-bottom: 8px; line-height: 1.5; }
-            .footer-section { padding: 16px 48px 32px 48px; border-top: 1px dashed #e2e8f0; display: flex; justify-content: space-between; align-items: flex-end; }
-            .payment-info h5 { font-size: 13px; font-weight: 800; color: #1e293b; margin: 0 0 4px 0; }
-            .payment-info p { font-size: 12px; color: #475569; margin: 2px 0; }
-            .thank-you { font-size: 28px; font-weight: 800; color: #1e293b; font-style: italic; letter-spacing: -0.5px; }
-          </style>
-        </head>
-        <body>
-          <div class="invoice-wrapper">
-            <div>
-              <div class="header-banner">
-                <div><h1 class="invoice-title">INVOICE</h1></div>
-                <div class="invoice-number">NO: ${b.invoice_number || 'INV-EVT-2026-101'}</div>
-              </div>
-
-              <div class="body-padding">
-                <div class="meta-grid">
-                  <div class="meta-box">
-                    <h4>Bill To:</h4>
-                    <p><strong>${cp.name} Treasury</strong></p>
-                    <p>Finance & Accounts Division</p>
-                    <p>${cp.address}</p>
-                    <p>${cp.phone} • ${cp.email}</p>
-                  </div>
-                  <div class="meta-box" style="text-align: right;">
-                    <h4>From:</h4>
-                    <p><strong>${b.submitted_by}</strong></p>
-                    <p>Department / Event: <strong>${b.event_title}</strong></p>
-                    <p>Status: <strong>${b.status.toUpperCase()}</strong></p>
-                  </div>
-                </div>
-
-                <div class="date-row">
-                  Date: <strong>${b.invoice_date || new Date(b.submitted_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</strong>
-                </div>
-
-                <table class="items-table">
-                  <thead>
-                    <tr>
-                      <th style="width:50%">Description</th>
-                      <th style="width:12%; text-align:center">Qty</th>
-                      <th style="width:18%; text-align:right">Price</th>
-                      <th style="width:20%; text-align:right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${items.map(item => `
-                      <tr>
-                        <td>${item.description}</td>
-                        <td style="text-align:center">${item.quantity || 1}</td>
-                        <td style="text-align:right">SLE ${(item.unit_price || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-                        <td style="text-align:right; font-weight:bold">SLE ${(item.total_price || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-                      </tr>
-                    `).join('')}
-                    ${items.length === 0 ? `
-                      <tr>
-                        <td colSpan="4" style="text-align:center; color:#94a3b8; font-style:italic;">Standard Event Budget Allocation</td>
-                      </tr>
-                    ` : ''}
-                  </tbody>
-                </table>
-
-                <div class="subtotal-container">
-                  <div class="subtotal-box">
-                    <span>Sub Total</span>
-                    <span>SLE ${total.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                </div>
-
-                <div class="notes-section">
-                  <h5>Note:</h5>
-                  <div class="notes-lines">
-                    ${b.notes || 'Proforma Invoice submitted for event budget approval prior to disbursement.'}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="footer-section">
-              <div class="payment-info">
-                <h5>Payment Information:</h5>
-                <p><strong>Bank:</strong> ${cp.name} Treasury Bank</p>
-                <p><strong>Account Info:</strong> ${cp.email}</p>
-                <p><strong>Contact:</strong> ${cp.phone}</p>
-              </div>
-              <div class="thank-you">Thank You!</div>
-            </div>
-          </div>
-
-          <script>window.onload = function() { window.print(); };</script>
-        </body>
-      </html>
-    `;
-
-    printWin.document.write(htmlContent);
-    printWin.document.close();
-  };
-
-  // --- MOBILE MONEY GATEWAY CRUD ---
-  const handleOpenAddGateway = () => {
-    setEditingGatewayId(null);
-    setGwProvider('');
-    setGwMerchantNumber('');
-    setGwMerchantName('Grace Cathedral Ministry');
-    setGwInstructions('');
-    setShowGatewayForm(true);
-  };
-
-  const handleOpenEditGateway = (g: MobileMoneyGateway) => {
-    setEditingGatewayId(g.id || g.provider);
-    setGwProvider(g.provider);
-    setGwMerchantNumber(g.merchant_number);
-    setGwMerchantName(g.merchant_name);
-    setGwInstructions(g.dial_code_instructions);
-    setShowGatewayForm(true);
-  };
-
-  const handleSaveGateway = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!gwProvider.trim() || !gwMerchantNumber.trim()) return;
-
-    let updatedList = [...givingConfig.mobile_gateways];
-
-    if (editingGatewayId) {
-      updatedList = updatedList.map(g => {
-        if ((g.id && g.id === editingGatewayId) || g.provider === editingGatewayId) {
-          return {
-            ...g,
-            provider: gwProvider.trim(),
-            merchant_number: gwMerchantNumber.trim(),
-            merchant_name: gwMerchantName.trim() || 'Grace Cathedral Ministry',
-            dial_code_instructions: gwInstructions.trim()
-          };
-        }
-        return g;
-      });
-    } else {
-      const newGw: MobileMoneyGateway = {
-        id: `mm-${Date.now()}`,
-        provider: gwProvider.trim(),
-        merchant_number: gwMerchantNumber.trim(),
-        merchant_name: gwMerchantName.trim() || 'Grace Cathedral Ministry',
-        dial_code_instructions: gwInstructions.trim() || `Dial provider USSD -> Pay Merchant -> Enter Code -> Confirm`,
-        is_active: true
-      };
-      updatedList.push(newGw);
-    }
-
-    const updatedConfig = { ...givingConfig, mobile_gateways: updatedList };
-    handlePersistConfig(updatedConfig);
-    setShowGatewayForm(false);
-  };
-
-  const handleDeleteGateway = (gwIdOrProvider: string) => {
-    if (!confirm("Are you sure you want to delete this Mobile Money payment gateway?")) return;
-    const updatedList = givingConfig.mobile_gateways.filter(g => (g.id || g.provider) !== gwIdOrProvider);
-    handlePersistConfig({ ...givingConfig, mobile_gateways: updatedList });
-  };
-
-  const handleToggleGateway = (gwIdOrProvider: string) => {
-    const updatedList = givingConfig.mobile_gateways.map(g => {
-      if ((g.id || g.provider) === gwIdOrProvider) {
-        return { ...g, is_active: !g.is_active };
-      }
-      return g;
-    });
-    handlePersistConfig({ ...givingConfig, mobile_gateways: updatedList });
-  };
-
-  // --- BANK DETAILS SAVE ---
-  const handleSaveBankDetails = (e: React.FormEvent) => {
-    e.preventDefault();
-    const updated = {
-      ...givingConfig,
-      bank_details: {
-        bank_name: bankName.trim(),
-        account_name: bankAccName.trim(),
-        account_number: bankAccNum.trim(),
-        swift_code: bankSwift.trim(),
-        instructions: givingConfig.bank_details.instructions
-      }
-    };
-    handlePersistConfig(updated);
-    alert("Bank Wire details saved successfully.");
-  };
-
-  // --- FUND SAVE ---
-  const handleAddFund = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newFundName.trim()) return;
-
-    const newFund: GivingFund = {
-      id: `fund-${Date.now()}`,
-      name: newFundName.trim(),
-      description: newFundDesc.trim(),
-      is_active: true
-    };
-
-    const updated = { ...givingConfig, funds: [...givingConfig.funds, newFund] };
-    handlePersistConfig(updated);
-    setNewFundName('');
-    setNewFundDesc('');
-  };
-
-  const handleToggleFund = (fundId: string) => {
-    const updatedFunds = givingConfig.funds.map(f => f.id === fundId ? { ...f, is_active: !f.is_active } : f);
-    handlePersistConfig({ ...givingConfig, funds: updatedFunds });
   };
 
   // --- TIMEFRAME FILTERING LOGIC ---
