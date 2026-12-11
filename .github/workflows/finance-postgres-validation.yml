@@ -105,8 +105,30 @@ jobs:
             psql "$database_url" -v ON_ERROR_STOP=1 -f "$migration"
           done
 
+      # Run source-dependent tests after the canonical receipt/payment fixture.
       - name: Verify finance transaction lifecycle
         run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/finance_transaction_lifecycle.sql
+
+      - name: Verify finance document listing and authorization
+        run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/finance_document_listing.sql
+
+      - name: Verify event budget approval and canonical payment
+        run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/event_budget_payment_integration.sql
+
+      - name: Verify least-privilege event budget submission
+        run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/event_budget_submission_permissions.sql
+
+      - name: Verify department requisition approval lifecycle
+        run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/department_requisition_approval_lifecycle.sql
+
+      - name: Verify requisition partial payment and posting integration
+        run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/department_requisition_payment_integration.sql
+
+      - name: Verify private finance attachment security contract
+        run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/finance_document_attachments.sql
+
+      - name: Verify scoped payment channel settings security
+        run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/payment_channel_settings_lifecycle.sql
 
       - name: Verify finance transfer lifecycle and reconciliation
         run: psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 -f supabase/tests/finance_transfer_lifecycle.sql
