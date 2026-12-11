@@ -8806,8 +8806,8 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                 </button>
                 <button
                   onClick={() => handleDeleteEvent(evt.id)}
-                  title="Delete Event"
-                  aria-label="Delete Event"
+                  title="Cancel Event"
+                  aria-label="Cancel Event"
                   className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer flex items-center justify-center"
                 >
                   <Trash2 size={15} />
@@ -8953,7 +8953,7 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                       <button
                         onClick={() => handleDeleteEvent(evt.id)}
                         className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50"
-                        title="Delete Event"
+                        title="Cancel Event"
                       >
                         <Trash2 size={14} />
                       </button>
