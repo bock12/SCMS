@@ -47,6 +47,34 @@ FROM public.church_branches cb
 WHERE e.branch_id = cb.id AND e.district_id IS NULL;
 UPDATE public.events SET event_level = 'church' WHERE branch_id IS NULL;
 
+CREATE OR REPLACE FUNCTION private.sync_event_registered_count()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $evt_count$
+DECLARE
+  v_event_id uuid;
+BEGIN
+  v_event_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.event_id ELSE NEW.event_id END;
+  UPDATE public.events e
+  SET registered_count = (
+    SELECT count(*)::integer
+    FROM public.event_registrations r
+    WHERE r.event_id = v_event_id AND r.status <> 'cancelled'
+  ),
+  updated_at = now()
+  WHERE e.id = v_event_id;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$evt_count$;
+
+REVOKE ALL ON FUNCTION private.sync_event_registered_count() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_sync_event_registered_count ON public.event_registrations;
+CREATE TRIGGER trg_sync_event_registered_count
+AFTER INSERT OR UPDATE OF status OR DELETE ON public.event_registrations
+FOR EACH ROW EXECUTE FUNCTION private.sync_event_registered_count();
+
 CREATE OR REPLACE FUNCTION private.can_manage_event_scope(
   p_event_level text,
   p_branch_id uuid,
