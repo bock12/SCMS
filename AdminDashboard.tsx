@@ -13,6 +13,7 @@ import { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamAnalytic
 import { EventWorkspaceModal } from './EventWorkspaceModal';
 import { MemberTransfersAdminTab } from './MemberTransfersAdminTab';
 import { registerEventMember, registerEventGuest, cancelEventRegistration } from './eventRegistrationService';
+import { createChurchEvent, updateChurchEvent, cancelChurchEvent } from './eventManagementService';
 import { getGivingConfig } from './givingConfig';
 import { getMonthToDatePostedGivingTotal } from './financeDashboardMetricsService';
 import { PaymentChannelsWorkspace } from './PaymentChannelsWorkspace';
@@ -8366,33 +8367,32 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
     };
 
     if (editingEvent) {
-      const { error } = await supabase.from('events').update(payload).eq('id', editingEvent.id);
-      if (error) {
+      let savedEvent: ChurchEvent;
+      try {
+        savedEvent = await updateChurchEvent(editingEvent.id, payload);
+      } catch (error: any) {
         console.error('Failed to update event:', error);
-        setRecurrenceToast(`Unable to update "${payload.title}": ${error.message}`);
+        setRecurrenceToast(`Unable to update "${payload.title}": ${error?.message || 'The event could not be saved.'}`);
         setTimeout(() => setRecurrenceToast(null), 5000);
         return;
       }
       if (formHasFundingAccount) {
-        getEventAccount(editingEvent.id, payload.title, payload.recurring_funding_allowance, assignedAccountNum);
+        getEventAccount(savedEvent.id, payload.title, payload.recurring_funding_allowance, assignedAccountNum);
       }
       setRecurrenceToast(`Updated "${payload.title}" and synced to the Church Calendar.`);
       setTimeout(() => setRecurrenceToast(null), 5000);
     } else {
-      const newEvtId = `evt_${Date.now()}`;
-      const { error } = await supabase.from('events').insert({
-        id: newEvtId,
-        ...payload,
-        registered_count: 0
-      });
-      if (error) {
+      let savedEvent: ChurchEvent;
+      try {
+        savedEvent = await createChurchEvent(payload);
+      } catch (error: any) {
         console.error('Failed to create event:', error);
-        setRecurrenceToast(`Unable to create "${payload.title}": ${error.message}`);
+        setRecurrenceToast(`Unable to create "${payload.title}": ${error?.message || 'The event could not be saved.'}`);
         setTimeout(() => setRecurrenceToast(null), 5000);
         return;
       }
       if (formHasFundingAccount) {
-        getEventAccount(newEvtId, payload.title, payload.recurring_funding_allowance, assignedAccountNum);
+        getEventAccount(savedEvent.id, payload.title, payload.recurring_funding_allowance, assignedAccountNum);
       }
       setRecurrenceToast(`Published "${payload.title}" to the Church Calendar and Member Portal.`);
       setTimeout(() => setRecurrenceToast(null), 5000);
@@ -8403,40 +8403,16 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
   };
 
   const handleDeleteEvent = async (eventId: string) => {
-    const activeRegistrations = registrations.filter(
-      registration => registration.event_id === eventId && registration.status !== 'cancelled'
-    );
-    if (activeRegistrations.length > 0) {
-      alert('This event still has active registrations. Cancel or resolve those registrations before deleting the event.');
-      return;
-    }
-    if (!confirm("Are you sure you want to permanently delete this church event?")) return;
+    if (!confirm("Cancel this church event? The event and its registration history will be retained.")) return;
     try {
-      const { error } = await supabase.from('events').delete().eq('id', eventId);
-      if (error) {
-        console.warn("Supabase event delete note:", error.message);
-        alert(error.message);
-        return;
-      }
-    } catch (err) {
-      console.warn("Event deletion warning:", err);
-      return;
-    }
-
-    // 3. Immediately remove from local state so UI updates instantly
-    setEvents(prev => prev.filter(e => e.id !== eventId));
-    setRegistrations(prev => prev.filter(r => r.event_id !== eventId));
-
-    // 4. Clean up any open modals or workspace views
-    if (workspaceEvent?.id === eventId) setWorkspaceEvent(null);
-    if (showRosterModal?.id === eventId) setShowRosterModal(null);
-    if (editingEvent?.id === eventId) setShowFormModal(false);
-
-    try {
-      localStorage.removeItem(`event_workspace_${eventId}`);
-      localStorage.removeItem(`event_workspace_report_${eventId}`);
-    } catch (e) {
-      // ignore storage errors
+      const cancelled = await cancelChurchEvent(eventId);
+      setEvents(prev => prev.map(event => event.id === eventId ? { ...event, status: cancelled.status } : event));
+      if (workspaceEvent?.id === eventId) setWorkspaceEvent(null);
+      if (showRosterModal?.id === eventId) setShowRosterModal(null);
+      if (editingEvent?.id === eventId) setShowFormModal(false);
+    } catch (error: any) {
+      console.warn("Event cancellation failed:", error);
+      alert(error?.message || "The event could not be cancelled.");
     }
   };
 
