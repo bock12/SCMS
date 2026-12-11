@@ -69,50 +69,27 @@ The Finance Browser workflow runs Playwright tests from `browser-tests/`, includ
 
 This is meaningful end-to-end mock-browser coverage. It remains separate from database authorization proof.
 
-## 4. Important discovered gaps
+## 4. Closed findings and residual scope boundaries
 
-### G1 — Finance PostgreSQL workflow does not run every finance SQL lifecycle test
+### G1 — Finance PostgreSQL lifecycle/security coverage
 
-The current `.github/workflows/finance-postgres-validation.yml` runs:
-- `finance_transaction_lifecycle.sql`
-- `finance_transfer_lifecycle.sql`
-- `finance_organizational_scope.sql`
-- The separate operational-balance fixture/RPC test.
+**Closed.** The dedicated Finance PostgreSQL 17 workflow now runs the applicable Finance SQL lifecycle/security tests in dependency order, including transaction lifecycle, member giving, document listing, event-budget payment and permissions, requisition approval/payment, private attachment security, payment-channel settings, transfers and organizational scope. The operational-balance RPC check remains isolated in its separate disposable PostgreSQL 16 fixture. Exact workflow evidence is recorded in the execution record below.
 
-The repository also contains SQL tests for event-budget payment and permissions, requisition approval and payment, finance document listing and attachments, and payment-channel settings. These tests are not all invoked by the current finance PostgreSQL workflow. A green workflow therefore does not yet mean every finance SQL integration fixture has been executed on the latest commit.
+### G2 — Obsolete local configuration paths
 
-**Required action:** add all applicable finance SQL lifecycle/security tests to the dedicated PostgreSQL 17 workflow, respecting fixture dependencies and test ordering. Keep unrelated membership baseline failures separate.
+**Closed.** Unreachable local Finance Officer configuration/disbursement handlers were removed. Canonical finance configuration and scoped payment-channel APIs remain authoritative. Legacy financial_records remain informational archive data and are excluded from canonical posted reporting.
 
-### G2 — Obsolete local configuration code remains in the Finance Officer workspace
+### G3 — Giving, source workflows and channel configuration
 
-The current `FinanceOfficerWorkspace.tsx` still imports and loads `getGivingConfig` / `saveGivingConfig`, maintains local `GivingConfig` state and contains localStorage handlers for gateway, bank-detail and fund records. The workspace also imports the older `getEventBudgetApprovals` service while the active event-budget panel is mounted through the canonical finance scope service.
+**Closed.** Member giving submission/review, own-history privacy, idempotency, canonical receipt/draft-journal creation and separate posting are covered by browser and PostgreSQL tests. Payment-channel scope and secret-isolation tests run in the Finance PostgreSQL workflow. Event-budget and requisition source-payment lifecycle/security coverage also runs in that workflow.
 
-The canonical finance configuration and payment-channel services already exist. This residue creates a risk of duplicate or misleading configuration paths and makes it harder to tell which configuration is authoritative.
+### G4 — Reporting and source actuals
 
-**Required action:** trace rendered controls and all consumers, decide which legacy controls are still reachable, then remove or clearly archive unused local-only handlers/state. Do not delete historical demo data or change member-facing display behavior without an explicit migration/compatibility decision. Canonical funds/accounts/periods/policies must remain owned by finance configuration APIs; payment-channel settings must remain in their dedicated scoped API.
+**Closed for the first-release report scope.** Official reports use posted journal lines, preserve currency separation and scope, and include trial balance and consolidated/elimination reporting. Event-budget and requisition actuals derive from linked posted payment journals. Legacy archive values are excluded from official totals. Additional report catalogue expansion remains a future product/module decision, not a Finance completion blocker.
 
-### G3 — Complete CI parity for source workflows, giving and channel configuration
+### G5 — Scope and negative-case coverage
 
-The browser coverage is broader than the SQL test invocation. Event budget, requisition, member giving, payment-channel settings and private attachment SQL tests must be included or explicitly classified as separately validated/deferred. In particular, member giving verification must continue to create a canonical receipt and draft journal atomically, and posting must remain a separate action.
-
-### G4 — Final finance reporting and source-actuals sign-off
-
-Official reports must use posted journal lines only, respect scope and base-currency rules, and never combine unlike currencies. Event-budget and requisition actuals must derive from linked posted payment journals—not approved amounts, reservations or legacy records. Confirm the report catalogue needed for the first church release (at minimum posted trial balance and income/expense/net operating summaries) and document deferred reports rather than assuming an unimplemented report exists.
-
-### G5 — Scope/negative-case matrix needs one consolidated review
-
-Review that each sensitive workflow has explicit positive and negative tests for:
-- missing/inactive/expired permission;
-- wrong branch/district/church scope;
-- submitter self-approval and repeated approver identity;
-- missing approval policy or uncovered amount band;
-- inactive/wrong-currency account, closed period/year and invalid fund;
-- duplicate/idempotent retry and concurrent source-payment reservation;
-- pending/rejected/unlinked journal posting attempts;
-- direct table DML denial and RPC EXECUTE grants;
-- cross-branch transfer where the actor can access only one side.
-
-Add tests only where the existing SQL/mock/browser coverage does not already prove the behavior.
+**Accepted on the first-release checkpoint.** The existing SQL, mock-service and browser suites cover the relevant permission/scope denials, approval policy/band fail-closed behavior, submitter/approver separation, idempotent retries, posting eligibility, source-payment reservation/overpayment behavior, direct-DML/function-grant protections and cross-branch transfer visibility. The dedicated Finance PostgreSQL 17 workflow and Finance Browser workflow passed on the exact application/test checkpoint. Any newly discovered reproducible gap should be tracked as a separate regression task rather than reopening completed work without evidence.
 
 ### G6 — Private attachment UI explicitly deferred
 
