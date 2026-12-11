@@ -3188,6 +3188,10 @@ export const supabase = {
       if (!startTime || !endTime || new Date(endTime).getTime() <= new Date(startTime).getTime()) {
         return fail('Event end time must be later than its start time.');
       }
+      const nextStatus = existing ? (p_payload.status ?? existing.status ?? 'upcoming') : 'upcoming';
+      if (!['upcoming','ongoing','completed'].includes(nextStatus)) {
+        return fail('Event status must be upcoming, ongoing, or completed; use cancellation to cancel an event.');
+      }
       const recurrence = p_payload.recurrence ?? existing?.recurrence ?? 'one_time';
       if (!['one_time','daily','weekly','biweekly','monthly','nth_weekday_monthly','quarterly','yearly'].includes(recurrence)) {
         return fail('Unsupported event recurrence.');
@@ -3215,7 +3219,7 @@ export const supabase = {
         recurrence,
         excluded_months: excludedMonths,
         recurrence_config: recurrenceConfig,
-        status: existing?.status || 'upcoming',
+        status: nextStatus,
         registered_count: existing?.registered_count || 0,
         created_by_profile_id: existing?.created_by_profile_id || actor.id,
         created_at: existing?.created_at || now,
