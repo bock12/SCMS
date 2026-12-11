@@ -78,6 +78,13 @@ CREATE TRIGGER trg_sync_event_registered_count
 AFTER INSERT OR UPDATE OF status OR DELETE ON public.event_registrations
 FOR EACH ROW EXECUTE FUNCTION private.sync_event_registered_count();
 
+UPDATE public.events e
+SET registered_count = (
+  SELECT count(*)::integer
+  FROM public.event_registrations r
+  WHERE r.event_id = e.id AND r.status <> 'cancelled'
+);
+
 CREATE OR REPLACE FUNCTION private.can_manage_event_scope(
   p_event_level text,
   p_branch_id uuid,
