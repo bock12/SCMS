@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HashRouter, Routes, Route, Navigate, Link, useNavigate, useLocation, useInRouterContext } from 'react-router-dom';
-import { QRCodeSVG } from 'qrcode.react';
 import { 
   Home, Users, Calendar, DollarSign, Video, Settings, 
   Menu, X, Bell, User, LogOut, LayoutDashboard,
@@ -15,6 +14,7 @@ import { getMemberTransfers } from './memberTransferService';
 import type { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamRecording, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, GivingConfig, DepartmentRequisition, RequisitionItem, MembershipStatus, PortalAccountStatus, AppRole } from './types';
 import AdminDashboard, { StreamDetailsPage } from './AdminDashboard';
 import PublicChurchWebsite from './PublicChurchWebsite';
+import { MemberIdCardModal } from './MemberIdCardModal';
 import {
   formatStreamDuration,
   incrementStreamViewCount,
@@ -1921,6 +1921,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
     invite: PortalInvitationInfo;
   } | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [idCardPerson, setIdCardPerson] = useState<Profile | null>(null);
 
   const isAdminOrPastor = hasAnyEffectivePermission(directoryPermissions, MEMBER_ADMIN_PERMISSION_KEYS);
 
@@ -2306,6 +2307,7 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
 
   const branchById = new Map<string, ChurchBranch>(branches.map(b => [b.id, b]));
   const branchNameById = new Map<string, string>(branches.map(b => [b.id, b.name]));
+  const districtById = new Map<string, District>(districts.map(d => [d.id, d]));
   const districtNameById = new Map<string, string>(districts.map(d => [d.id, d.name]));
   const getBranchDistrictLabel = (branchIdValue?: string | null): string => {
     if (!branchIdValue) return 'Unassigned Branch';
@@ -2903,6 +2905,14 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
             )}
 
             <div className="pt-2 flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => { const target = viewingPerson; setViewingPerson(null); setIdCardPerson(target); }}
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold rounded-xl text-xs hover:bg-indigo-100 cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                <CreditCard size={14} />
+                <span>Member ID Card</span>
+              </button>
               {isAdminOrPastor && hasPortalAccess(viewingPerson) && viewingPerson.portal_access_status === 'invited' && viewingPerson.membership_status !== 'archived' && (
                 <button
                   type="button"
@@ -2931,6 +2941,25 @@ const DirectoryPage = ({ profile }: { profile: Profile | null }) => {
             </div>
           </div>
         </div>
+      )}
+
+      {idCardPerson && (
+        <MemberIdCardModal
+          open={Boolean(idCardPerson)}
+          onClose={() => setIdCardPerson(null)}
+          profile={idCardPerson}
+          churchProfile={getChurchProfile()}
+          branch={idCardPerson.branch_id ? (branchById.get(idCardPerson.branch_id) || null) : null}
+          district={
+            idCardPerson.branch_id && branchById.get(idCardPerson.branch_id)?.district_id
+              ? (districtById.get(branchById.get(idCardPerson.branch_id)!.district_id!) || null)
+              : null
+          }
+          departments={(affiliationsByMemberId[idCardPerson.id] || []).map(aff =>
+            aff.is_leader ? `${aff.ministry_name} (Leader)` : aff.ministry_name
+          )}
+          onPrintDocument={printHtmlDocument}
+        />
       )}
 
       {/* --- Portal Invitation / Activation Modal (Zero Plaintext Passwords) --- */}
@@ -12612,83 +12641,6 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
     printHtmlDocument(htmlContent);
   };
 
-  // Dedicated Print Function for Member ID Card
-  const handlePrintIdCard = () => {
-    const cp = churchProfile;
-    const memberIdCode = `FC-MEM-${(profile?.id || '1024').slice(0, 8).toUpperCase()}`;
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Member ID Card - ${displayFirstName} ${displayLastName}</title>
-          <style>
-            @page { size: 85.6mm 54mm; margin: 0; }
-            body {
-              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-              margin: 0; padding: 20px; background: #ffffff; color: #0f172a;
-              display: flex; flex-direction: column; align-items: center; gap: 20px;
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-            }
-            .id-card {
-              width: 320px; height: 200px;
-              border-radius: 16px;
-              border: 1px solid #cbd5e1;
-              background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
-              color: #ffffff;
-              padding: 16px;
-              box-sizing: border-box;
-              position: relative;
-              overflow: hidden;
-              display: flex; flex-direction: column; justify-content: space-between;
-            }
-            .card-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.15); padding-bottom: 8px; }
-            .church-name { font-size: 13px; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase; color: #f8fafc; }
-            .card-tag { font-size: 8px; font-weight: 800; background: #4f46e5; color: #ffffff; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; }
-            .card-body { display: flex; gap: 12px; align-items: center; margin-top: 4px; }
-            .avatar { width: 56px; height: 56px; border-radius: 12px; background: #e0e7ff; border: 2px solid #818cf8; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #3730a3; font-weight: 900; font-size: 18px; }
-            .avatar img { width: 100%; height: 100%; object-fit: cover; }
-            .member-info h4 { font-size: 15px; font-weight: 900; margin: 0 0 2px 0; color: #ffffff; }
-            .member-info p { font-size: 10px; color: #c7d2fe; margin: 1px 0; }
-            .role-badge { font-size: 9px; font-weight: 800; color: #34d399; text-transform: uppercase; letter-spacing: 0.5px; }
-            .card-footer { display: flex; justify-content: space-between; align-items: flex-end; border-top: 1px solid rgba(255,255,255,0.15); padding-top: 8px; font-size: 9px; color: #a5b4fc; }
-            .id-code { font-family: monospace; font-size: 11px; font-weight: bold; color: #facc15; }
-          </style>
-        </head>
-        <body>
-          <div class="id-card">
-            <div class="card-header">
-              <div class="church-name">${cp.subtle_title || cp.name}</div>
-              <div class="card-tag">Official ID</div>
-            </div>
-            <div class="card-body">
-              <div class="avatar">
-                ${profile?.avatar_url ? `<img src="${profile.avatar_url}" alt="Member Photo" />` : displayInitials}
-              </div>
-              <div class="member-info">
-                <div class="role-badge">${formattedRole || 'COVENANT MEMBER'}</div>
-                <h4>${displayFirstName} ${displayLastName}</h4>
-                <p>${profile?.email || 'No email recorded'}</p>
-                <p>Phone: ${phone || profile?.phone || 'Not recorded'}</p>
-              </div>
-            </div>
-            <div class="card-footer">
-              <div>
-                <div>MEMBER ID NO</div>
-                <div class="id-code">${memberIdCode}</div>
-              </div>
-              <div style="text-align: right;">
-                <div>ISSUED YEAR</div>
-                <div style="color: #ffffff; font-weight: bold;">${new Date().getFullYear()}</div>
-              </div>
-            </div>
-          </div>
-        </body>
-      </html>
-    `;
-    printHtmlDocument(htmlContent);
-  };
-
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
@@ -13282,139 +13234,24 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
         </div>
       )}
 
-      {/* Official Member ID Card Modal */}
-      {idCardModal && (
-        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-7 max-w-lg w-full shadow-2xl border border-indigo-200 space-y-5 my-auto">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4">
-              <div className="flex items-center gap-2 min-w-0">
-                <ShieldCheck size={20} className="text-indigo-600 shrink-0" />
-                <h3 className="font-black text-slate-900 text-base sm:text-lg truncate">Official Church Member ID Card</h3>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handlePrintIdCard}
-                  className="min-h-[38px] px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Printer size={14} /> Print ID
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIdCardModal(false)}
-                  className="min-h-[38px] min-w-[38px] p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer inline-flex items-center justify-center"
-                  aria-label="Close ID card preview"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-            </div>
-
-            {/* ID CARD PREVIEW */}
-            <div className="space-y-4">
-              <div className="w-full bg-gradient-to-br from-indigo-950 via-slate-900 to-indigo-900 rounded-2xl p-4 sm:p-6 text-white shadow-xl border border-indigo-500/30 relative overflow-hidden space-y-4">
-                {/* Card Header */}
-                <div className="flex justify-between items-start gap-3 border-b border-indigo-800/80 pb-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 font-bold overflow-hidden shrink-0">
-                      {churchProfile.logo_url ? (
-                        <img src={churchProfile.logo_url} alt="Church Logo" className="w-full h-full object-cover" />
-                      ) : (
-                        <Church size={18} />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <h4 className="font-black text-sm tracking-wide text-white uppercase truncate">{campusLabel}</h4>
-                      <p className="text-[10px] text-indigo-300 font-semibold uppercase tracking-wider truncate">Church Member Credential</p>
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 shrink-0 whitespace-nowrap">
-                    Active Member
-                  </span>
-                </div>
-
-                {/* Card Main Body */}
-                <div className="flex items-center gap-3.5 sm:gap-4 py-1">
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-indigo-900/60 border-2 border-indigo-400/50 overflow-hidden flex items-center justify-center text-indigo-200 font-black text-xl sm:text-2xl shrink-0">
-                    {profile?.avatar_url && !avatarError ? (
-                      <img
-                        src={profile.avatar_url}
-                        alt={`${displayFirstName} ${displayLastName}`}
-                        referrerPolicy="no-referrer"
-                        onError={() => setAvatarError(true)}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span>{displayInitials}</span>
-                    )}
-                  </div>
-                  <div className="space-y-1 min-w-0">
-                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 truncate">
-                      {formattedRole || 'COVENANT MEMBER'}
-                    </p>
-                    <h3 className="font-extrabold text-base sm:text-lg text-white truncate">{displayFirstName} {displayLastName}</h3>
-                    <p className="text-xs text-indigo-200 truncate">{profile?.email || 'No email recorded'}</p>
-                    <p className="text-[11px] text-indigo-300 font-mono tabular-nums truncate">Phone: {phone || profile?.phone || 'Not recorded'}</p>
-                  </div>
-                </div>
-
-                {/* Card Footer with QR Code & ID Code */}
-                <div className="flex justify-between items-end gap-3 border-t border-indigo-800/80 pt-3">
-                  <div className="space-y-0.5 min-w-0">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-indigo-300 block">Member ID Number</span>
-                    <span className="font-mono text-xs font-black text-amber-300 tracking-wider tabular-nums block truncate">
-                      FC-MEM-{(profile?.id || '1024').slice(0, 8).toUpperCase()}
-                    </span>
-                    <div className="text-[10px] text-slate-300 mt-1 tabular-nums">Joined: {formattedMembershipDate}</div>
-                  </div>
-                  <div className="p-1.5 bg-white rounded-xl shadow-md border border-indigo-100 flex items-center justify-center shrink-0">
-                    <QRCodeSVG
-                      value={`https://faithconnect.church/verify-member?id=${profile?.id || 'demo'}`}
-                      size={52}
-                      level="M"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* CARD REVERSE PREVIEW */}
-              <div className="w-full bg-slate-100 rounded-2xl p-4 border border-slate-300 text-slate-700 text-xs space-y-3">
-                <div className="w-full h-7 bg-slate-900 rounded-lg flex items-center px-3 text-[10px] font-mono text-slate-400 overflow-hidden select-none">
-                  |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-                </div>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11px]">
-                  <div className="break-words">
-                    <strong>Sanctuary Hotline:</strong> {churchProfile.phone}
-                  </div>
-                  <div className="break-all sm:text-right">
-                    <strong>Official Email:</strong> {churchProfile.email}
-                  </div>
-                </div>
-                <div className="text-[10px] text-slate-500 text-center border-t border-slate-200 pt-2">
-                  This card certifies covenant membership at {churchProfile.name}. Present for sanctuary entry, communion, and church governance.
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setIdCardModal(false)}
-                className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={handlePrintIdCard}
-                className="w-full sm:flex-1 min-h-[42px] px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
-              >
-                <Printer size={16} /> Print Official ID Card / Badge
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Official Member ID Card Modal (CR80 Landscape & Portrait) */}
+      <MemberIdCardModal
+        open={idCardModal}
+        onClose={() => setIdCardModal(false)}
+        profile={
+          profile
+            ? {
+                ...profile,
+                first_name: displayFirstName,
+                last_name: displayLastName,
+                phone: phone || profile.phone
+              }
+            : null
+        }
+        churchProfile={churchProfile}
+        departments={memberDepartments}
+        onPrintDocument={printHtmlDocument}
+      />
 
       {/* Official Member ID Card modal closes above */}
 
