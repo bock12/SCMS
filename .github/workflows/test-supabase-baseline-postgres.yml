@@ -1333,6 +1333,9 @@ jobs:
       - name: Apply permission-checked event authoring API
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261211000100_secure_event_authoring_api.sql
 
+      - name: Verify permission-checked event authoring lifecycle
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_authoring_lifecycle.sql
+
       - name: Scope event attendance sessions by branch
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261124031522_scope_event_attendance_sessions_by_branch.sql
 
@@ -1431,8 +1434,6 @@ jobs:
       - name: Verify event registration and attendance integration
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_registration_attendance_lifecycle.sql
 
-      - name: Verify permission-checked event authoring lifecycle
-        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_authoring_lifecycle.sql
 
       - name: Verify welfare case and campaign lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/welfare_case_campaign_lifecycle.sql
