@@ -4681,6 +4681,13 @@ export const supabase = {
           checked_in_at: null, status
         };
         localDb.event_registrations = [...(localDb.event_registrations || []), saved];
+        if (status === 'confirmed') {
+          localDb.events = (localDb.events || []).map((item: any) =>
+            item.id === event.id
+              ? { ...item, registered_count: Math.max(0, Number(item.registered_count || 0)) + 1 }
+              : item
+          );
+        }
         saveLocalDatabase(localDb);
         return { data: saved, error: null };
       }
@@ -4696,6 +4703,13 @@ export const supabase = {
         if (['cancelled', 'checked_in', 'attended'].includes(registration.status)) return { data: null, error: { code: '22023', message: 'This registration can no longer be cancelled.' } };
         const updated = { ...registration, status: 'cancelled' };
         localDb.event_registrations = (localDb.event_registrations || []).map((item: any) => item.id === registration.id ? updated : item);
+        if (registration.status === 'confirmed') {
+          localDb.events = (localDb.events || []).map((item: any) =>
+            item.id === event.id
+              ? { ...item, registered_count: Math.max(0, Number(item.registered_count || 0) - 1) }
+              : item
+          );
+        }
         saveLocalDatabase(localDb);
         return { data: updated, error: null };
       }
