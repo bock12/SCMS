@@ -118,6 +118,8 @@ DECLARE
   v_title text;
   v_start_time timestamptz;
   v_end_time timestamptz;
+  v_latitude double precision;
+  v_longitude double precision;
   v_status text;
   v_recurrence text;
   v_excluded_months jsonb;
@@ -155,6 +157,8 @@ BEGIN
     v_title := NULLIF(pg_catalog.btrim(p_payload->>'title'),'');
     v_start_time := NULLIF(p_payload->>'start_time','')::timestamptz;
     v_end_time := NULLIF(p_payload->>'end_time','')::timestamptz;
+    v_latitude := NULLIF(p_payload->>'latitude','')::double precision;
+    v_longitude := NULLIF(p_payload->>'longitude','')::double precision;
     v_status := 'upcoming';
     v_recurrence := COALESCE(NULLIF(p_payload->>'recurrence',''), 'one_time');
     v_excluded_months := COALESCE(p_payload->'excluded_months','[]'::jsonb);
@@ -182,13 +186,15 @@ BEGIN
     v_title := COALESCE(NULLIF(pg_catalog.btrim(p_payload->>'title'),''), v_event.title);
     v_start_time := CASE WHEN p_payload ? 'start_time' THEN (p_payload->>'start_time')::timestamptz ELSE v_event.start_time END;
     v_end_time := CASE WHEN p_payload ? 'end_time' THEN (p_payload->>'end_time')::timestamptz ELSE v_event.end_time END;
+    v_latitude := CASE WHEN p_payload ? 'latitude' THEN NULLIF(p_payload->>'latitude','')::double precision ELSE v_event.latitude END;
+    v_longitude := CASE WHEN p_payload ? 'longitude' THEN NULLIF(p_payload->>'longitude','')::double precision ELSE v_event.longitude END;
     v_status := CASE WHEN p_payload ? 'status' THEN p_payload->>'status' ELSE v_event.status END;
     v_recurrence := CASE WHEN p_payload ? 'recurrence' THEN p_payload->>'recurrence' ELSE v_event.recurrence END;
     v_excluded_months := CASE WHEN p_payload ? 'excluded_months' THEN p_payload->'excluded_months' ELSE v_event.excluded_months END;
     v_recurrence_config := CASE WHEN p_payload ? 'recurrence_config' THEN p_payload->'recurrence_config' ELSE v_event.recurrence_config END;
   END IF;
 
-  IF v_level NOT IN ('branch','district','church') THEN
+  IF v_level IS NULL OR v_level NOT IN ('branch','district','church') THEN
     RAISE EXCEPTION 'Event level must be branch, district, or church.' USING ERRCODE = '22023';
   END IF;
   IF v_title IS NULL OR pg_catalog.length(v_title) > 180 THEN
@@ -196,6 +202,11 @@ BEGIN
   END IF;
   IF v_start_time IS NULL OR v_end_time IS NULL OR v_end_time <= v_start_time THEN
     RAISE EXCEPTION 'Event end time must be later than its start time.' USING ERRCODE = '22023';
+  END IF;
+  IF (v_latitude IS NULL) <> (v_longitude IS NULL)
+    OR (v_latitude IS NOT NULL AND (v_latitude < -90 OR v_latitude > 90))
+    OR (v_longitude IS NOT NULL AND (v_longitude < -180 OR v_longitude > 180)) THEN
+    RAISE EXCEPTION 'Event coordinates must be a valid latitude/longitude pair.' USING ERRCODE = '22023';
   END IF;
 
   IF v_level = 'branch' THEN
@@ -243,10 +254,10 @@ BEGIN
     RETURN v_result;
   END IF;
 
-  IF v_status NOT IN ('upcoming','ongoing','completed') THEN
+  IF v_status IS NULL OR v_status NOT IN ('upcoming','ongoing','completed') THEN
     RAISE EXCEPTION 'Event status must be upcoming, ongoing, or completed; use cancellation to cancel an event.' USING ERRCODE = '22023';
   END IF;
-  IF v_recurrence NOT IN ('one_time','daily','weekly','biweekly','monthly','nth_weekday_monthly','quarterly','yearly') THEN
+  IF v_recurrence IS NULL OR v_recurrence NOT IN ('one_time','daily','weekly','biweekly','monthly','nth_weekday_monthly','quarterly','yearly') THEN
     RAISE EXCEPTION 'Unsupported event recurrence.' USING ERRCODE = '22023';
   END IF;
   IF jsonb_typeof(v_excluded_months) <> 'array' OR jsonb_array_length(v_excluded_months) > 12 THEN
@@ -277,8 +288,8 @@ BEGIN
       v_branch_id, v_district_id, v_level, v_title,
       NULLIF(p_payload->>'description',''), NULLIF(p_payload->>'category',''),
       v_start_time, v_end_time, NULLIF(p_payload->>'location',''),
-      NULLIF(p_payload->>'latitude','')::double precision,
-      NULLIF(p_payload->>'longitude','')::double precision,
+      v_latitude,
+      v_longitude,
       COALESCE((p_payload->>'is_virtual')::boolean,false),
       NULLIF(p_payload->>'virtual_link',''), NULLIF(p_payload->>'featured_image',''),
       NULLIF(p_payload->>'organizer_name',''), NULLIF(p_payload->>'target_audience',''),
@@ -307,8 +318,8 @@ BEGIN
     start_time = v_start_time,
     end_time = v_end_time,
     location = CASE WHEN p_payload ? 'location' THEN NULLIF(p_payload->>'location','') ELSE location END,
-    latitude = CASE WHEN p_payload ? 'latitude' THEN NULLIF(p_payload->>'latitude','')::double precision ELSE latitude END,
-    longitude = CASE WHEN p_payload ? 'longitude' THEN NULLIF(p_payload->>'longitude','')::double precision ELSE longitude END,
+    latitude = v_latitude,
+    longitude = v_longitude,
     is_virtual = CASE WHEN p_payload ? 'is_virtual' THEN (p_payload->>'is_virtual')::boolean ELSE is_virtual END,
     virtual_link = CASE WHEN p_payload ? 'virtual_link' THEN NULLIF(p_payload->>'virtual_link','') ELSE virtual_link END,
     featured_image = CASE WHEN p_payload ? 'featured_image' THEN NULLIF(p_payload->>'featured_image','') ELSE featured_image END,
