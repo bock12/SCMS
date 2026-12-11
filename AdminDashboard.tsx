@@ -6597,7 +6597,7 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
 
       await saveChurchStream({
         id: editingStream?.id || null,
-        branch_id: formBranchId || null,
+        branch_id: formEventLevel === 'branch' ? (formBranchId || null) : null,
         title: formTitle.trim(),
         description: formDescription.trim(),
         platform: formPlatform,
