@@ -15,6 +15,7 @@ import type {
   PublicWebsiteContactConfig,
   PublicWebsiteLeader,
   PublicWebsiteMediaItem,
+  PublicWebsiteNewsItem,
   PublicWebsitePageKey,
   Stream,
   StreamRecording
@@ -28,12 +29,15 @@ import {
   BookOpen,
   CalendarDays,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Church,
   Clock3,
   Compass,
+  Copy,
+  CreditCard,
   Cross,
   Download,
   ExternalLink,
@@ -41,11 +45,15 @@ import {
   FileText,
   Globe,
   Headphones,
+  Heart,
   HeartHandshake,
+  HelpCircle,
   Home,
   Image as ImageIcon,
+  Landmark,
   Layers,
   Link2,
+  Lock,
   Mail,
   MapPin,
   Menu,
@@ -63,6 +71,9 @@ import {
   Share2,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
+  Target,
+  TrendingUp,
   Users,
   Video,
   X
@@ -98,6 +109,25 @@ import {
   CONTACT_INQUIRY_CATEGORY_META,
   submitPublicContactInquiry
 } from './contactInquiryService';
+import { DEFAULT_GIVING_CONFIG, getGivingConfig } from './givingConfig';
+import {
+  buildPublicReceiptText,
+  formatGivingCurrency,
+  listPublicRecentDonors,
+  PUBLIC_GIVING_UPDATED_EVENT,
+  submitPublicDonation,
+  triggerGivingReceiptEmail,
+  type GivingEmailDispatchResult,
+  type PublicDonationPaymentMethod,
+  type PublicDonationReceipt,
+  type PublicRecentDonor
+} from './publicGivingService';
+import {
+  formatNewsViewCount,
+  getPublicNewsViewCounts,
+  incrementPublicNewsView,
+  subscribeToChurchNews
+} from './publicNewsService';
 import {
   formatStreamDuration,
   incrementStreamViewCount,
@@ -117,6 +147,7 @@ import {
   type PublicStreamChatItem,
   type PublicStreamPrayerItem
 } from './liveBroadcastService';
+import aboutChurchImg from './src/assets/images/about_church_fellowship_1796851318118.jpg';
 import socialGroupGeneralImg from './src/assets/images/social_group_fellowship_general_1796666884824.jpg';
 import socialGroupMenImg from './src/assets/images/social_group_men_1796666884882.jpg';
 import socialGroupWomenImg from './src/assets/images/social_group_women_1796666884666.jpg';
@@ -5716,39 +5747,6 @@ function ContentPage({ path, data }: { path: string; data: PublicChurchData }) {
           <EventsDirectory data={data} />
         ) : path === '/ministries' ? (
           <SocialGroupsDirectory data={data} />
-        ) : path === '/news' ? (
-          <>
-            <SectionHeading
-              eyebrow="STAY INFORMED"
-              title="Church news & announcements"
-              text="Official announcements and ministry updates from Faith Healing Bible Church."
-            />
-            {publishedNews.length > 0 ? (
-              <div className="fhbc-cms-news-grid">
-                {publishedNews.map(item => (
-                  <article className="fhbc-cms-news-card" key={item.id}>
-                    <div className="fhbc-cms-news-meta">
-                      <span>{item.category || 'Announcement'}</span>
-                      {item.published_date && <time>{publicDate(item.published_date)}</time>}
-                    </div>
-                    <h3>{item.title}</h3>
-                    {item.summary && <p className="fhbc-cms-news-summary">{item.summary}</p>}
-                    {item.body &&
-                      item.body
-                        .split(/\n\s*\n/)
-                        .map(p => p.trim())
-                        .filter(Boolean)
-                        .map((paragraph, idx) => <p key={idx}>{paragraph}</p>)}
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <EmptyPublicState
-                title="No announcements published yet"
-                text="Official announcements will appear here once approved for public sharing."
-              />
-            )}
-          </>
         ) : path === '/about' ? (
           <AboutPageContent data={data} />
         ) : path === '/contact' ? (
@@ -6070,6 +6068,1961 @@ function PublicContactForm({
   );
 }
 
+type GivingTabKey = 'online' | 'bank' | 'mobile' | 'in_person' | 'faqs';
+
+const GIVING_PRESET_AMOUNTS = [10, 25, 50, 100] as const;
+
+const GIVING_FAQS = [
+  {
+    id: 'faq-methods',
+    question: 'What ways can I give to Faith Healing Bible Church?',
+    answer:
+      'You can commit a gift online via Card, Mobile Money, or Bank Transfer right here on this page, transfer directly using our verified church bank or mobile money accounts, or give in person during any weekly worship service.'
+  },
+  {
+    id: 'faq-receipts',
+    question: 'Will I receive confirmation for my donation?',
+    answer:
+      'Yes. Submitting a gift generates an immediate confirmation reference number on screen and associates your email address with your offering record. Registered members can also view annual statements inside the SCMS Portal.'
+  },
+  {
+    id: 'faq-designations',
+    question: 'Can I designate my gift to a specific ministry or building project?',
+    answer:
+      'Yes. Use the Fund Designation selector inside the Make a Donation panel to direct your gift toward Tithe, Sunday Offering, Building & Sanctuary Expansion, Missions, or Youth & Children Ministry.'
+  },
+  {
+    id: 'faq-security',
+    question: 'How do I verify authentic church bank and mobile money accounts?',
+    answer:
+      'For your protection, always use only the verified account details published in our Bank Transfer and Mobile Money tabs by Faith Healing Bible Church leadership. We never send private payment requests through unofficial personal accounts.'
+  }
+] as const;
+
+function GivingPage({ data }: { data: PublicChurchData }) {
+  const [activeTab, setActiveTab] = useState<GivingTabKey>('online');
+  const [selectedPreset, setSelectedPreset] = useState<number | 'other'>(25);
+  const [customAmountInput, setCustomAmountInput] = useState('25');
+  const [paymentMethod, setPaymentMethod] = useState<PublicDonationPaymentMethod>('card');
+  const [donorName, setDonorName] = useState('');
+  const [donorEmail, setDonorEmail] = useState('');
+  const [donorPhone, setDonorPhone] = useState('');
+  const [branchId, setBranchId] = useState('');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [note, setNote] = useState('');
+  const [isPublicRecognition, setIsPublicRecognition] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<PublicDonationReceipt | null>(null);
+  const [lastSubmittedEmail, setLastSubmittedEmail] = useState('');
+  const [emailDispatch, setEmailDispatch] = useState<GivingEmailDispatchResult | null>(null);
+  const [emailDispatching, setEmailDispatching] = useState(false);
+  const [recentDonors, setRecentDonors] = useState<PublicRecentDonor[]>([]);
+  const [donorsModalOpen, setDonorsModalOpen] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [openFaqId, setOpenFaqId] = useState<string>(GIVING_FAQS[0].id);
+
+  const givingConfig = getGivingConfig();
+  const activeFunds = (givingConfig.funds || DEFAULT_GIVING_CONFIG.funds).filter(
+    fund => fund.is_active !== false
+  );
+  const defaultFundName =
+    activeFunds.find(fund => fund.is_default)?.name ||
+    activeFunds[0]?.name ||
+    'Sunday Offering';
+  const [fundName, setFundName] = useState(defaultFundName);
+
+  useEffect(() => {
+    let active = true;
+    const loadDonors = async () => {
+      try {
+        const list = await listPublicRecentDonors(20);
+        if (active) setRecentDonors(list);
+      } catch (err) {
+        console.warn('Unable to load recent public donors', err);
+      }
+    };
+    void loadDonors();
+    const handleUpdated = () => {
+      void loadDonors();
+    };
+    window.addEventListener(PUBLIC_GIVING_UPDATED_EVENT, handleUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(PUBLIC_GIVING_UPDATED_EVENT, handleUpdated);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!donorsModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDonorsModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [donorsModalOpen]);
+
+  const publishedChannels = data.cms.giving.channels.filter(
+    c => c.is_published !== false && (c.title.trim() || c.details.trim())
+  );
+
+  const bankChannels = publishedChannels.filter(c => {
+    const hay = `${c.title} ${c.account_label} ${c.instructions}`.toLowerCase();
+    return /\b(bank|transfer|wire|swift|iban|routing|account|direct deposit)\b/.test(hay);
+  });
+
+  const mobileChannels = publishedChannels.filter(c => {
+    const hay = `${c.title} ${c.account_label} ${c.instructions}`.toLowerCase();
+    return /\b(mobile|momo|airtel|orange|afrimoney|mpesa|ussd|wallet)\b/.test(hay);
+  });
+
+  const resolvedBankList = bankChannels.length > 0 ? bankChannels : publishedChannels;
+  const resolvedMobileList = mobileChannels.length > 0 ? mobileChannels : publishedChannels;
+
+  const activeBranches = data.branches.filter(b => !b.status || b.status === 'active');
+  const heroBg =
+    sanitizeCmsImageUrl(data.cms.homeHero.backgroundImageUrl) || locationsHeroCampusImg;
+  const numericAmount = Number(customAmountInput);
+  const displayAmountLabel =
+    Number.isFinite(numericAmount) && numericAmount > 0
+      ? formatGivingCurrency(numericAmount, 'USD')
+      : '$0';
+
+  const handlePresetClick = (value: number | 'other') => {
+    setSelectedPreset(value);
+    setErrorMessage(null);
+    if (value !== 'other') {
+      setCustomAmountInput(String(value));
+    } else if (GIVING_PRESET_AMOUNTS.includes(numericAmount as 10 | 25 | 50 | 100)) {
+      setCustomAmountInput('');
+    }
+  };
+
+  const handleCustomAmountChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    setCustomAmountInput(cleaned);
+    const parsed = Number(cleaned);
+    if (GIVING_PRESET_AMOUNTS.includes(parsed as 10 | 25 | 50 | 100) && cleaned === String(parsed)) {
+      setSelectedPreset(parsed);
+    } else {
+      setSelectedPreset('other');
+    }
+  };
+
+  const handleCopyText = async (key: string, value: string) => {
+    if (!value.trim()) return;
+    try {
+      await navigator.clipboard.writeText(value.trim());
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey(prev => (prev === key ? null : prev));
+      }, 2000);
+    } catch {
+      setCopiedKey(null);
+    }
+  };
+
+  const handleDonationSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (submitting) return;
+    setErrorMessage(null);
+    setEmailDispatch(null);
+    setSubmitting(true);
+    try {
+      const submittedEmail = donorEmail.trim().toLowerCase();
+      const saved = await submitPublicDonation({
+        donorName,
+        donorEmail: submittedEmail,
+        donorPhone: donorPhone || null,
+        amount: numericAmount,
+        currencyCode: 'USD',
+        fundName,
+        paymentMethod,
+        paymentReference: paymentReference || null,
+        branchId: branchId || null,
+        isPublicRecognition,
+        note: note || null
+      });
+      setReceipt(saved);
+      setLastSubmittedEmail(submittedEmail);
+      setPaymentReference('');
+      setNote('');
+
+      setEmailDispatching(true);
+      const emailResult = await triggerGivingReceiptEmail(
+        saved.donation_id,
+        saved.receipt_code,
+        submittedEmail
+      );
+      setEmailDispatch(emailResult);
+      setEmailDispatching(false);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to process your donation right now. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRetryEmailReceipt = async () => {
+    if (!receipt || emailDispatching) return;
+    setEmailDispatching(true);
+    const emailResult = await triggerGivingReceiptEmail(
+      receipt.donation_id,
+      receipt.receipt_code,
+      lastSubmittedEmail || donorEmail
+    );
+    setEmailDispatch(emailResult);
+    setEmailDispatching(false);
+  };
+
+  const handleDownloadReceipt = () => {
+    if (!receipt) return;
+    const text = buildPublicReceiptText(receipt);
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${receipt.receipt_code.toLowerCase()}-receipt.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleResetReceipt = () => {
+    setReceipt(null);
+    setEmailDispatch(null);
+    setEmailDispatching(false);
+    setErrorMessage(null);
+  };
+
+  const topRecentDonors = recentDonors.slice(0, 5);
+
+  const methodInstructionList =
+    paymentMethod === 'mobile_money'
+      ? resolvedMobileList
+      : paymentMethod === 'bank_transfer'
+        ? resolvedBankList
+        : [];
+
+  return (
+    <main className="fhbc-give-page">
+      <section className="fhbc-give-hero">
+        <img
+          src={heroBg}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="fhbc-give-hero-bg"
+        />
+        <div className="fhbc-give-hero-scrim" aria-hidden="true" />
+        <div className="fhbc-container fhbc-give-hero-inner">
+          <div className="fhbc-breadcrumb">
+            <Link to="/">Home</Link>
+            <ChevronRight size={14} aria-hidden="true" />
+            <span>Giving</span>
+          </div>
+          <h1>Give with a Cheerful Heart</h1>
+          <blockquote className="fhbc-give-verse-quote">
+            “Each one must give as he has decided in his heart, not reluctantly or under compulsion,
+            for God loves a cheerful giver.”
+          </blockquote>
+          <cite className="fhbc-give-verse-cite">2 Corinthians 9:7</cite>
+        </div>
+        <svg
+          className="fhbc-give-hero-curve"
+          viewBox="0 0 1440 54"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path d="M0,18 C420,54 1020,54 1440,12 L1440,54 L0,54 Z" fill="#f4f5f7" />
+        </svg>
+      </section>
+
+      <section className="fhbc-container fhbc-give-shell">
+        <div className="fhbc-give-main-grid">
+          <aside className="fhbc-give-left-rail" aria-label="Giving navigation and mission">
+            <div className="fhbc-give-options-card">
+              <div className="fhbc-give-options-head">
+                <Heart size={18} aria-hidden="true" />
+                <h2>Giving Options</h2>
+              </div>
+              <nav className="fhbc-give-options-nav" aria-label="Giving methods">
+                <button
+                  type="button"
+                  className={`fhbc-give-option-btn ${activeTab === 'online' ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab('online')}
+                >
+                  <CreditCard size={18} aria-hidden="true" />
+                  <span>Online Giving</span>
+                </button>
+                <button
+                  type="button"
+                  className={`fhbc-give-option-btn ${activeTab === 'bank' ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab('bank')}
+                >
+                  <Landmark size={18} aria-hidden="true" />
+                  <span>Bank Transfer</span>
+                </button>
+                <button
+                  type="button"
+                  className={`fhbc-give-option-btn ${activeTab === 'mobile' ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab('mobile')}
+                >
+                  <Smartphone size={18} aria-hidden="true" />
+                  <span>Mobile Money</span>
+                </button>
+                <button
+                  type="button"
+                  className={`fhbc-give-option-btn ${activeTab === 'in_person' ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab('in_person')}
+                >
+                  <Users size={18} aria-hidden="true" />
+                  <span>Give in Person</span>
+                </button>
+                <button
+                  type="button"
+                  className={`fhbc-give-option-btn ${activeTab === 'faqs' ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab('faqs')}
+                >
+                  <HelpCircle size={18} aria-hidden="true" />
+                  <span>Giving FAQs</span>
+                </button>
+              </nav>
+            </div>
+
+            <div className="fhbc-give-mission-card">
+              <div className="fhbc-give-mission-head">
+                <span className="fhbc-give-mission-icon" aria-hidden="true">
+                  <Target size={20} />
+                </span>
+                <h3>Our Mission</h3>
+              </div>
+              <p>
+                To build a vibrant church, transform lives and advance the Kingdom of God across our
+                branches and communities.
+              </p>
+              <Link to="/about" className="fhbc-give-mission-btn">
+                <span>Learn More</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            </div>
+          </aside>
+
+          <div className="fhbc-give-center-card">
+            {activeTab === 'online' && (
+              <>
+                <div className="fhbc-give-center-head">
+                  <span className="fhbc-give-center-badge" aria-hidden="true">
+                    <CreditCard size={24} />
+                  </span>
+                  <div>
+                    <h2>Make a Donation</h2>
+                    <p>
+                      {data.cms.giving.introText ||
+                        'Your generous giving helps us spread the Gospel, support our ministries, and bless our community.'}
+                    </p>
+                  </div>
+                </div>
+
+                {receipt ? (
+                  <div className="fhbc-give-receipt" role="status">
+                    <div className="fhbc-give-receipt-top">
+                      <span className="fhbc-give-receipt-icon" aria-hidden="true">
+                        <CheckCircle2 size={24} />
+                      </span>
+                      <div>
+                        <h3>Thank you for your generous gift</h3>
+                        <p>
+                          Your giving record has been registered and a confirmation summary has been
+                          prepared for {receipt.donor_name}.
+                        </p>
+                      </div>
+                    </div>
+
+                    <dl className="fhbc-give-receipt-grid">
+                      <div>
+                        <dt>Receipt Reference</dt>
+                        <dd className="tabular-nums">{receipt.receipt_code}</dd>
+                      </div>
+                      <div>
+                        <dt>Gift Amount</dt>
+                        <dd className="tabular-nums">
+                          {formatGivingCurrency(receipt.amount, receipt.currency_code)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Fund Designation</dt>
+                        <dd>{receipt.fund_name}</dd>
+                      </div>
+                      <div>
+                        <dt>Method</dt>
+                        <dd>
+                          {receipt.payment_method === 'mobile_money'
+                            ? 'Mobile Money'
+                            : receipt.payment_method === 'bank_transfer'
+                              ? 'Bank Transfer'
+                              : 'Card Giving Intent'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Campus</dt>
+                        <dd>{receipt.branch_name || 'Central Church Fund'}</dd>
+                      </div>
+                      <div>
+                        <dt>Status</dt>
+                        <dd>{receipt.status === 'recorded' ? 'Confirmed' : 'Pending Verification'}</dd>
+                      </div>
+                    </dl>
+
+                    <div
+                      className={`fhbc-give-email-status ${
+                        emailDispatching
+                          ? 'is-sending'
+                          : emailDispatch?.ok
+                            ? 'is-sent'
+                            : 'is-notice'
+                      }`}
+                    >
+                      <Mail size={16} aria-hidden="true" />
+                      <div className="fhbc-give-email-status-copy">
+                        <strong>
+                          {emailDispatching
+                            ? 'Sending email receipt confirmation...'
+                            : emailDispatch?.ok
+                              ? `Email receipt sent${emailDispatch.maskedEmail ? ` to ${emailDispatch.maskedEmail}` : ''}`
+                              : emailDispatch?.emailStatus === 'demo_mode' ||
+                                  emailDispatch?.emailStatus === 'provider_unconfigured'
+                                ? 'Instant receipt ready below'
+                                : 'Automatic email delivery could not complete'}
+                        </strong>
+                        <p>
+                          {emailDispatching
+                            ? `Preparing your giving summary for ${receipt.donor_email_masked || 'your email address'}.`
+                            : emailDispatch?.message ||
+                              'Your gift reference is saved. Download a copy for your personal records.'}
+                        </p>
+                      </div>
+                      {!emailDispatching && emailDispatch?.emailStatus === 'failed' && (
+                        <button
+                          type="button"
+                          onClick={handleRetryEmailReceipt}
+                          className="fhbc-give-copy-btn"
+                        >
+                          Retry Email
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="fhbc-give-receipt-actions">
+                      <button
+                        type="button"
+                        onClick={handleDownloadReceipt}
+                        className="fhbc-give-secondary-link"
+                      >
+                        <Download size={15} aria-hidden="true" />
+                        <span>Download Receipt</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResetReceipt}
+                        className="fhbc-give-submit-btn"
+                      >
+                        <Heart size={16} aria-hidden="true" />
+                        <span>Make Another Gift</span>
+                      </button>
+                      <Link to="/auth" className="fhbc-give-secondary-link">
+                        <span>View Member Portal</span>
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <form className="fhbc-give-form" onSubmit={handleDonationSubmit} noValidate>
+                    {errorMessage && (
+                      <div className="fhbc-contact-error" role="alert">
+                        {errorMessage}
+                      </div>
+                    )}
+
+                    <div className="fhbc-give-presets" role="group" aria-label="Preset gift amounts">
+                      {GIVING_PRESET_AMOUNTS.map(amount => {
+                        const isSelected = selectedPreset === amount;
+                        return (
+                          <button
+                            key={amount}
+                            type="button"
+                            className={`fhbc-give-preset-btn ${isSelected ? 'is-selected' : ''}`}
+                            onClick={() => handlePresetClick(amount)}
+                          >
+                            {isSelected && (
+                              <span className="fhbc-give-preset-check" aria-hidden="true">
+                                <Check size={11} strokeWidth={3} />
+                              </span>
+                            )}
+                            <strong className="tabular-nums">${amount}</strong>
+                            <span>USD</span>
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        className={`fhbc-give-preset-btn ${selectedPreset === 'other' ? 'is-selected' : ''}`}
+                        onClick={() => handlePresetClick('other')}
+                      >
+                        {selectedPreset === 'other' && (
+                          <span className="fhbc-give-preset-check" aria-hidden="true">
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                        )}
+                        <strong>Other</strong>
+                        <span>USD</span>
+                      </button>
+                    </div>
+
+                    <div className="fhbc-give-amount-fund-row">
+                      <label className="fhbc-give-field">
+                        <span>Custom Amount (USD)</span>
+                        <div className="fhbc-give-currency-input">
+                          <span aria-hidden="true">$</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={customAmountInput}
+                            onChange={e => handleCustomAmountChange(e.target.value)}
+                            placeholder="25.00"
+                            className="tabular-nums"
+                          />
+                        </div>
+                      </label>
+
+                      <label className="fhbc-give-field">
+                        <span>Fund Designation</span>
+                        <select value={fundName} onChange={e => setFundName(e.target.value)}>
+                          {activeFunds.map(fund => (
+                            <option key={fund.id} value={fund.name}>
+                              {fund.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="fhbc-give-methods-block">
+                      <span className="fhbc-give-block-label">Payment Method</span>
+                      <div className="fhbc-give-methods-grid">
+                        <button
+                          type="button"
+                          className={`fhbc-give-method-card ${paymentMethod === 'card' ? 'is-selected' : ''}`}
+                          onClick={() => setPaymentMethod('card')}
+                        >
+                          <span className="fhbc-give-method-radio" aria-hidden="true">
+                            {paymentMethod === 'card' && <Check size={10} strokeWidth={3} />}
+                          </span>
+                          <CreditCard size={20} aria-hidden="true" />
+                          <strong>Card</strong>
+                          <small>(Visa, MasterCard)</small>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`fhbc-give-method-card ${paymentMethod === 'mobile_money' ? 'is-selected' : ''}`}
+                          onClick={() => setPaymentMethod('mobile_money')}
+                        >
+                          <span className="fhbc-give-method-radio" aria-hidden="true">
+                            {paymentMethod === 'mobile_money' && <Check size={10} strokeWidth={3} />}
+                          </span>
+                          <Smartphone size={20} aria-hidden="true" />
+                          <strong>Mobile Money</strong>
+                          <small>(Airtel, Orange)</small>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`fhbc-give-method-card ${paymentMethod === 'bank_transfer' ? 'is-selected' : ''}`}
+                          onClick={() => setPaymentMethod('bank_transfer')}
+                        >
+                          <span className="fhbc-give-method-radio" aria-hidden="true">
+                            {paymentMethod === 'bank_transfer' && <Check size={10} strokeWidth={3} />}
+                          </span>
+                          <Landmark size={20} aria-hidden="true" />
+                          <strong>Bank Transfer</strong>
+                          <small>(Direct Deposit)</small>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled
+                          className="fhbc-give-method-card is-disabled"
+                          title="PayPal integration coming soon"
+                        >
+                          <span className="fhbc-give-method-radio" aria-hidden="true" />
+                          <Globe size={20} aria-hidden="true" />
+                          <strong>PayPal</strong>
+                          <small>(Coming Soon)</small>
+                        </button>
+                      </div>
+                    </div>
+
+                    {paymentMethod === 'card' ? (
+                      <div className="fhbc-give-method-info">
+                        <ShieldCheck size={17} aria-hidden="true" />
+                        <p>
+                          Online card commitments issue an instant church giving receipt without
+                          collecting or storing raw card details on this page. Registered members can
+                          also complete online gifts inside the{' '}
+                          <Link to="/auth">SCMS Member Portal</Link>.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="fhbc-give-method-details-box">
+                        <div className="fhbc-give-method-details-head">
+                          <strong>
+                            {paymentMethod === 'mobile_money'
+                              ? 'Verified Mobile Money Channels'
+                              : 'Verified Church Bank Accounts'}
+                          </strong>
+                          <span>Send your transfer, then submit below for a receipt</span>
+                        </div>
+                        {methodInstructionList.length > 0 ? (
+                          <div className="fhbc-give-mini-channels">
+                            {methodInstructionList.map(ch => (
+                              <div className="fhbc-give-mini-channel" key={ch.id}>
+                                <div>
+                                  <strong>{ch.title}</strong>
+                                  {ch.account_label && <span>{ch.account_label}</span>}
+                                  {ch.details && <code className="tabular-nums">{ch.details}</code>}
+                                </div>
+                                {ch.details && (
+                                  <button
+                                    type="button"
+                                    className="fhbc-give-copy-btn"
+                                    onClick={() => void handleCopyText(ch.id, ch.details)}
+                                  >
+                                    {copiedKey === ch.id ? (
+                                      <>
+                                        <Check size={13} aria-hidden="true" />
+                                        <span>Copied</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy size={13} aria-hidden="true" />
+                                        <span>Copy</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="fhbc-give-empty-note">
+                            Official {paymentMethod === 'mobile_money' ? 'Mobile Money' : 'Bank'} details
+                            can be obtained from the Church Finance Office at{' '}
+                            <Link to="/contact">Contact Us</Link>.
+                          </p>
+                        )}
+                        <label className="fhbc-give-field">
+                          <span>
+                            {paymentMethod === 'mobile_money'
+                              ? 'Transaction / MoMo Reference (Optional)'
+                              : 'Bank Transfer / Deposit Reference (Optional)'}
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={100}
+                            value={paymentReference}
+                            onChange={e => setPaymentReference(e.target.value)}
+                            placeholder="e.g. TXN-948201"
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    <div className="fhbc-give-donor-grid">
+                      <label className="fhbc-give-field">
+                        <span>Full Name *</span>
+                        <input
+                          type="text"
+                          required
+                          maxLength={120}
+                          autoComplete="name"
+                          value={donorName}
+                          onChange={e => setDonorName(e.target.value)}
+                          placeholder="e.g. John Doe"
+                        />
+                      </label>
+                      <label className="fhbc-give-field">
+                        <span>Email Address *</span>
+                        <input
+                          type="email"
+                          required
+                          maxLength={160}
+                          autoComplete="email"
+                          value={donorEmail}
+                          onChange={e => setDonorEmail(e.target.value)}
+                          placeholder="you@example.com"
+                        />
+                      </label>
+                      <label className="fhbc-give-field">
+                        <span>Phone Number (Optional)</span>
+                        <input
+                          type="tel"
+                          maxLength={40}
+                          autoComplete="tel"
+                          value={donorPhone}
+                          onChange={e => setDonorPhone(e.target.value)}
+                          placeholder="+232 76 000 000"
+                        />
+                      </label>
+                      <label className="fhbc-give-field">
+                        <span>Campus / Branch</span>
+                        <select value={branchId} onChange={e => setBranchId(e.target.value)}>
+                          <option value="">Central Church Fund</option>
+                          {activeBranches.map(branch => (
+                            <option key={branch.id} value={branch.id}>
+                              {branch.name}
+                              {branch.city ? ` — ${branch.city}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className="fhbc-give-field">
+                      <span>Prayer Note or Dedication (Optional)</span>
+                      <input
+                        type="text"
+                        maxLength={500}
+                        value={note}
+                        onChange={e => setNote(e.target.value)}
+                        placeholder="Optional message for our stewardship team"
+                      />
+                    </label>
+
+                    <label className="fhbc-give-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={isPublicRecognition}
+                        onChange={e => setIsPublicRecognition(e.target.checked)}
+                      />
+                      <span>Show my name and gift in the Recent Donors fellowship strip</span>
+                    </label>
+
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="fhbc-give-submit-btn"
+                    >
+                      <Heart size={16} aria-hidden="true" />
+                      <span>
+                        {submitting
+                          ? 'Processing Gift...'
+                          : `Donate Now (${displayAmountLabel})`}
+                      </span>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </button>
+
+                    <p className="fhbc-give-security-line">
+                      <Lock size={13} aria-hidden="true" />
+                      <span>Your information is secure and protected</span>
+                    </p>
+                  </form>
+                )}
+              </>
+            )}
+
+            {activeTab === 'bank' && (
+              <div className="fhbc-give-panel-tab">
+                <div className="fhbc-give-center-head">
+                  <span className="fhbc-give-center-badge" aria-hidden="true">
+                    <Landmark size={24} />
+                  </span>
+                  <div>
+                    <h2>Direct Bank Transfer</h2>
+                    <p>
+                      Transfer your tithe, offering, or missions support directly into a verified
+                      Faith Healing Bible Church account.
+                    </p>
+                  </div>
+                </div>
+
+                {resolvedBankList.length > 0 ? (
+                  <div className="fhbc-give-channel-list">
+                    {resolvedBankList.map(channel => (
+                      <article className="fhbc-give-channel-card" key={channel.id}>
+                        <div className="fhbc-give-channel-head">
+                          <div>
+                            <h3>{channel.title}</h3>
+                            {channel.account_label && <strong>{channel.account_label}</strong>}
+                          </div>
+                          {channel.details && (
+                            <button
+                              type="button"
+                              className="fhbc-give-copy-btn"
+                              onClick={() => void handleCopyText(channel.id, channel.details)}
+                            >
+                              {copiedKey === channel.id ? (
+                                <>
+                                  <Check size={14} aria-hidden="true" />
+                                  <span>Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy size={14} aria-hidden="true" />
+                                  <span>Copy Details</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                        {channel.details && (
+                          <code className="fhbc-give-channel-code tabular-nums">{channel.details}</code>
+                        )}
+                        {channel.instructions && <p>{channel.instructions}</p>}
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="fhbc-give-empty-box">
+                    <ShieldCheck size={22} aria-hidden="true" />
+                    <div>
+                      <strong>Bank account details are published by church leadership</strong>
+                      <p>
+                        No direct bank channel is currently published here. You can still submit a
+                        Bank Transfer commitment in the Online Giving tab or contact the Church
+                        Finance Office.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="fhbc-give-panel-actions">
+                  <button
+                    type="button"
+                    className="fhbc-give-submit-btn"
+                    onClick={() => {
+                      setPaymentMethod('bank_transfer');
+                      setActiveTab('online');
+                    }}
+                  >
+                    <span>Record a Bank Transfer Receipt</span>
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'mobile' && (
+              <div className="fhbc-give-panel-tab">
+                <div className="fhbc-give-center-head">
+                  <span className="fhbc-give-center-badge" aria-hidden="true">
+                    <Smartphone size={24} />
+                  </span>
+                  <div>
+                    <h2>Mobile Money Giving</h2>
+                    <p>
+                      Give swiftly from your mobile wallet using our verified Orange Money, Airtel
+                      Money, or mobile merchant channels.
+                    </p>
+                  </div>
+                </div>
+
+                {resolvedMobileList.length > 0 ? (
+                  <div className="fhbc-give-channel-list">
+                    {resolvedMobileList.map(channel => (
+                      <article className="fhbc-give-channel-card" key={channel.id}>
+                        <div className="fhbc-give-channel-head">
+                          <div>
+                            <h3>{channel.title}</h3>
+                            {channel.account_label && <strong>{channel.account_label}</strong>}
+                          </div>
+                          {channel.details && (
+                            <button
+                              type="button"
+                              className="fhbc-give-copy-btn"
+                              onClick={() => void handleCopyText(channel.id, channel.details)}
+                            >
+                              {copiedKey === channel.id ? (
+                                <>
+                                  <Check size={14} aria-hidden="true" />
+                                  <span>Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy size={14} aria-hidden="true" />
+                                  <span>Copy Code</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                        {channel.details && (
+                          <code className="fhbc-give-channel-code tabular-nums">{channel.details}</code>
+                        )}
+                        {channel.instructions && <p>{channel.instructions}</p>}
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="fhbc-give-empty-box">
+                    <Smartphone size={22} aria-hidden="true" />
+                    <div>
+                      <strong>Mobile Money details are verified before publishing</strong>
+                      <p>
+                        Record a Mobile Money gift in the Online Giving tab or contact the Church
+                        Office for approved merchant numbers.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="fhbc-give-panel-actions">
+                  <button
+                    type="button"
+                    className="fhbc-give-submit-btn"
+                    onClick={() => {
+                      setPaymentMethod('mobile_money');
+                      setActiveTab('online');
+                    }}
+                  >
+                    <span>Confirm a Mobile Money Gift</span>
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'in_person' && (
+              <div className="fhbc-give-panel-tab">
+                <div className="fhbc-give-center-head">
+                  <span className="fhbc-give-center-badge" aria-hidden="true">
+                    <Users size={24} />
+                  </span>
+                  <div>
+                    <h2>Give in Person</h2>
+                    <p>
+                      Bring your tithes and offerings during any weekly Sunday or midweek worship
+                      gathering at a Faith Healing Bible Church campus near you.
+                    </p>
+                  </div>
+                </div>
+
+                {activeBranches.length > 0 ? (
+                  <div className="fhbc-give-campus-list">
+                    {activeBranches.slice(0, 6).map(branch => {
+                      const branchSchedules = data.serviceSchedules.filter(
+                        s => s.branch_id === branch.id
+                      );
+                      return (
+                        <article className="fhbc-give-campus-card" key={branch.id}>
+                          <div className="fhbc-give-campus-info">
+                            <h3>{branch.name}</h3>
+                            {(branch.address || branch.city) && (
+                              <p>
+                                <MapPin size={14} aria-hidden="true" />
+                                <span>
+                                  {[branch.address, branch.city].filter(Boolean).join(', ')}
+                                </span>
+                              </p>
+                            )}
+                            {branchSchedules.length > 0 && (
+                              <p>
+                                <Clock3 size={14} aria-hidden="true" />
+                                <span>
+                                  {branchSchedules
+                                    .slice(0, 2)
+                                    .map(s => `${s.day_of_week} ${s.start_time}`)
+                                    .join(' · ')}
+                                </span>
+                              </p>
+                            )}
+                          </div>
+                          <Link
+                            to={`/locations/${encodeURIComponent(branch.id)}`}
+                            className="fhbc-text-link"
+                          >
+                            <span>View Campus</span>
+                            <ArrowRight size={14} aria-hidden="true" />
+                          </Link>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="fhbc-give-empty-box">
+                    <Church size={22} aria-hidden="true" />
+                    <div>
+                      <strong>Join us at Sunday Worship</strong>
+                      <p>
+                        Offering boxes and ushers are available at all worship services across every
+                        district congregation.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="fhbc-give-panel-actions">
+                  <Link to="/locations" className="fhbc-give-secondary-link">
+                    <span>Browse All Campuses &amp; Service Times</span>
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'faqs' && (
+              <div className="fhbc-give-panel-tab">
+                <div className="fhbc-give-center-head">
+                  <span className="fhbc-give-center-badge" aria-hidden="true">
+                    <HelpCircle size={24} />
+                  </span>
+                  <div>
+                    <h2>Giving Frequently Asked Questions</h2>
+                    <p>
+                      Clear answers about stewardship, online receipts, and verified church giving
+                      accounts.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="fhbc-give-faq-list">
+                  {GIVING_FAQS.map(item => {
+                    const isOpen = openFaqId === item.id;
+                    return (
+                      <div className={`fhbc-give-faq-item ${isOpen ? 'is-open' : ''}`} key={item.id}>
+                        <button
+                          type="button"
+                          className="fhbc-give-faq-trigger"
+                          aria-expanded={isOpen}
+                          onClick={() => setOpenFaqId(isOpen ? '' : item.id)}
+                        >
+                          <span>{item.question}</span>
+                          <ChevronDown size={17} aria-hidden="true" />
+                        </button>
+                        {isOpen && <p className="fhbc-give-faq-answer">{item.answer}</p>}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="fhbc-give-panel-actions">
+                  <Link to="/portal/giving" className="fhbc-give-secondary-link">
+                    <span>Member Giving History in SCMS Portal</span>
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <aside className="fhbc-give-right-rail" aria-label="Sanctuary and giving impact">
+            <figure className="fhbc-give-photo-card">
+              <img
+                src={locationsHeroCampusImg}
+                alt="Faith Healing Bible Church sanctuary campus"
+                referrerPolicy="no-referrer"
+              />
+            </figure>
+
+            <div className="fhbc-give-impact-card">
+              <div className="fhbc-give-impact-head">
+                <TrendingUp size={20} aria-hidden="true" />
+                <h2>Giving Impact</h2>
+              </div>
+              <ul className="fhbc-give-impact-list">
+                <li>
+                  <CheckCircle2 size={17} aria-hidden="true" />
+                  <span>Supports our worship services</span>
+                </li>
+                <li>
+                  <CheckCircle2 size={17} aria-hidden="true" />
+                  <span>Funds our outreach programs</span>
+                </li>
+                <li>
+                  <CheckCircle2 size={17} aria-hidden="true" />
+                  <span>Helps the needy in our community</span>
+                </li>
+                <li>
+                  <CheckCircle2 size={17} aria-hidden="true" />
+                  <span>Builds God&apos;s kingdom together</span>
+                </li>
+              </ul>
+              {data.cms.giving.verifiedNotice && (
+                <div className="fhbc-give-verified-note">
+                  <ShieldCheck size={15} aria-hidden="true" />
+                  <span>{data.cms.giving.verifiedNotice}</span>
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+
+        <div className="fhbc-give-bottom-grid">
+          <section className="fhbc-give-donors-card" aria-label="Recent donors">
+            <div className="fhbc-give-donors-head">
+              <div>
+                <Users size={18} aria-hidden="true" />
+                <h2>Recent Donors</h2>
+              </div>
+              <button
+                type="button"
+                className="fhbc-give-view-all-btn"
+                onClick={() => setDonorsModalOpen(true)}
+              >
+                <span>View All</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="fhbc-give-donors-strip">
+              {topRecentDonors.map(donor => (
+                <div className="fhbc-give-donor-item" key={donor.id}>
+                  <span className="fhbc-give-donor-avatar" aria-hidden="true">
+                    {donor.initials}
+                  </span>
+                  <strong title={donor.display_name}>{donor.display_name}</strong>
+                  <span className="tabular-nums">
+                    {formatGivingCurrency(donor.amount, donor.currency_code)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="fhbc-give-scripture-card" aria-label="Giving scripture">
+            <div className="fhbc-give-scripture-copy">
+              <span className="fhbc-give-quote-mark" aria-hidden="true">
+                “
+              </span>
+              <p>God loves a cheerful giver.”</p>
+              <span>2 Corinthians 9:7</span>
+            </div>
+            <svg
+              className="fhbc-give-bible-art"
+              viewBox="0 0 210 130"
+              fill="none"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="fhbcBiblePageLeft" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#fffdf9" />
+                  <stop offset="100%" stopColor="#efe5d3" />
+                </linearGradient>
+                <linearGradient id="fhbcBiblePageRight" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#fffaf0" />
+                  <stop offset="100%" stopColor="#e8dac1" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M12 106 L104 94 L198 106 L192 120 L104 110 L16 120 Z"
+                fill="#c49a55"
+                opacity="0.35"
+              />
+              <path
+                d="M24 34 Q68 20 104 42 L104 106 Q66 86 14 102 Z"
+                fill="url(#fhbcBiblePageLeft)"
+                stroke="#d6c5a7"
+                strokeWidth="1.5"
+              />
+              <path
+                d="M104 42 Q140 20 184 34 L196 102 Q144 86 104 106 Z"
+                fill="url(#fhbcBiblePageRight)"
+                stroke="#d6c5a7"
+                strokeWidth="1.5"
+              />
+              <path
+                d="M36 52 Q68 43 96 56 M33 65 Q68 56 96 68 M30 78 Q68 69 96 80"
+                stroke="#b7a382"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                opacity="0.65"
+              />
+              <path
+                d="M112 56 Q142 43 174 52 M112 68 Q142 56 177 65 M112 80 Q142 69 180 78"
+                stroke="#b7a382"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                opacity="0.65"
+              />
+              <path
+                d="M104 42 L104 122 L99 116 L94 122 L94 98"
+                fill="#b52d35"
+                opacity="0.88"
+              />
+            </svg>
+          </section>
+
+          <section className="fhbc-give-help-card" aria-label="Giving support">
+            <div className="fhbc-give-help-head">
+              <span className="fhbc-give-help-icon" aria-hidden="true">
+                <Headphones size={22} />
+              </span>
+              <div>
+                <h2>Need Help?</h2>
+                <p>Our support team is here to help.</p>
+              </div>
+            </div>
+            <Link to="/contact" className="fhbc-give-help-btn">
+              <span>Contact Us</span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </Link>
+          </section>
+        </div>
+      </section>
+
+      {donorsModalOpen && (
+        <div
+          className="fhbc-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fhbc-donors-modal-title"
+          onClick={event => {
+            if (event.target === event.currentTarget) setDonorsModalOpen(false);
+          }}
+        >
+          <div className="fhbc-give-donors-modal">
+            <div className="fhbc-give-donors-modal-head">
+              <div>
+                <span className="fhbc-eyebrow">STEWARDSHIP FELLOWSHIP</span>
+                <h3 id="fhbc-donors-modal-title">Recent Supporters</h3>
+              </div>
+              <button
+                type="button"
+                className="fhbc-modal-close"
+                aria-label="Close recent donors dialog"
+                onClick={() => setDonorsModalOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="fhbc-give-donors-modal-list">
+              {recentDonors.length > 0 ? (
+                recentDonors.map(donor => (
+                  <div className="fhbc-give-donors-modal-row" key={donor.id}>
+                    <div className="fhbc-give-donors-modal-person">
+                      <span className="fhbc-give-donor-avatar" aria-hidden="true">
+                        {donor.initials}
+                      </span>
+                      <div>
+                        <strong>{donor.display_name}</strong>
+                        <span>{donor.fund_name}</span>
+                      </div>
+                    </div>
+                    <strong className="fhbc-give-donors-modal-amt tabular-nums">
+                      {formatGivingCurrency(donor.amount, donor.currency_code)}
+                    </strong>
+                  </div>
+                ))
+              ) : (
+                <p className="fhbc-give-empty-note">No public gifts recorded yet.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+
+const NEWS_FILTER_TABS = [
+  { id: 'all', label: 'All News', icon: 'all' as const },
+  { id: 'Announcement', label: 'Announcements', icon: 'announcement' as const },
+  { id: 'Event', label: 'Events', icon: 'event' as const },
+  { id: 'Ministry Update', label: 'Ministry Updates', icon: 'ministry' as const },
+  { id: 'General', label: 'General', icon: 'general' as const },
+  { id: 'Community', label: 'Community', icon: 'community' as const }
+] as const;
+
+type NewsCategoryFilter = (typeof NEWS_FILTER_TABS)[number]['id'];
+type NewsSortOption = 'latest' | 'oldest' | 'most_viewed';
+
+const STARTER_NEWS_ITEMS: PublicWebsiteNewsItem[] = [
+  {
+    id: 'starter-news-1',
+    title: 'Sunday Service — 8:00 AM and 10:30 AM',
+    category: 'Announcement',
+    published_date: '2026-11-23',
+    summary:
+      'Join us this Sunday for a powerful time of worship, the Word, and fellowship. All are welcome!',
+    body:
+      'We gather every Sunday morning at 8:00 AM and 10:30 AM across our sanctuaries and online livestream for Spirit-led worship, Christ-centered preaching, and warm fellowship. Children’s church check-in opens 20 minutes before each service, and prayer ministers are available at the close of every gathering.',
+    image_url: aboutChurchImg,
+    views_count: 1240,
+    is_published: true
+  },
+  {
+    id: 'starter-news-2',
+    title: 'Church Fellowship Lunch',
+    category: 'Event',
+    published_date: '2026-11-20',
+    summary:
+      'All members and visitors are invited to our fellowship lunch after the second service in the church hall.',
+    body:
+      'Immediately following the 10:30 AM worship service, our hospitality and women’s fellowship teams will host a shared family lunch in the main fellowship hall. Visitors and first-time guests dine free, and table hosts will be present to introduce ministry groups and campus leaders.',
+    image_url: socialGroupGeneralImg,
+    views_count: 856,
+    is_published: true
+  },
+  {
+    id: 'starter-news-3',
+    title: 'Youth Conference 2026',
+    category: 'Ministry Update',
+    published_date: '2026-11-18',
+    summary:
+      'Our annual youth conference is scheduled for Dec 5–7, 2026. Register early with your campus youth pastor!',
+    body:
+      'Theme: Dream, Grow, Serve. Students, young adults, and youth leaders from every district branch will convene for three evenings of worship, practical discipleship workshops, and career mentorship panels. Please reserve your seat through the Events page so campus hosts can prepare welcome packets.',
+    image_url: socialGroupYouthImg,
+    views_count: 742,
+    is_published: true
+  },
+  {
+    id: 'starter-news-4',
+    title: 'Church Office Hours',
+    category: 'General',
+    published_date: '2026-11-15',
+    summary:
+      'The church administrative office will be open Monday to Friday, 8:00 AM – 5:00 PM for pastoral visits and records.',
+    body:
+      'Whether you need pastoral counseling appointments, child dedication scheduling, membership certificates, or campus facility inquiries, our administrative staff welcomes visitors Monday through Friday between 8:00 AM and 5:00 PM. You may also submit messages anytime via the Contact Us page.',
+    image_url: locationsHeroCampusImg,
+    views_count: 693,
+    is_published: true
+  },
+  {
+    id: 'starter-news-5',
+    title: 'Community Outreach & Care Drive',
+    category: 'Community',
+    published_date: '2026-11-10',
+    summary:
+      'Our Missions & Benevolence teams are preparing winter food and medical care packs for neighboring families.',
+    body:
+      'In partnership with district outreach volunteers, Faith Healing Bible Church is assembling essential household pantry boxes and mobile wellness kits for families across our host neighborhoods. Donations of non-perishable staples and designated Missions gifts are welcomed throughout the month.',
+    image_url: socialGroupWomenImg,
+    views_count: 518,
+    is_published: true
+  },
+  {
+    id: 'starter-news-6',
+    title: 'Midweek Intercessory Prayer & Bible Study',
+    category: 'Ministry Update',
+    published_date: '2026-11-06',
+    summary:
+      'Gather every Wednesday evening at 6:30 PM in person and online for verse-by-verse Scripture study and prayer.',
+    body:
+      'Midweek service brings the congregation together for concentrated Scripture teaching, small-group encouragement, and intercession for families, local communities, and church missions. Livestream viewers can share prayer requests directly inside the Sermons & Media centre.',
+    image_url: socialGroupMenImg,
+    views_count: 429,
+    is_published: true
+  }
+];
+
+function normalizeNewsCategoryKey(rawCategory: string): NewsCategoryFilter {
+  const lower = String(rawCategory || '').trim().toLowerCase();
+  if (!lower) return 'Announcement';
+  if (lower.includes('event')) return 'Event';
+  if (lower.includes('ministry') || lower.includes('youth') || lower.includes('choir') || lower.includes('update')) {
+    return 'Ministry Update';
+  }
+  if (lower.includes('community') || lower.includes('outreach') || lower.includes('mission')) {
+    return 'Community';
+  }
+  if (lower.includes('general') || lower.includes('office') || lower.includes('notice')) {
+    return 'General';
+  }
+  return 'Announcement';
+}
+
+function resolveNewsCategoryLabel(item: PublicWebsiteNewsItem): string {
+  const raw = String(item.category || '').trim();
+  if (raw) return raw;
+  return normalizeNewsCategoryKey(raw);
+}
+
+function resolveNewsCoverImage(item: PublicWebsiteNewsItem, index: number): string {
+  const safeCustom = sanitizeCmsImageUrl(item.image_url);
+  if (safeCustom) return safeCustom;
+  const cat = normalizeNewsCategoryKey(item.category);
+  const titleLower = item.title.toLowerCase();
+  if (titleLower.includes('youth') || cat === 'Ministry Update') return socialGroupYouthImg;
+  if (cat === 'Event') return socialGroupGeneralImg;
+  if (cat === 'Community') return socialGroupWomenImg;
+  if (cat === 'General') return locationsHeroCampusImg;
+  const fallbackPool = [aboutChurchImg, socialGroupGeneralImg, locationsHeroCampusImg, socialGroupMenImg];
+  return fallbackPool[index % fallbackPool.length];
+}
+
+function formatNewsDateDisplay(rawDate: string): string {
+  if (!rawDate) return 'Recent Update';
+  const parsed = new Date(`${rawDate.slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return rawDate;
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC'
+  });
+}
+
+function NewsFilterIcon({ icon }: { icon: (typeof NEWS_FILTER_TABS)[number]['icon'] }) {
+  if (icon === 'announcement') return <Bell size={15} aria-hidden="true" />;
+  if (icon === 'event') return <CalendarDays size={15} aria-hidden="true" />;
+  if (icon === 'ministry') return <Users size={15} aria-hidden="true" />;
+  if (icon === 'general') return <FileText size={15} aria-hidden="true" />;
+  if (icon === 'community') return <HeartHandshake size={15} aria-hidden="true" />;
+  return <Layers size={15} aria-hidden="true" />;
+}
+
+function NewsPage({ data }: { data: PublicChurchData }) {
+  const [selectedCategory, setSelectedCategory] = useState<NewsCategoryFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<NewsSortOption>('latest');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
+  const [viewCounts, setViewCounts] = useState<Record<string, number>>({});
+
+  const [subscribeEmail, setSubscribeEmail] = useState('');
+  const [subscribing, setSubscribing] = useState(false);
+  const [subscribeError, setSubscribeError] = useState<string | null>(null);
+  const [subscribeSuccess, setSubscribeSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getPublicNewsViewCounts().then(counts => {
+      if (active) setViewCounts(counts);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const publishedCmsNews = data.cms.newsItems.filter(
+    item => item.is_published !== false && item.title.trim().length > 0
+  );
+  const isUsingStarterNews = publishedCmsNews.length === 0;
+  const sourceNews = isUsingStarterNews ? STARTER_NEWS_ITEMS : publishedCmsNews;
+
+  const getArticleViews = (item: PublicWebsiteNewsItem): number => {
+    const dbViews = viewCounts[item.id];
+    const baseViews = typeof item.views_count === 'number' ? item.views_count : 120;
+    return typeof dbViews === 'number' && dbViews > baseViews ? dbViews : Math.max(baseViews, dbViews || 0);
+  };
+
+  const filteredNews = sourceNews
+    .filter(item => {
+      if (selectedCategory !== 'all' && normalizeNewsCategoryKey(item.category) !== selectedCategory) {
+        return false;
+      }
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.summary.toLowerCase().includes(q) ||
+        item.body.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+      );
+    })
+    .slice()
+    .sort((a, b) => {
+      if (sortBy === 'most_viewed') {
+        return getArticleViews(b) - getArticleViews(a);
+      }
+      const dateA = a.published_date || '1970-01-01';
+      const dateB = b.published_date || '1970-01-01';
+      return sortBy === 'oldest' ? dateA.localeCompare(dateB) : dateB.localeCompare(dateA);
+    });
+
+  const itemsPerPage = 4;
+  const totalPages = Math.max(1, Math.ceil(filteredNews.length / itemsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedNews = filteredNews.slice((safePage - 1) * itemsPerPage, safePage * itemsPerPage);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedCategory, searchQuery, sortBy]);
+
+  useEffect(() => {
+    if (!selectedArticleId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedArticleId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedArticleId]);
+
+  const selectedArticle =
+    sourceNews.find(item => item.id === selectedArticleId) || null;
+
+  const handleOpenArticle = async (item: PublicWebsiteNewsItem) => {
+    setSelectedArticleId(item.id);
+    const currentViews = getArticleViews(item);
+    setViewCounts(prev => ({ ...prev, [item.id]: currentViews + 1 }));
+    const persisted = await incrementPublicNewsView(item.id);
+    if (persisted > currentViews) {
+      setViewCounts(prev => ({ ...prev, [item.id]: persisted }));
+    }
+  };
+
+  const handleSubscribe = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (subscribing) return;
+    setSubscribeError(null);
+    setSubscribeSuccess(null);
+    setSubscribing(true);
+    try {
+      const res = await subscribeToChurchNews(subscribeEmail);
+      setSubscribeSuccess(
+        res.already_subscribed
+          ? `${res.masked_email} is already subscribed to church updates.`
+          : `Subscribed! Church updates will be sent to ${res.masked_email}.`
+      );
+      setSubscribeEmail('');
+    } catch (err: any) {
+      setSubscribeError(err?.message || 'Please enter a valid email address.');
+    } finally {
+      setSubscribing(false);
+    }
+  };
+
+  const nowMs = Date.now();
+  const upcomingEvents = data.events
+    .filter(evt => evt.status !== 'cancelled')
+    .filter(evt => {
+      const startMs = new Date(evt.start_time).getTime();
+      return !Number.isNaN(startMs) && startMs >= nowMs - 3600 * 1000;
+    })
+    .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())
+    .slice(0, 3);
+
+  const heroBg =
+    sanitizeCmsImageUrl(data.cms.homeHero.backgroundImageUrl) || locationsHeroCampusImg;
+  const pageSubtitle =
+    data.cms.pageSubtitles?.['/news'] ||
+    'Stay informed, get involved, and be part of our church family.';
+
+  return (
+    <main className="fhbc-news-page">
+      <section className="fhbc-news-hero">
+        <img
+          src={heroBg}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="fhbc-news-hero-bg"
+        />
+        <div className="fhbc-news-hero-scrim" aria-hidden="true" />
+        <div className="fhbc-container fhbc-news-hero-inner">
+          <div className="fhbc-breadcrumb">
+            <Link to="/">Home</Link>
+            <ChevronRight size={14} aria-hidden="true" />
+            <span>News</span>
+          </div>
+          <h1>Church News &amp; Announcements</h1>
+          <p className="fhbc-news-hero-subtitle">{pageSubtitle}</p>
+          <span className="fhbc-news-hero-accent" aria-hidden="true" />
+        </div>
+      </section>
+
+      <section className="fhbc-container fhbc-news-shell">
+        <div className="fhbc-news-toolbar">
+          <div className="fhbc-news-tabs" role="tablist" aria-label="News categories">
+            {NEWS_FILTER_TABS.map(tab => {
+              const isActive = selectedCategory === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`fhbc-news-tab-btn ${isActive ? 'is-active' : ''}`}
+                  onClick={() => setSelectedCategory(tab.id)}
+                >
+                  <NewsFilterIcon icon={tab.icon} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="fhbc-news-controls">
+            <label className="fhbc-news-search-box">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Search news..."
+                aria-label="Search church news and announcements"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="fhbc-news-search-clear"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery('')}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </label>
+
+            <label className="fhbc-news-sort-box">
+              <span>Sort by:</span>
+              <select
+                value={sortBy}
+                onChange={e => setSortBy(e.target.value as NewsSortOption)}
+                aria-label="Sort announcements"
+              >
+                <option value="latest">Latest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="most_viewed">Most Viewed</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div className="fhbc-news-layout">
+          <div className="fhbc-news-feed-column">
+            {pagedNews.length > 0 ? (
+              <div className="fhbc-news-list">
+                {pagedNews.map((item, idx) => {
+                  const thumbSrc = resolveNewsCoverImage(item, idx);
+                  const categoryLabel = resolveNewsCategoryLabel(item);
+                  const dateLabel = formatNewsDateDisplay(item.published_date);
+                  const viewsLabel = formatNewsViewCount(getArticleViews(item));
+
+                  return (
+                    <article className="fhbc-news-card" key={item.id}>
+                      <button
+                        type="button"
+                        className="fhbc-news-card-media"
+                        onClick={() => void handleOpenArticle(item)}
+                        aria-label={`Read ${item.title}`}
+                      >
+                        <img
+                          src={thumbSrc}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          onError={e => {
+                            const target = e.currentTarget;
+                            if (target.src !== locationsHeroCampusImg) {
+                              target.src = locationsHeroCampusImg;
+                            }
+                          }}
+                        />
+                      </button>
+
+                      <div className="fhbc-news-card-body">
+                        <div className="fhbc-news-card-meta">
+                          <div className="fhbc-news-meta-left">
+                            <span className="fhbc-news-category-text">{categoryLabel}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="fhbc-news-date-text tabular-nums">
+                              <CalendarDays size={13} aria-hidden="true" />
+                              <span>{dateLabel}</span>
+                            </span>
+                          </div>
+                          <span className="fhbc-news-views tabular-nums">
+                            <Eye size={14} aria-hidden="true" />
+                            <span>{viewsLabel}</span>
+                          </span>
+                        </div>
+
+                        <h3>
+                          <button
+                            type="button"
+                            className="fhbc-news-title-btn"
+                            onClick={() => void handleOpenArticle(item)}
+                          >
+                            {item.title}
+                          </button>
+                        </h3>
+
+                        <p className="fhbc-news-excerpt">
+                          {item.summary || item.body}
+                        </p>
+
+                        <button
+                          type="button"
+                          className="fhbc-news-read-more"
+                          onClick={() => void handleOpenArticle(item)}
+                        >
+                          <span>Read More</span>
+                          <ArrowRight size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="fhbc-news-empty-card">
+                <Bell size={24} aria-hidden="true" />
+                <h3>No matching announcements found</h3>
+                <p>
+                  Try clearing your search filter or switching to All News to view recent church
+                  updates.
+                </p>
+                <button
+                  type="button"
+                  className="fhbc-give-secondary-link"
+                  onClick={() => {
+                    setSelectedCategory('all');
+                    setSearchQuery('');
+                  }}
+                >
+                  <span>Show All News</span>
+                </button>
+              </div>
+            )}
+
+            {filteredNews.length > itemsPerPage && (
+              <nav className="fhbc-news-pagination" aria-label="News pages">
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map(pageNum => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    aria-current={safePage === pageNum ? 'page' : undefined}
+                    className={`fhbc-news-page-btn tabular-nums ${safePage === pageNum ? 'is-active' : ''}`}
+                    onClick={() => setCurrentPage(pageNum)}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  className="fhbc-news-page-next"
+                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                >
+                  <span>Next</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              </nav>
+            )}
+          </div>
+
+          <aside className="fhbc-news-rail" aria-label="Church updates sidebar">
+            <section className="fhbc-news-links-card" aria-label="Quick Links">
+              <div className="fhbc-news-rail-head">
+                <Bell size={18} aria-hidden="true" />
+                <h2>Quick Links</h2>
+              </div>
+              <nav className="fhbc-news-links-list" aria-label="Church quick navigation">
+                <Link to="/events">
+                  <CalendarDays size={16} aria-hidden="true" />
+                  <span>Upcoming Events</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </Link>
+                <Link to="/ministries">
+                  <Users size={16} aria-hidden="true" />
+                  <span>Ministry Activities</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </Link>
+                <Link to="/media">
+                  <PlayCircle size={16} aria-hidden="true" />
+                  <span>Sermons Archive</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </Link>
+                <Link to="/contact">
+                  <HeartHandshake size={16} aria-hidden="true" />
+                  <span>Prayer Requests</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </Link>
+                <Link to="/contact">
+                  <Mail size={16} aria-hidden="true" />
+                  <span>Contact Us</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </Link>
+              </nav>
+            </section>
+
+            <section className="fhbc-news-events-card" aria-label="Upcoming Events">
+              <div className="fhbc-news-events-head">
+                <div>
+                  <CalendarDays size={18} aria-hidden="true" />
+                  <h2>Upcoming Events</h2>
+                </div>
+                <Link to="/events" className="fhbc-news-view-all">
+                  View All
+                </Link>
+              </div>
+              {upcomingEvents.length > 0 ? (
+                <div className="fhbc-news-events-list">
+                  {upcomingEvents.map(evt => {
+                    const parsedDate = evt.start_time ? new Date(evt.start_time) : null;
+                    const monthShort =
+                      parsedDate && !Number.isNaN(parsedDate.getTime())
+                        ? parsedDate
+                            .toLocaleDateString('en-US', { month: 'short' })
+                            .toUpperCase()
+                        : 'SOON';
+                    const dayNum =
+                      parsedDate && !Number.isNaN(parsedDate.getTime())
+                        ? parsedDate.toLocaleDateString('en-US', { day: '2-digit' })
+                        : '--';
+                    const fullDateLabel =
+                      parsedDate && !Number.isNaN(parsedDate.getTime())
+                        ? parsedDate.toLocaleDateString('en-US', {
+                            weekday: 'short',
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric'
+                          })
+                        : 'Upcoming Date';
+                    const timeLabel =
+                      parsedDate && !Number.isNaN(parsedDate.getTime())
+                        ? parsedDate.toLocaleTimeString('en-US', {
+                            hour: 'numeric',
+                            minute: '2-digit'
+                          })
+                        : '';
+
+                    return (
+                      <Link
+                        key={evt.id}
+                        to={`/events/${encodeURIComponent(evt.id)}`}
+                        className="fhbc-news-event-item"
+                      >
+                        <div className="fhbc-news-event-badge tabular-nums" aria-hidden="true">
+                          <span>{monthShort}</span>
+                          <strong>{dayNum}</strong>
+                        </div>
+                        <div className="fhbc-news-event-info">
+                          <strong>{evt.title}</strong>
+                          <span className="tabular-nums">
+                            {fullDateLabel}
+                            {timeLabel ? ` · ${timeLabel}` : ''}
+                          </span>
+                        </div>
+                        <ChevronRight size={15} className="fhbc-news-event-arrow" aria-hidden="true" />
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="fhbc-news-rail-empty">
+                  Upcoming conferences and fellowship gatherings will appear here soon.
+                </p>
+              )}
+            </section>
+
+            <section className="fhbc-news-subscribe-card" aria-label="Subscribe to church updates">
+              <div className="fhbc-news-subscribe-head">
+                <Mail size={19} aria-hidden="true" />
+                <h2>Subscribe to Updates</h2>
+              </div>
+              <p>Get the latest news and announcements delivered to your inbox.</p>
+              <form className="fhbc-news-subscribe-form" onSubmit={handleSubscribe} noValidate>
+                <div className="fhbc-news-subscribe-row">
+                  <input
+                    type="email"
+                    required
+                    maxLength={160}
+                    value={subscribeEmail}
+                    onChange={e => setSubscribeEmail(e.target.value)}
+                    placeholder="Your email address"
+                    aria-label="Your email address"
+                  />
+                  <button type="submit" disabled={subscribing}>
+                    {subscribing ? 'Saving...' : 'Subscribe'}
+                  </button>
+                </div>
+                {subscribeError && (
+                  <p className="fhbc-news-subscribe-feedback is-error" role="alert">
+                    {subscribeError}
+                  </p>
+                )}
+                {subscribeSuccess && (
+                  <p className="fhbc-news-subscribe-feedback is-success" role="status">
+                    {subscribeSuccess}
+                  </p>
+                )}
+              </form>
+            </section>
+          </aside>
+        </div>
+
+        <div className="fhbc-news-motto-bar">
+          <span>Together in Christ · Growing in Faith · Serving Our Community</span>
+        </div>
+      </section>
+
+      {selectedArticle && (
+        <div
+          className="fhbc-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fhbc-news-article-title"
+          onClick={event => {
+            if (event.target === event.currentTarget) setSelectedArticleId(null);
+          }}
+        >
+          <article className="fhbc-news-modal">
+            <div className="fhbc-news-modal-media">
+              <img
+                src={resolveNewsCoverImage(selectedArticle, 0)}
+                alt={selectedArticle.title}
+                referrerPolicy="no-referrer"
+              />
+              <button
+                type="button"
+                className="fhbc-modal-close fhbc-news-modal-close"
+                aria-label="Close announcement"
+                onClick={() => setSelectedArticleId(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="fhbc-news-modal-body">
+              <div className="fhbc-news-modal-meta">
+                <span>{resolveNewsCategoryLabel(selectedArticle)}</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">
+                  {formatNewsDateDisplay(selectedArticle.published_date)}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">
+                  {formatNewsViewCount(getArticleViews(selectedArticle))}
+                </span>
+              </div>
+              <h2 id="fhbc-news-article-title">{selectedArticle.title}</h2>
+              {selectedArticle.summary && (
+                <p className="fhbc-news-modal-lead">{selectedArticle.summary}</p>
+              )}
+              <div className="fhbc-news-modal-copy">
+                {(selectedArticle.body || selectedArticle.summary)
+                  .split(/\n{2,}/)
+                  .map((paragraph, index) => (
+                    <p key={index}>{paragraph}</p>
+                  ))}
+              </div>
+              <div className="fhbc-news-modal-footer">
+                <Link
+                  to="/events"
+                  className="fhbc-give-secondary-link"
+                  onClick={() => setSelectedArticleId(null)}
+                >
+                  <CalendarDays size={15} aria-hidden="true" />
+                  <span>Explore Events</span>
+                </Link>
+                <Link
+                  to="/contact"
+                  className="fhbc-button fhbc-button-red"
+                  onClick={() => setSelectedArticleId(null)}
+                >
+                  <span>Contact Church Office</span>
+                  <ArrowRight size={15} aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          </article>
+        </div>
+      )}
+    </main>
+  );
+}
+
 export default function PublicChurchWebsite() {
   const location = useLocation();
   const path = location.pathname;
@@ -6084,6 +8037,10 @@ export default function PublicChurchWebsite() {
         <HomePage data={data} />
       ) : path === '/media' ? (
         <MediaCentrePage data={data} />
+      ) : path === '/news' ? (
+        <NewsPage data={data} />
+      ) : path === '/give' ? (
+        <GivingPage data={data} />
       ) : branchRouteId ? (
         <BranchDetailPage branchId={branchRouteId} data={data} />
       ) : (

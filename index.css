@@ -1143,4 +1143,405 @@ html {
   .fhbc-contact-form-footer .fhbc-button{width:100%}
 }
 
+/* Giving Page — harmonized with FHBC navy, crimson, warm gold & slate palette */
+.fhbc-give-page{background:var(--fhbc-soft);color:var(--fhbc-ink);min-height:70vh}
+.fhbc-give-hero{position:relative;overflow:hidden;background:#091f3e;color:#fff;padding:54px 0 84px}
+.fhbc-give-hero-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 38%;pointer-events:none;opacity:.42}
+.fhbc-give-hero-scrim{position:absolute;inset:0;background:linear-gradient(104deg,rgba(8,24,49,.95) 0%,rgba(16,44,85,.86) 52%,rgba(16,44,85,.68) 100%);pointer-events:none}
+.fhbc-give-hero-inner{position:relative;z-index:2;max-width:var(--fhbc-wide-max)}
+.fhbc-give-hero-inner .fhbc-breadcrumb{margin:0 0 18px;font-size:12px;color:#cbd5e1}
+.fhbc-give-hero-inner .fhbc-breadcrumb a{color:#e9c58e;font-weight:650}
+.fhbc-give-hero-inner h1{margin:0 0 14px;font-size:clamp(34px,4.4vw,54px);line-height:1.08;letter-spacing:-.04em;font-weight:850;color:#fff;text-wrap:balance}
+.fhbc-give-verse-quote{margin:0 0 10px;max-width:56ch;font-family:Georgia,serif;font-style:italic;font-size:clamp(16px,1.5vw,20px);line-height:1.62;color:#f1f5f9}
+.fhbc-give-verse-cite{display:inline-block;font-style:normal;font-size:14px;font-weight:800;letter-spacing:.04em;color:#e9c58e}
+.fhbc-give-hero-curve{position:absolute;left:0;right:0;bottom:-1px;width:100%;height:42px;z-index:2;pointer-events:none;display:block}
+
+.fhbc-give-shell{width:min(var(--fhbc-wide-max),calc(100% - var(--fhbc-gutter)));padding:26px 0 72px;display:flex;flex-direction:column;gap:22px}
+.fhbc-give-main-grid{display:grid;grid-template-columns:252px minmax(0,1fr) 292px;gap:22px;align-items:start}
+
+.fhbc-give-left-rail,.fhbc-give-right-rail{display:flex;flex-direction:column;gap:18px;min-width:0}
+.fhbc-give-options-card,.fhbc-give-mission-card,.fhbc-give-center-card,.fhbc-give-impact-card,.fhbc-give-donors-card,.fhbc-give-scripture-card,.fhbc-give-help-card{background:#fff;border:1px solid #dfe6ef;border-radius:12px;box-shadow:0 12px 30px rgba(10,27,54,.05)}
+
+.fhbc-give-options-card{overflow:hidden}
+.fhbc-give-options-head{display:flex;align-items:center;gap:10px;padding:15px 18px;background:var(--fhbc-navy);color:#fff}
+.fhbc-give-options-head svg{color:#e9c58e;flex-shrink:0}
+.fhbc-give-options-head h2{margin:0;font-size:16px;font-weight:800;letter-spacing:-.01em}
+.fhbc-give-options-nav{display:flex;flex-direction:column;padding:6px}
+.fhbc-give-option-btn{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:10px 14px;border:0;border-radius:8px;background:transparent;color:#334155;font:inherit;font-size:14px;font-weight:700;text-align:left;cursor:pointer;transition:background-color .15s ease,color .15s ease}
+.fhbc-give-option-btn svg{color:#64748b;flex-shrink:0;transition:color .15s ease}
+.fhbc-give-option-btn:hover{background:#f8fafc;color:var(--fhbc-navy)}
+.fhbc-give-option-btn:hover svg{color:var(--fhbc-navy)}
+.fhbc-give-option-btn.is-active{background:#f0f4fa;color:var(--fhbc-navy)}
+.fhbc-give-option-btn.is-active svg{color:var(--fhbc-red)}
+
+.fhbc-give-mission-card{padding:20px;background:linear-gradient(180deg,#f8fafc 0%,#fff 100%);display:flex;flex-direction:column;gap:12px}
+.fhbc-give-mission-head{display:flex;align-items:center;gap:10px}
+.fhbc-give-mission-icon{width:34px;height:34px;border-radius:8px;background:#fdf2f2;color:var(--fhbc-red);display:grid;place-items:center;flex-shrink:0}
+.fhbc-give-mission-head h3{margin:0;font-size:16px;font-weight:800;color:var(--fhbc-navy)}
+.fhbc-give-mission-card p{margin:0;font-size:13.5px;line-height:1.62;color:#475569}
+.fhbc-give-mission-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 16px;border-radius:8px;background:var(--fhbc-navy);color:#fff;text-decoration:none;font-size:13px;font-weight:750;align-self:flex-start;white-space:nowrap;transition:background-color .15s ease,transform .15s ease}
+.fhbc-give-mission-btn:hover{background:#183d70;transform:translateY(-1px)}
+
+.fhbc-give-center-card{padding:clamp(22px,2.5vw,32px);min-width:0}
+.fhbc-give-center-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:22px}
+.fhbc-give-center-badge{width:48px;height:48px;border-radius:50%;background:var(--fhbc-navy);color:#fff;display:grid;place-items:center;flex-shrink:0;box-shadow:0 8px 18px rgba(16,44,85,.18)}
+.fhbc-give-center-head h2{margin:0 0 4px;font-size:clamp(22px,2.2vw,27px);line-height:1.15;letter-spacing:-.025em;color:var(--fhbc-navy);text-wrap:balance}
+.fhbc-give-center-head p{margin:0;font-size:14px;line-height:1.6;color:#526075}
+
+.fhbc-give-form{display:flex;flex-direction:column;gap:18px}
+.fhbc-give-presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.fhbc-give-preset-btn{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:68px;padding:10px 8px;border:1px solid #d5dee9;border-radius:8px;background:#fff;color:var(--fhbc-navy);font:inherit;cursor:pointer;transition:border-color .15s ease,background-color .15s ease,color .15s ease,box-shadow .15s ease}
+.fhbc-give-preset-btn strong{font-size:19px;font-weight:800;line-height:1.1}
+.fhbc-give-preset-btn span{font-size:11px;font-weight:700;letter-spacing:.05em;color:#64748b}
+.fhbc-give-preset-btn:hover{border-color:var(--fhbc-navy);background:#f8fafc}
+.fhbc-give-preset-btn.is-selected{background:var(--fhbc-navy);border-color:var(--fhbc-navy);color:#fff;box-shadow:0 8px 20px rgba(16,44,85,.18)}
+.fhbc-give-preset-btn.is-selected span{color:#cbd5e1}
+.fhbc-give-preset-check{position:absolute;top:-7px;right:-7px;width:21px;height:21px;border-radius:50%;background:var(--fhbc-red);border:2px solid #fff;color:#fff;display:grid;place-items:center}
+
+.fhbc-give-amount-fund-row,.fhbc-give-donor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.fhbc-give-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12.5px;font-weight:750;color:#27364b}
+.fhbc-give-field input,.fhbc-give-field select{width:100%;min-width:0;min-height:44px;padding:0 12px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;color:var(--fhbc-navy);font:inherit;font-size:14px;font-weight:550;transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease}
+.fhbc-give-field input:focus,.fhbc-give-field select:focus{outline:none;background:#fff;border-color:var(--fhbc-navy);box-shadow:0 0 0 3px rgba(16,44,85,.12)}
+.fhbc-give-currency-input{display:flex;align-items:center;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;overflow:hidden;transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease}
+.fhbc-give-currency-input:focus-within{background:#fff;border-color:var(--fhbc-navy);box-shadow:0 0 0 3px rgba(16,44,85,.12)}
+.fhbc-give-currency-input>span{padding:0 0 0 13px;font-size:15px;font-weight:800;color:#475569}
+.fhbc-give-currency-input input{border:0;background:transparent;box-shadow:none;padding-left:6px;font-weight:700}
+.fhbc-give-currency-input input:focus{box-shadow:none}
+
+.fhbc-give-methods-block{display:flex;flex-direction:column;gap:8px}
+.fhbc-give-block-label{font-size:13px;font-weight:800;color:var(--fhbc-navy)}
+.fhbc-give-methods-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.fhbc-give-method-card{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:86px;padding:14px 8px 12px;border:1px solid #d5dee9;border-radius:8px;background:#fff;color:var(--fhbc-navy);font:inherit;text-align:center;cursor:pointer;transition:border-color .15s ease,background-color .15s ease}
+.fhbc-give-method-card svg{color:var(--fhbc-navy);margin-bottom:2px}
+.fhbc-give-method-card strong{font-size:13px;font-weight:800;line-height:1.2}
+.fhbc-give-method-card small{font-size:11px;color:#64748b;line-height:1.25}
+.fhbc-give-method-card:hover:not(:disabled){border-color:var(--fhbc-navy);background:#f8fafc}
+.fhbc-give-method-card.is-selected{border-color:var(--fhbc-navy);background:#f3f7fc;box-shadow:inset 0 0 0 1px var(--fhbc-navy)}
+.fhbc-give-method-card.is-disabled{opacity:.58;cursor:not-allowed;background:#f8fafc}
+.fhbc-give-method-radio{position:absolute;top:8px;left:8px;width:16px;height:16px;border-radius:50%;border:1.5px solid #cbd5e1;background:#fff;display:grid;place-items:center;color:#fff}
+.fhbc-give-method-card.is-selected .fhbc-give-method-radio{border-color:var(--fhbc-navy);background:var(--fhbc-navy)}
+
+.fhbc-give-method-info{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid #dce5f1;border-radius:8px;background:#f8fafc;font-size:12.5px;line-height:1.55;color:#475569}
+.fhbc-give-method-info svg{color:var(--fhbc-navy);flex-shrink:0;margin-top:2px}
+.fhbc-give-method-info p{margin:0}
+.fhbc-give-method-info a{color:var(--fhbc-red);font-weight:750;text-decoration:none}
+.fhbc-give-method-info a:hover{text-decoration:underline}
+
+.fhbc-give-method-details-box{display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid #dce5f1;border-radius:8px;background:#f8fafc}
+.fhbc-give-method-details-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px}
+.fhbc-give-method-details-head strong{font-size:13px;color:var(--fhbc-navy)}
+.fhbc-give-method-details-head span{font-size:12px;color:#64748b}
+.fhbc-give-mini-channels{display:flex;flex-direction:column;gap:8px}
+.fhbc-give-mini-channel{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;background:#fff;border:1px solid #e2e8f0;border-radius:6px}
+.fhbc-give-mini-channel>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.fhbc-give-mini-channel strong{font-size:13px;color:var(--fhbc-navy)}
+.fhbc-give-mini-channel span{font-size:12px;color:#64748b}
+.fhbc-give-mini-channel code{font-size:12.5px;color:#0f172a;font-weight:700;word-break:break-word}
+.fhbc-give-copy-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;color:var(--fhbc-navy);font:inherit;font-size:12px;font-weight:750;white-space:nowrap;flex-shrink:0;cursor:pointer;transition:border-color .15s ease,background-color .15s ease}
+.fhbc-give-copy-btn:hover{border-color:var(--fhbc-navy);background:#eef2f7}
+
+.fhbc-give-checkbox{display:inline-flex;align-items:center;gap:10px;font-size:13px;color:#475569;cursor:pointer}
+.fhbc-give-checkbox input{width:17px;height:17px;accent-color:var(--fhbc-navy);flex-shrink:0}
+.fhbc-give-submit-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:50px;padding:0 24px;border:0;border-radius:8px;background:var(--fhbc-red);color:#fff;font:inherit;font-size:15px;font-weight:800;white-space:nowrap;cursor:pointer;box-shadow:0 10px 22px rgba(181,45,53,.22);transition:background-color .15s ease,transform .15s ease}
+.fhbc-give-submit-btn:hover:not(:disabled){background:#9c232b;transform:translateY(-1px)}
+.fhbc-give-submit-btn:disabled{opacity:.7;cursor:wait}
+.fhbc-give-security-line{margin:-6px 0 0;display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:#64748b}
+
+.fhbc-give-receipt{display:flex;flex-direction:column;gap:18px;padding:20px;border:1px solid #bbf7d0;border-radius:10px;background:#f0fdf4}
+.fhbc-give-receipt-top{display:flex;align-items:flex-start;gap:14px}
+.fhbc-give-receipt-icon{width:44px;height:44px;border-radius:50%;background:#16a34a;color:#fff;display:grid;place-items:center;flex-shrink:0}
+.fhbc-give-receipt-top h3{margin:0 0 4px;font-size:18px;color:#14532d}
+.fhbc-give-receipt-top p{margin:0;font-size:13.5px;line-height:1.55;color:#166534}
+.fhbc-give-receipt-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0;padding:14px;background:#fff;border:1px solid #dcfce7;border-radius:8px}
+.fhbc-give-receipt-grid dt{font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:.05em;color:#64748b}
+.fhbc-give-receipt-grid dd{margin:4px 0 0;font-size:13.5px;font-weight:750;color:var(--fhbc-navy);word-break:break-word}
+.fhbc-give-receipt-actions{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.fhbc-give-secondary-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:var(--fhbc-navy);font-size:13.5px;font-weight:750;text-decoration:none;white-space:nowrap}
+.fhbc-give-secondary-link:hover{border-color:var(--fhbc-navy);background:#f8fafc}
+
+.fhbc-give-panel-tab{display:flex;flex-direction:column;gap:18px}
+.fhbc-give-channel-list{display:flex;flex-direction:column;gap:12px}
+.fhbc-give-channel-card{padding:16px 18px;border:1px solid #dfe6ef;border-radius:9px;background:#f8fafc;display:flex;flex-direction:column;gap:8px}
+.fhbc-give-channel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.fhbc-give-channel-head h3{margin:0;font-size:16px;color:var(--fhbc-navy)}
+.fhbc-give-channel-head strong{display:block;margin-top:2px;font-size:12.5px;color:#475569;font-weight:650}
+.fhbc-give-channel-code{display:block;padding:10px 12px;background:#fff;border:1px solid #d5dee9;border-radius:6px;font-size:14px;font-weight:700;color:var(--fhbc-navy);word-break:break-word}
+.fhbc-give-channel-card p{margin:0;font-size:13px;line-height:1.6;color:#526075}
+.fhbc-give-empty-box{display:flex;align-items:flex-start;gap:14px;padding:18px;border:1px dashed #cbd5e1;border-radius:9px;background:#f8fafc}
+.fhbc-give-empty-box svg{color:var(--fhbc-red);flex-shrink:0;margin-top:2px}
+.fhbc-give-empty-box strong{display:block;margin-bottom:4px;font-size:14.5px;color:var(--fhbc-navy)}
+.fhbc-give-empty-box p{margin:0;font-size:13.5px;line-height:1.6;color:#526075}
+.fhbc-give-empty-note{margin:0;font-size:13px;color:#526075}
+.fhbc-give-empty-note a{color:var(--fhbc-red);font-weight:750;text-decoration:none}
+.fhbc-give-panel-actions{display:flex;flex-wrap:wrap;gap:12px;padding-top:4px}
+
+.fhbc-give-campus-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fhbc-give-campus-card{padding:16px;border:1px solid #dfe6ef;border-radius:9px;background:#f8fafc;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.fhbc-give-campus-info h3{margin:0 0 6px;font-size:15px;color:var(--fhbc-navy)}
+.fhbc-give-campus-info p{margin:4px 0 0;display:flex;align-items:flex-start;gap:7px;font-size:12.5px;line-height:1.5;color:#526075}
+.fhbc-give-campus-info svg{color:var(--fhbc-red);flex-shrink:0;margin-top:2px}
+.fhbc-give-campus-card .fhbc-text-link{margin-top:4px}
+
+.fhbc-give-faq-list{display:flex;flex-direction:column;gap:10px}
+.fhbc-give-faq-item{border:1px solid #dfe6ef;border-radius:8px;background:#f8fafc;overflow:hidden}
+.fhbc-give-faq-item.is-open{background:#fff;border-color:var(--fhbc-navy)}
+.fhbc-give-faq-trigger{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:12px 16px;border:0;background:transparent;color:var(--fhbc-navy);font:inherit;font-size:14px;font-weight:750;text-align:left;cursor:pointer}
+.fhbc-give-faq-trigger svg{flex-shrink:0;transition:transform .16s ease}
+.fhbc-give-faq-item.is-open .fhbc-give-faq-trigger svg{transform:rotate(180deg)}
+.fhbc-give-faq-answer{margin:0;padding:0 16px 14px;font-size:13.5px;line-height:1.65;color:#475569}
+
+.fhbc-give-photo-card{margin:0;border-radius:12px;overflow:hidden;border:1px solid #dfe6ef;box-shadow:0 12px 28px rgba(10,27,54,.08);aspect-ratio:16/10;background:#0f2444}
+.fhbc-give-photo-card img{width:100%;height:100%;object-fit:cover;display:block}
+.fhbc-give-impact-card{padding:20px;display:flex;flex-direction:column;gap:14px}
+.fhbc-give-impact-head{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid #edf1f6}
+.fhbc-give-impact-head svg{color:var(--fhbc-navy);flex-shrink:0}
+.fhbc-give-impact-head h2{margin:0;font-size:17px;font-weight:800;color:var(--fhbc-navy)}
+.fhbc-give-impact-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.fhbc-give-impact-list li{display:flex;align-items:flex-start;gap:10px;font-size:13.5px;line-height:1.45;color:#334155;font-weight:550}
+.fhbc-give-impact-list svg{color:#16a34a;flex-shrink:0;margin-top:1px}
+.fhbc-give-verified-note{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:7px;background:#f8fafc;border:1px solid #e2e8f0;font-size:11.5px;line-height:1.5;color:#526075}
+.fhbc-give-verified-note svg{color:var(--fhbc-gold);flex-shrink:0;margin-top:2px}
+
+.fhbc-give-bottom-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.05fr) minmax(240px,.78fr);gap:22px;align-items:stretch}
+.fhbc-give-donors-card,.fhbc-give-help-card{padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.fhbc-give-donors-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.fhbc-give-donors-head>div{display:flex;align-items:center;gap:9px;color:var(--fhbc-navy)}
+.fhbc-give-donors-head h2{margin:0;font-size:16px;font-weight:800;color:var(--fhbc-navy)}
+.fhbc-give-view-all-btn{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--fhbc-red);font:inherit;font-size:12.5px;font-weight:750;white-space:nowrap;cursor:pointer}
+.fhbc-give-view-all-btn:hover{background:#fdf2f2}
+.fhbc-give-donors-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.fhbc-give-donor-item{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;min-width:0}
+.fhbc-give-donor-avatar{width:42px;height:42px;border-radius:50%;background:var(--fhbc-navy);color:#fff;font-size:13px;font-weight:800;display:grid;place-items:center;flex-shrink:0}
+.fhbc-give-donor-item strong{width:100%;font-size:12px;font-weight:700;color:var(--fhbc-navy);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fhbc-give-donor-item span:last-child{font-size:12.5px;font-weight:800;color:#475569}
+
+.fhbc-give-scripture-card{position:relative;overflow:hidden;padding:22px 24px;background:linear-gradient(125deg,#fff 0%,#f5f7fb 58%,#eef2f8 100%);display:flex;align-items:center;justify-content:space-between;gap:16px}
+.fhbc-give-scripture-copy{position:relative;z-index:2;max-width:26ch}
+.fhbc-give-quote-mark{display:block;font-family:Georgia,serif;font-size:38px;line-height:.6;color:var(--fhbc-gold);margin-bottom:4px}
+.fhbc-give-scripture-copy p{margin:0 0 6px;font-family:Georgia,serif;font-style:italic;font-size:clamp(19px,1.8vw,22px);line-height:1.25;font-weight:700;color:var(--fhbc-navy)}
+.fhbc-give-scripture-copy>span:last-child{font-size:13px;font-weight:750;color:var(--fhbc-red)}
+.fhbc-give-bible-art{width:155px;height:96px;flex-shrink:0;opacity:.95}
+
+.fhbc-give-help-head{display:flex;align-items:flex-start;gap:12px}
+.fhbc-give-help-icon{width:42px;height:42px;border-radius:10px;background:#f0f4fa;color:var(--fhbc-navy);display:grid;place-items:center;flex-shrink:0}
+.fhbc-give-help-head h2{margin:0 0 4px;font-size:16px;font-weight:800;color:var(--fhbc-navy)}
+.fhbc-give-help-head p{margin:0;font-size:13px;line-height:1.5;color:#526075}
+.fhbc-give-help-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:8px;background:var(--fhbc-navy);color:#fff;text-decoration:none;font-size:13.5px;font-weight:750;white-space:nowrap;transition:background-color .15s ease}
+.fhbc-give-help-btn:hover{background:#183d70}
+
+.fhbc-modal-backdrop{position:fixed;inset:0;z-index:130;background:rgba(10,22,40,.72);backdrop-filter:blur(2px);display:grid;place-items:center;padding:24px}
+.fhbc-modal-close{width:40px;height:40px;border:1px solid #dfe6ef;border-radius:50%;background:#f8fafc;color:var(--fhbc-navy);display:grid;place-items:center;cursor:pointer;flex-shrink:0}
+.fhbc-modal-close:hover{background:#eef2f7;border-color:var(--fhbc-navy)}
+.fhbc-give-donors-modal{width:min(520px,100%);max-height:min(85vh,85dvh);background:#fff;border:1px solid #d7dfe9;border-radius:12px;box-shadow:0 28px 60px rgba(7,16,32,.32);display:flex;flex-direction:column;overflow:hidden}
+.fhbc-give-donors-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:20px 22px 16px;border-bottom:1px solid #edf1f6}
+.fhbc-give-donors-modal-head h3{margin:4px 0 0;font-size:21px;color:var(--fhbc-navy)}
+.fhbc-give-donors-modal-list{padding:14px 22px 22px;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.fhbc-give-donors-modal-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #edf1f6;border-radius:8px;background:#f8fafc}
+.fhbc-give-donors-modal-person{display:flex;align-items:center;gap:10px;min-width:0}
+.fhbc-give-donors-modal-person>div{display:flex;flex-direction:column;min-width:0}
+.fhbc-give-donors-modal-person strong{font-size:13.5px;color:var(--fhbc-navy);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fhbc-give-donors-modal-person span{font-size:11.5px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fhbc-give-donors-modal-amt{font-size:14px;color:var(--fhbc-navy);white-space:nowrap}
+
+@media(max-width:1180px){
+  .fhbc-give-main-grid{grid-template-columns:230px minmax(0,1fr)}
+  .fhbc-give-right-rail{grid-column:1/-1;display:grid;grid-template-columns:minmax(240px,.85fr) minmax(0,1fr);align-items:stretch}
+  .fhbc-give-bottom-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fhbc-give-donors-card{grid-column:1/-1}
+}
+@media(max-width:860px){
+  .fhbc-give-main-grid{grid-template-columns:1fr}
+  .fhbc-give-options-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px;padding:10px}
+  .fhbc-give-option-btn{min-height:44px;padding:8px 12px}
+  .fhbc-give-right-rail,.fhbc-give-bottom-grid{grid-template-columns:1fr}
+  .fhbc-give-donors-card{grid-column:auto}
+  .fhbc-give-methods-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fhbc-give-campus-list{grid-template-columns:1fr}
+}
+@media(max-width:650px){
+  .fhbc-give-hero{padding:40px 0 68px}
+  .fhbc-give-shell{width:calc(100% - 24px);padding:18px 0 54px;gap:16px}
+  .fhbc-give-center-card{padding:18px 16px 22px}
+  .fhbc-give-presets{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .fhbc-give-amount-fund-row,.fhbc-give-donor-grid,.fhbc-give-receipt-grid{grid-template-columns:1fr}
+  .fhbc-give-donors-strip{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px}
+  .fhbc-give-scripture-card{padding:18px}
+  .fhbc-give-bible-art{width:110px;height:72px}
+}
+@media(min-width:1536px){
+  .fhbc-give-hero{padding:68px 0 98px}
+  .fhbc-give-shell{gap:26px;padding:30px 0 88px}
+  .fhbc-give-main-grid{grid-template-columns:276px minmax(0,1fr) 326px;gap:26px}
+  .fhbc-give-bottom-grid{gap:26px}
+}
+@media(min-width:1840px){
+  .fhbc-give-main-grid{grid-template-columns:296px minmax(0,1fr) 356px;gap:30px}
+  .fhbc-give-center-card{padding:34px 38px}
+  .fhbc-give-bottom-grid{gap:30px}
+}
+
+.fhbc-give-email-status{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:var(--fhbc-navy)}
+.fhbc-give-email-status svg{flex-shrink:0;margin-top:2px;color:var(--fhbc-navy)}
+.fhbc-give-email-status.is-sent{border-color:#86efac;background:#f0fdf4;color:#14532d}
+.fhbc-give-email-status.is-sent svg{color:#16a34a}
+.fhbc-give-email-status.is-notice{border-color:#fde68a;background:#fffbeb;color:#78350f}
+.fhbc-give-email-status.is-notice svg{color:#b45309}
+.fhbc-give-email-status-copy{flex:1;min-width:200px}
+.fhbc-give-email-status-copy strong{display:block;font-size:13px;font-weight:800;margin-bottom:2px}
+.fhbc-give-email-status-copy p{margin:0;font-size:12.5px;line-height:1.5;opacity:.92}
+
+/* Church News & Announcements Page */
+.fhbc-news-page{background:var(--fhbc-soft);color:var(--fhbc-ink);min-height:70vh}
+.fhbc-news-hero{position:relative;overflow:hidden;background:#091f3e;color:#fff;padding:54px 0 58px}
+.fhbc-news-hero-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:right 42%;pointer-events:none;opacity:.76}
+.fhbc-news-hero-scrim{position:absolute;inset:0;background:linear-gradient(96deg,rgba(8,24,49,.97) 0%,rgba(16,44,85,.92) 44%,rgba(16,44,85,.56) 72%,rgba(16,44,85,.18) 100%);pointer-events:none}
+.fhbc-news-hero-inner{position:relative;z-index:2;max-width:var(--fhbc-wide-max)}
+.fhbc-news-hero-inner .fhbc-breadcrumb{margin:0 0 16px;font-size:12px;color:#cbd5e1}
+.fhbc-news-hero-inner .fhbc-breadcrumb a{color:#e9c58e;font-weight:650}
+.fhbc-news-hero-inner h1{margin:0 0 10px;font-size:clamp(34px,4.2vw,52px);line-height:1.08;letter-spacing:-.04em;font-weight:850;color:#fff;text-wrap:balance;max-width:22ch}
+.fhbc-news-hero-subtitle{margin:0;max-width:56ch;font-family:Georgia,serif;font-style:italic;font-size:clamp(16px,1.5vw,20px);line-height:1.55;color:#eef2f8}
+.fhbc-news-hero-accent{display:block;width:64px;height:3px;border-radius:99px;background:var(--fhbc-gold);margin-top:16px}
+
+.fhbc-news-shell{width:min(var(--fhbc-wide-max),calc(100% - var(--fhbc-gutter)));padding:26px 0 68px;display:flex;flex-direction:column;gap:22px}
+.fhbc-news-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
+.fhbc-news-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.fhbc-news-tab-btn{display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:0 15px;border:1px solid #d5dee9;border-radius:8px;background:#fff;color:var(--fhbc-navy);font:inherit;font-size:13px;font-weight:750;white-space:nowrap;flex-shrink:0;cursor:pointer;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.fhbc-news-tab-btn svg{color:#526075;flex-shrink:0}
+.fhbc-news-tab-btn:hover{border-color:var(--fhbc-navy);background:#f8fafc}
+.fhbc-news-tab-btn.is-active{background:var(--fhbc-navy);border-color:var(--fhbc-navy);color:#fff;box-shadow:0 8px 18px rgba(16,44,85,.16)}
+.fhbc-news-tab-btn.is-active svg{color:#e9c58e}
+
+.fhbc-news-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.fhbc-news-search-box{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 12px;border:1px solid #d5dee9;border-radius:8px;background:#fff;color:var(--fhbc-navy);min-width:220px}
+.fhbc-news-search-box svg{color:#64748b;flex-shrink:0}
+.fhbc-news-search-box input{border:0;background:transparent;width:100%;min-width:0;color:var(--fhbc-navy);font:inherit;font-size:13.5px;font-weight:550}
+.fhbc-news-search-box input:focus{outline:none}
+.fhbc-news-search-box:focus-within{border-color:var(--fhbc-navy);box-shadow:0 0 0 3px rgba(16,44,85,.1)}
+.fhbc-news-search-clear{border:0;background:transparent;color:#64748b;padding:4px;display:grid;place-items:center;cursor:pointer}
+.fhbc-news-sort-box{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 10px 0 12px;border:1px solid #d5dee9;border-radius:8px;background:#fff;font-size:13px;color:#526075}
+.fhbc-news-sort-box select{border:0;background:transparent;color:var(--fhbc-navy);font:inherit;font-size:13px;font-weight:750;cursor:pointer;padding-right:4px}
+.fhbc-news-sort-box select:focus{outline:none}
+
+.fhbc-news-layout{display:grid;grid-template-columns:minmax(0,1fr) 332px;gap:24px;align-items:start}
+.fhbc-news-feed-column{display:flex;flex-direction:column;gap:18px;min-width:0}
+.fhbc-news-list{display:flex;flex-direction:column;gap:16px}
+.fhbc-news-card{display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;padding:16px;background:#fff;border:1px solid #dfe6ef;border-radius:12px;box-shadow:0 10px 26px rgba(10,27,54,.04);transition:border-color .15s ease,box-shadow .15s ease}
+.fhbc-news-card:hover{border-color:#c6d3e3;box-shadow:0 14px 34px rgba(10,27,54,.08)}
+.fhbc-news-card-media{display:block;width:100%;aspect-ratio:16/10;padding:0;border:0;border-radius:8px;overflow:hidden;background:#0f2444;cursor:pointer}
+.fhbc-news-card-media img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s ease}
+.fhbc-news-card:hover .fhbc-news-card-media img{transform:scale(1.03)}
+
+.fhbc-news-card-body{display:flex;flex-direction:column;justify-content:center;gap:8px;min-width:0}
+.fhbc-news-card-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;font-size:12.5px;color:#526075}
+.fhbc-news-meta-left{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}
+.fhbc-news-category-text{font-weight:800;color:var(--fhbc-red)}
+.fhbc-news-date-text,.fhbc-news-views{display:inline-flex;align-items:center;gap:5px;color:#64748b;font-weight:600}
+.fhbc-news-card-body h3{margin:0;font-size:clamp(18px,1.7vw,21px);line-height:1.25;letter-spacing:-.02em;text-wrap:balance}
+.fhbc-news-title-btn{padding:0;border:0;background:transparent;color:var(--fhbc-navy);font:inherit;font-weight:800;text-align:left;cursor:pointer}
+.fhbc-news-title-btn:hover{color:var(--fhbc-red)}
+.fhbc-news-excerpt{margin:0;font-size:14px;line-height:1.6;color:#475569;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.fhbc-news-read-more{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;margin-top:2px;padding:4px 0;border:0;background:transparent;color:var(--fhbc-navy);font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
+.fhbc-news-read-more:hover{color:var(--fhbc-red)}
+
+.fhbc-news-empty-card{background:#fff;border:1px dashed #cbd5e1;border-radius:12px;padding:42px 24px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.fhbc-news-empty-card svg{color:var(--fhbc-red)}
+.fhbc-news-empty-card h3{margin:0;font-size:18px;color:var(--fhbc-navy)}
+.fhbc-news-empty-card p{margin:0;max-width:44ch;font-size:13.5px;line-height:1.6;color:#526075}
+
+.fhbc-news-pagination{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:4px}
+.fhbc-news-page-btn,.fhbc-news-page-next{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:42px;border-radius:8px;border:1px solid #d5dee9;background:#fff;color:var(--fhbc-navy);font:inherit;font-size:13.5px;font-weight:750;cursor:pointer;transition:background-color .15s ease,border-color .15s ease}
+.fhbc-news-page-btn{min-width:42px;padding:0 12px}
+.fhbc-news-page-next{padding:0 16px}
+.fhbc-news-page-btn:hover:not(:disabled),.fhbc-news-page-next:hover:not(:disabled){border-color:var(--fhbc-navy);background:#f8fafc}
+.fhbc-news-page-btn.is-active{background:var(--fhbc-navy);border-color:var(--fhbc-navy);color:#fff}
+.fhbc-news-page-next:disabled{opacity:.5;cursor:not-allowed}
+
+.fhbc-news-rail{display:flex;flex-direction:column;gap:18px;min-width:0}
+.fhbc-news-links-card,.fhbc-news-events-card,.fhbc-news-subscribe-card{background:#fff;border:1px solid #dfe6ef;border-radius:12px;box-shadow:0 10px 26px rgba(10,27,54,.04);overflow:hidden}
+.fhbc-news-rail-head{display:flex;align-items:center;gap:10px;padding:15px 18px;background:var(--fhbc-navy);color:#fff}
+.fhbc-news-rail-head svg{color:#e9c58e;flex-shrink:0}
+.fhbc-news-rail-head h2{margin:0;font-size:16px;font-weight:800}
+.fhbc-news-links-list{display:flex;flex-direction:column}
+.fhbc-news-links-list a{display:flex;align-items:center;gap:11px;min-height:46px;padding:10px 18px;border-top:1px solid #eef2f6;color:var(--fhbc-navy);text-decoration:none;font-size:13.5px;font-weight:700;transition:background-color .15s ease,color .15s ease}
+.fhbc-news-links-list a:first-child{border-top:0}
+.fhbc-news-links-list a svg:first-child{color:var(--fhbc-navy);flex-shrink:0}
+.fhbc-news-links-list a svg:last-child{margin-left:auto;color:#64748b;flex-shrink:0}
+.fhbc-news-links-list a:hover{background:#f8fafc;color:var(--fhbc-red)}
+
+.fhbc-news-events-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:15px 18px;border-bottom:1px solid #edf1f6}
+.fhbc-news-events-head>div{display:flex;align-items:center;gap:9px;color:var(--fhbc-navy)}
+.fhbc-news-events-head h2{margin:0;font-size:16px;font-weight:800}
+.fhbc-news-view-all{font-size:12.5px;font-weight:800;color:var(--fhbc-red);text-decoration:none;white-space:nowrap}
+.fhbc-news-view-all:hover{text-decoration:underline}
+.fhbc-news-events-list{display:flex;flex-direction:column;padding:10px 14px;gap:10px}
+.fhbc-news-event-item{display:flex;align-items:center;gap:12px;padding:10px;border:1px solid #edf1f6;border-radius:9px;background:#f8fafc;text-decoration:none;color:var(--fhbc-navy);transition:border-color .15s ease,background-color .15s ease}
+.fhbc-news-event-item:hover{border-color:var(--fhbc-navy);background:#fff}
+.fhbc-news-event-badge{width:46px;min-height:48px;border-radius:8px;background:#eef3fa;border:1px solid #d5e1f1;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0}
+.fhbc-news-event-badge span{font-size:10px;font-weight:800;letter-spacing:.05em;color:var(--fhbc-red);line-height:1}
+.fhbc-news-event-badge strong{font-size:17px;font-weight:850;color:var(--fhbc-navy);line-height:1.15}
+.fhbc-news-event-info{display:flex;flex-direction:column;gap:2px;min-width:0}
+.fhbc-news-event-info strong{font-size:13.5px;font-weight:800;color:var(--fhbc-navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fhbc-news-event-info span{font-size:12px;color:#526075}
+.fhbc-news-event-arrow{margin-left:auto;color:#64748b;flex-shrink:0}
+.fhbc-news-rail-empty{margin:0;padding:16px 18px;font-size:13px;line-height:1.55;color:#526075}
+
+.fhbc-news-subscribe-card{padding:20px;background:linear-gradient(155deg,#102c55 0%,#0b2142 100%);border-color:#0b2142;color:#fff;display:flex;flex-direction:column;gap:10px}
+.fhbc-news-subscribe-head{display:flex;align-items:center;gap:10px}
+.fhbc-news-subscribe-head svg{color:#e9c58e;flex-shrink:0}
+.fhbc-news-subscribe-head h2{margin:0;font-size:17px;font-weight:800;color:#fff}
+.fhbc-news-subscribe-card>p{margin:0;font-size:13px;line-height:1.55;color:#d8e2f0}
+.fhbc-news-subscribe-form{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.fhbc-news-subscribe-row{display:flex;gap:8px;align-items:stretch}
+.fhbc-news-subscribe-row input{flex:1;min-width:0;min-height:42px;padding:0 12px;border:1px solid rgba(255,255,255,.22);border-radius:7px;background:#fff;color:var(--fhbc-navy);font:inherit;font-size:13.5px}
+.fhbc-news-subscribe-row input:focus{outline:none;box-shadow:0 0 0 3px rgba(233,197,142,.35)}
+.fhbc-news-subscribe-row button{min-height:42px;padding:0 16px;border:0;border-radius:7px;background:var(--fhbc-red);color:#fff;font:inherit;font-size:13px;font-weight:800;white-space:nowrap;cursor:pointer;transition:background-color .15s ease}
+.fhbc-news-subscribe-row button:hover:not(:disabled){background:#9c232b}
+.fhbc-news-subscribe-row button:disabled{opacity:.7;cursor:wait}
+.fhbc-news-subscribe-feedback{margin:2px 0 0;font-size:12px;line-height:1.45;font-weight:650}
+.fhbc-news-subscribe-feedback.is-error{color:#fecaca}
+.fhbc-news-subscribe-feedback.is-success{color:#bbf7d0}
+
+.fhbc-news-motto-bar{display:flex;justify-content:flex-end;padding-top:6px;border-top:1px solid #e2e8f0;font-size:12.5px;font-weight:650;color:#526075}
+
+.fhbc-news-modal{width:min(680px,100%);max-height:min(88vh,88dvh);background:#fff;border:1px solid #d7dfe9;border-radius:12px;box-shadow:0 28px 60px rgba(7,16,32,.34);display:flex;flex-direction:column;overflow:hidden}
+.fhbc-news-modal-media{position:relative;height:clamp(190px,28vh,260px);background:#0f2444;flex-shrink:0}
+.fhbc-news-modal-media img{width:100%;height:100%;object-fit:cover;display:block}
+.fhbc-news-modal-close{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.94)}
+.fhbc-news-modal-body{padding:22px 26px 26px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.fhbc-news-modal-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:#526075}
+.fhbc-news-modal-meta>span:first-child{color:var(--fhbc-red);font-weight:800}
+.fhbc-news-modal-body h2{margin:0;font-size:clamp(22px,2.4vw,28px);line-height:1.18;color:var(--fhbc-navy);text-wrap:balance}
+.fhbc-news-modal-lead{margin:0;font-size:15px;line-height:1.65;font-weight:650;color:#334155}
+.fhbc-news-modal-copy{display:flex;flex-direction:column;gap:10px;font-size:14.5px;line-height:1.72;color:#475569}
+.fhbc-news-modal-copy p{margin:0}
+.fhbc-news-modal-footer{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-top:12px;border-top:1px solid #edf1f6}
+.fhbc-news-modal-footer .fhbc-button{min-height:44px;border-radius:8px}
+
+@media(max-width:1060px){
+  .fhbc-news-layout{grid-template-columns:1fr}
+  .fhbc-news-rail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+  .fhbc-news-subscribe-card{grid-column:1/-1}
+}
+@media(max-width:760px){
+  .fhbc-news-card{grid-template-columns:1fr;gap:14px}
+  .fhbc-news-rail{grid-template-columns:1fr}
+  .fhbc-news-controls{width:100%}
+  .fhbc-news-search-box{flex:1;min-width:0}
+}
+@media(max-width:650px){
+  .fhbc-news-hero{padding:38px 0 42px}
+  .fhbc-news-shell{width:calc(100% - 24px);padding:18px 0 54px}
+  .fhbc-news-subscribe-row{flex-direction:column}
+  .fhbc-news-motto-bar{justify-content:center;text-align:center}
+  .fhbc-news-modal-body{padding:18px}
+}
+@media(min-width:1536px){
+  .fhbc-news-hero{padding:64px 0 68px}
+  .fhbc-news-layout{grid-template-columns:minmax(0,1fr) 364px;gap:28px}
+  .fhbc-news-card{grid-template-columns:284px minmax(0,1fr);gap:22px}
+}
+@media(min-width:1840px){
+  .fhbc-news-layout{grid-template-columns:minmax(0,1fr) 390px;gap:32px}
+  .fhbc-news-card{grid-template-columns:310px minmax(0,1fr);padding:18px 20px}
+}
 

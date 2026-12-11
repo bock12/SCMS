@@ -3350,7 +3350,7 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                               className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl tabular-nums"
                             />
                           </div>
-                          <div className="sm:col-span-4">
+                          <div className="sm:col-span-2">
                             <label className="font-bold text-slate-700 block mb-1">Summary</label>
                             <input
                               type="text"
@@ -3361,6 +3361,23 @@ export const WebsiteCmsAdminTab: React.FC<WebsiteCmsAdminTabProps> = ({
                                   ...prev,
                                   newsItems: prev.newsItems.map(n =>
                                     n.id === item.id ? { ...n, summary: e.target.value } : n
+                                  )
+                                }))
+                              }
+                              className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-xl"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="font-bold text-slate-700 block mb-1">Cover Image URL (Optional)</label>
+                            <input
+                              type="url"
+                              placeholder="https://... or /assets/..."
+                              value={item.image_url || ''}
+                              onChange={e =>
+                                setCms(prev => ({
+                                  ...prev,
+                                  newsItems: prev.newsItems.map(n =>
+                                    n.id === item.id ? { ...n, image_url: e.target.value } : n
                                   )
                                 }))
                               }

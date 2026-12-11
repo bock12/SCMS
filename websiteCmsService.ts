@@ -718,6 +718,11 @@ function sanitizeNewsItems(items: unknown): PublicWebsiteNewsItem[] {
       published_date: String(item.published_date || '').trim(),
       summary: String(item.summary || '').trim(),
       body: String(item.body || '').trim(),
+      image_url: sanitizeCmsImageUrl(item.image_url) || undefined,
+      views_count:
+        typeof item.views_count === 'number' && Number.isFinite(item.views_count) && item.views_count >= 0
+          ? Math.floor(item.views_count)
+          : undefined,
       is_published: item.is_published !== false
     }))
     .filter(item => item.title.length > 0);

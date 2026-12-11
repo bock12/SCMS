@@ -1309,7 +1309,16 @@ export interface PublicWebsiteNewsItem {
   published_date: string;
   summary: string;
   body: string;
+  image_url?: string;
+  views_count?: number;
   is_published: boolean;
+}
+
+export interface PublicNewsSubscriptionResult {
+  subscribed: boolean;
+  already_subscribed: boolean;
+  masked_email: string;
+  subscribed_at: string;
 }
 
 export interface PublicWebsiteGivingChannel {

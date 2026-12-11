@@ -1066,6 +1066,103 @@ const initialContactInquiries: PublicContactInquiry[] = [
   }
 ];
 
+const initialPublicDonations = [
+  {
+    id: 'pub-giv-1',
+    receipt_code: 'FHBC-GIV-261201',
+    donor_name: 'John Doe',
+    donor_email: 'john.doe@example.com',
+    donor_phone: null,
+    amount: 50,
+    currency_code: 'USD',
+    fund_name: 'Sunday Offering',
+    payment_method: 'card',
+    payment_reference: 'GIV-CHK-101',
+    branch_id: 'branch-1',
+    is_public_recognition: true,
+    note: null,
+    status: 'recorded',
+    created_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString()
+  },
+  {
+    id: 'pub-giv-2',
+    receipt_code: 'FHBC-GIV-261202',
+    donor_name: 'Mary Kamara',
+    donor_email: 'mary.kamara@example.com',
+    donor_phone: null,
+    amount: 25,
+    currency_code: 'USD',
+    fund_name: 'Tithe',
+    payment_method: 'mobile_money',
+    payment_reference: 'MM-90412',
+    branch_id: 'branch-1',
+    is_public_recognition: true,
+    note: null,
+    status: 'recorded',
+    created_at: new Date(Date.now() - 5 * 3600 * 1000).toISOString()
+  },
+  {
+    id: 'pub-giv-3',
+    receipt_code: 'FHBC-GIV-261203',
+    donor_name: 'Thomas S.',
+    donor_email: 'thomas.s@example.com',
+    donor_phone: null,
+    amount: 100,
+    currency_code: 'USD',
+    fund_name: 'Building & Sanctuary Expansion',
+    payment_method: 'bank_transfer',
+    payment_reference: 'TRX-88410',
+    branch_id: 'branch-2',
+    is_public_recognition: true,
+    note: null,
+    status: 'recorded',
+    created_at: new Date(Date.now() - 12 * 3600 * 1000).toISOString()
+  },
+  {
+    id: 'pub-giv-4',
+    receipt_code: 'FHBC-GIV-261204',
+    donor_name: 'Alice Sesay',
+    donor_email: 'alice.sesay@example.com',
+    donor_phone: null,
+    amount: 25,
+    currency_code: 'USD',
+    fund_name: 'Global Missions & Evangelism',
+    payment_method: 'card',
+    payment_reference: 'GIV-CHK-104',
+    branch_id: null,
+    is_public_recognition: true,
+    note: null,
+    status: 'recorded',
+    created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString()
+  },
+  {
+    id: 'pub-giv-5',
+    receipt_code: 'FHBC-GIV-261205',
+    donor_name: 'Robert Brown',
+    donor_email: 'robert.brown@example.com',
+    donor_phone: null,
+    amount: 50,
+    currency_code: 'USD',
+    fund_name: 'Sunday Offering',
+    payment_method: 'card',
+    payment_reference: 'GIV-CHK-105',
+    branch_id: 'branch-3',
+    is_public_recognition: true,
+    note: null,
+    status: 'recorded',
+    created_at: new Date(Date.now() - 36 * 3600 * 1000).toISOString()
+  }
+];
+
+const initialNewsViews: Array<{ news_id: string; views_count: number; updated_at: string }> = [
+  { news_id: 'starter-news-1', views_count: 1240, updated_at: new Date().toISOString() },
+  { news_id: 'starter-news-2', views_count: 856, updated_at: new Date().toISOString() },
+  { news_id: 'starter-news-3', views_count: 742, updated_at: new Date().toISOString() },
+  { news_id: 'starter-news-4', views_count: 693, updated_at: new Date().toISOString() },
+  { news_id: 'starter-news-5', views_count: 518, updated_at: new Date().toISOString() },
+  { news_id: 'starter-news-6', views_count: 429, updated_at: new Date().toISOString() }
+];
+
 function sanitizeProfileRecord(rawProfile: any): Profile {
   const {
     temporary_password: _tp,
@@ -1523,6 +1620,21 @@ function loadLocalDatabase() {
         parsed.public_contact_inquiries_seeded_v1 = true;
         seededContactInquiries = true;
       }
+      let seededPublicDonations = false;
+      if (!Array.isArray(parsed.public_giving_donations)) parsed.public_giving_donations = [];
+      if (!parsed.public_giving_donations_seeded_v1 && parsed.public_giving_donations.length === 0) {
+        parsed.public_giving_donations = initialPublicDonations;
+        parsed.public_giving_donations_seeded_v1 = true;
+        seededPublicDonations = true;
+      }
+      if (!Array.isArray(parsed.public_news_subscribers)) parsed.public_news_subscribers = [];
+      let seededNewsViews = false;
+      if (!Array.isArray(parsed.public_news_views)) parsed.public_news_views = [];
+      if (!parsed.public_news_views_seeded_v1 && parsed.public_news_views.length === 0) {
+        parsed.public_news_views = initialNewsViews;
+        parsed.public_news_views_seeded_v1 = true;
+        seededNewsViews = true;
+      }
       if (!Array.isArray(parsed.audit_logs)) parsed.audit_logs = [];
       if (!Array.isArray(parsed.stream_credentials)) {
         parsed.stream_credentials = [];
@@ -1585,7 +1697,7 @@ function loadLocalDatabase() {
       }
 
       const migrated = migrateUnifiedDirectoryData(parsed);
-      if (migrated.changed || migratedLegacyRoleAssignments || seededMinistryMembers || seededSchedules || seededContactInquiries) {
+      if (migrated.changed || migratedLegacyRoleAssignments || seededMinistryMembers || seededSchedules || seededContactInquiries || seededPublicDonations || seededNewsViews) {
         saveLocalDatabase(migrated.db);
       }
       return migrated.db;
@@ -1651,6 +1763,11 @@ function loadLocalDatabase() {
     public_website_leaders: [],
     public_contact_inquiries: initialContactInquiries,
     public_contact_inquiries_seeded_v1: true,
+    public_giving_donations: initialPublicDonations,
+    public_giving_donations_seeded_v1: true,
+    public_news_subscribers: [],
+    public_news_views: initialNewsViews,
+    public_news_views_seeded_v1: true,
     audit_logs: []
   };
 
@@ -1939,6 +2056,30 @@ class LocalQueryBuilder {
       resolve({
         data: null,
         error: { code: '42501', message: 'Permission denied for table public_contact_inquiries. Use contact inquiry RPC functions.' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'public_giving_donations') {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Permission denied for table public_giving_donations. Use public giving RPC functions.' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'public_news_subscribers') {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Permission denied for table public_news_subscribers. Use subscribe_to_church_news RPC.' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'public_news_views') {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Permission denied for table public_news_views. Use public news view RPC functions.' }
       });
       return;
     }
@@ -3211,6 +3352,228 @@ export const supabase = {
         },
         error: null
       };
+    }
+
+    if (functionName === 'submit_public_giving_donation') {
+      const donorName = String(args?.p_donor_name || '').trim();
+      const donorEmail = String(args?.p_donor_email || '').trim().toLowerCase();
+      const donorPhone = args?.p_donor_phone ? String(args.p_donor_phone).trim() : '';
+      const amount = Number(args?.p_amount);
+      const currencyCode = String(args?.p_currency_code || 'USD').trim().toUpperCase();
+      const fundName = String(args?.p_fund_name || 'General Offering').trim() || 'General Offering';
+      const paymentMethod = String(args?.p_payment_method || 'card').trim().toLowerCase();
+      const paymentReference = args?.p_payment_reference ? String(args.p_payment_reference).trim() : '';
+      const branchId = args?.p_branch_id ? String(args.p_branch_id).trim() : null;
+      const isPublicRecognition = args?.p_is_public_recognition !== false;
+      const note = args?.p_note ? String(args.p_note).trim() : '';
+
+      if (donorName.length < 2 || donorName.length > 120) {
+        return { data: null, error: { code: '22023', message: 'Please enter your name (2 to 120 characters).' } };
+      }
+      if (donorEmail.length < 5 || donorEmail.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(donorEmail)) {
+        return { data: null, error: { code: '22023', message: 'Please enter a valid email address for your giving receipt.' } };
+      }
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+        return { data: null, error: { code: '22023', message: 'Please enter a valid giving amount greater than zero.' } };
+      }
+      if (!/^[A-Z]{3,6}$/.test(currencyCode)) {
+        return { data: null, error: { code: '22023', message: 'Currency code must be 3 to 6 uppercase letters.' } };
+      }
+      if (!['card', 'mobile_money', 'bank_transfer'].includes(paymentMethod)) {
+        return { data: null, error: { code: '22023', message: 'Choose a supported payment method (card, mobile money, or bank transfer).' } };
+      }
+      if (paymentReference.length > 100) {
+        return { data: null, error: { code: '22023', message: 'Payment reference cannot exceed 100 characters.' } };
+      }
+      if (donorPhone.length > 40) {
+        return { data: null, error: { code: '22023', message: 'Phone number cannot exceed 40 characters.' } };
+      }
+      if (note.length > 500) {
+        return { data: null, error: { code: '22023', message: 'Note cannot exceed 500 characters.' } };
+      }
+
+      let branchName: string | null = null;
+      if (branchId) {
+        const branch = (localDb.church_branches || []).find((item: any) => item.id === branchId);
+        if (!branch) {
+          return { data: null, error: { code: '23503', message: 'Selected church campus could not be found.' } };
+        }
+        branchName = branch.name || null;
+      }
+
+      const id = createMockUuid();
+      const receiptCode = `FHBC-GIV-${id.replace(/-/g, '').slice(0, 6).toUpperCase()}`;
+      const now = new Date().toISOString();
+      const roundedAmount = Math.round(amount * 100) / 100;
+      const parts = donorName.split(/\s+/).filter(Boolean);
+      const initials =
+        parts.length >= 2
+          ? `${parts[0][0] || ''}${parts[parts.length - 1][0] || ''}`.toUpperCase()
+          : (parts[0]?.[0] || 'G').toUpperCase();
+
+      const atIndex = donorEmail.indexOf('@');
+      const localPart = atIndex > 0 ? donorEmail.slice(0, atIndex) : donorEmail;
+      const domainPart = atIndex > 0 ? donorEmail.slice(atIndex + 1) : '';
+      const maskedEmail =
+        domainPart && localPart
+          ? localPart.length <= 2
+            ? `${localPart[0]}***@${domainPart}`
+            : `${localPart[0]}***${localPart[localPart.length - 1]}@${domainPart}`
+          : '';
+
+      const saved = {
+        id,
+        receipt_code: receiptCode,
+        donor_name: donorName,
+        donor_email: donorEmail,
+        donor_phone: donorPhone || null,
+        amount: roundedAmount,
+        currency_code: currencyCode,
+        fund_name: fundName.slice(0, 100),
+        payment_method: paymentMethod,
+        payment_reference: paymentReference || null,
+        branch_id: branchId || null,
+        is_public_recognition: isPublicRecognition,
+        note: note || null,
+        status: 'recorded',
+        email_receipt_status: 'pending',
+        created_at: now
+      };
+
+      localDb.public_giving_donations = [saved, ...(localDb.public_giving_donations || [])];
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_public_giving_updated'));
+
+      return {
+        data: {
+          donation_id: saved.id,
+          receipt_code: saved.receipt_code,
+          donor_name: saved.donor_name,
+          donor_email_masked: maskedEmail,
+          email_receipt_status: saved.email_receipt_status,
+          initials,
+          amount: saved.amount,
+          currency_code: saved.currency_code,
+          fund_name: saved.fund_name,
+          payment_method: saved.payment_method,
+          branch_id: saved.branch_id,
+          branch_name: branchName,
+          status: saved.status,
+          submitted_at: saved.created_at
+        },
+        error: null
+      };
+    }
+
+    if (functionName === 'get_public_recent_donors') {
+      const limit = Math.max(1, Math.min(Number(args?.p_limit || 20), 50));
+      const rows = (localDb.public_giving_donations || [])
+        .filter((d: any) => d.is_public_recognition === true && d.status !== 'cancelled')
+        .sort((a: any, b: any) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+        .slice(0, limit)
+        .map((d: any) => {
+          const name = String(d.donor_name || 'Supporter').trim();
+          const parts = name.split(/\s+/).filter(Boolean);
+          const initials =
+            parts.length >= 2
+              ? `${parts[0][0] || ''}${parts[parts.length - 1][0] || ''}`.toUpperCase()
+              : (parts[0]?.[0] || 'G').toUpperCase();
+          return {
+            id: d.id,
+            display_name: name,
+            initials,
+            amount: Number(d.amount || 0),
+            currency_code: String(d.currency_code || 'USD'),
+            fund_name: String(d.fund_name || 'General Offering'),
+            created_at: d.created_at
+          };
+        });
+      return { data: rows, error: null };
+    }
+
+    if (functionName === 'subscribe_to_church_news') {
+      const cleanEmail = String(args?.p_email || '').trim().toLowerCase();
+      const cleanName = args?.p_name ? String(args.p_name).trim() : null;
+
+      if (cleanEmail.length < 5 || cleanEmail.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { data: null, error: { code: '22023', message: 'Please enter a valid email address.' } };
+      }
+      if (cleanName && cleanName.length > 120) {
+        return { data: null, error: { code: '22023', message: 'Subscriber name cannot exceed 120 characters.' } };
+      }
+
+      const subscribers = Array.isArray(localDb.public_news_subscribers) ? [...localDb.public_news_subscribers] : [];
+      const existingIdx = subscribers.findIndex((s: any) => String(s.email || '').toLowerCase() === cleanEmail);
+      const now = new Date().toISOString();
+      let alreadySubscribed = false;
+      let subscribedAt = now;
+
+      if (existingIdx >= 0) {
+        alreadySubscribed = subscribers[existingIdx].status === 'subscribed';
+        subscribedAt = subscribers[existingIdx].subscribed_at || now;
+        subscribers[existingIdx] = {
+          ...subscribers[existingIdx],
+          status: 'subscribed',
+          subscriber_name: cleanName || subscribers[existingIdx].subscriber_name || null,
+          updated_at: now
+        };
+      } else {
+        subscribers.unshift({
+          id: createMockUuid(),
+          email: cleanEmail,
+          subscriber_name: cleanName,
+          status: 'subscribed',
+          subscribed_at: now,
+          updated_at: now
+        });
+      }
+
+      localDb.public_news_subscribers = subscribers;
+      saveLocalDatabase(localDb);
+
+      const atIdx = cleanEmail.indexOf('@');
+      const local = atIdx > 0 ? cleanEmail.slice(0, atIdx) : cleanEmail;
+      const domain = atIdx > 0 ? cleanEmail.slice(atIdx + 1) : '';
+      const maskedEmail =
+        local.length <= 2 ? `${local[0] || '*'}***@${domain}` : `${local[0]}***${local[local.length - 1]}@${domain}`;
+
+      return {
+        data: {
+          subscribed: true,
+          already_subscribed: alreadySubscribed,
+          masked_email: maskedEmail,
+          subscribed_at: subscribedAt
+        },
+        error: null
+      };
+    }
+
+    if (functionName === 'get_public_news_view_counts') {
+      const counts: Record<string, number> = {};
+      for (const row of localDb.public_news_views || []) {
+        if (row?.news_id) counts[row.news_id] = Number(row.views_count || 0);
+      }
+      return { data: counts, error: null };
+    }
+
+    if (functionName === 'increment_public_news_view') {
+      const newsId = String(args?.p_news_id || '').trim();
+      if (!newsId || newsId.length > 120) {
+        return { data: null, error: { code: '22023', message: 'Invalid news item identifier.' } };
+      }
+      const views = Array.isArray(localDb.public_news_views) ? [...localDb.public_news_views] : [];
+      const existingIdx = views.findIndex((item: any) => item.news_id === newsId);
+      const now = new Date().toISOString();
+      let nextCount = 1;
+      if (existingIdx >= 0) {
+        nextCount = Number(views[existingIdx].views_count || 0) + 1;
+        views[existingIdx] = { ...views[existingIdx], views_count: nextCount, updated_at: now };
+      } else {
+        views.push({ news_id: newsId, views_count: nextCount, updated_at: now });
+      }
+      localDb.public_news_views = views;
+      saveLocalDatabase(localDb);
+      return { data: nextCount, error: null };
     }
 
     if (functionName === 'submit_public_contact_inquiry') {
