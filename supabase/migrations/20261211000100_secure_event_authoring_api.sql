@@ -65,7 +65,10 @@ BEGIN
   ),
   updated_at = now()
   WHERE e.id = v_event_id;
-  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
 END;
 $evt_count$;
 
