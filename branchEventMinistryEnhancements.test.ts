@@ -498,10 +498,12 @@ describe('Protected event authoring mock RPC', () => {
     const updated = await updateChurchEvent(created.id, {
       title: 'Updated mock protected event',
       recurrence: 'weekly',
-      recurrence_pattern: 'Every Sunday'
+      recurrence_pattern: 'Every Sunday',
+      status: 'ongoing'
     });
     expect(updated.title).toBe('Updated mock protected event');
     expect(updated.recurrence).toBe('weekly');
+    expect(updated.status).toBe('ongoing');
 
     const cancelled = await cancelChurchEvent(created.id);
     expect(cancelled.status).toBe('cancelled');
