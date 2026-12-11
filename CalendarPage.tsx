@@ -634,8 +634,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
           .insert(walkInReg);
         if (insertErr) throw insertErr;
 
-        const newCount = (evt.registered_count || 0) + 1;
-        await supabase.from('events').update({ registered_count: newCount }).eq('id', evt.id);
+        // The database maintains registered_count from registration lifecycle changes.
       }
 
       await fetchEvents(true);
