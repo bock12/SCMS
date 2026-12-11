@@ -558,7 +558,7 @@ BEGIN
   VALUES (v_resend_auth_id, v_resend_email, '{}'::jsonb);
 
   SET LOCAL ROLE service_role;
-  SELECT set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   PERFORM public.complete_member_portal_action(
     current_setting('scms.mem_int_003_actor_profile_id')::uuid,
     current_setting('scms.mem_int_003_member_id')::uuid,
@@ -570,7 +570,7 @@ BEGIN
   -- Branch admin authorizes 'resend' with updated email while still invited
   RESET ROLE;
   SET LOCAL ROLE authenticated;
-  SELECT set_config('request.jwt.claim.sub', current_setting('scms.mem_int_003_retry_admin_auth_id'), true);
+  PERFORM set_config('request.jwt.claim.sub', current_setting('scms.mem_int_003_retry_admin_auth_id'), true);
   v_decision := public.authorize_member_portal_action(
     current_setting('scms.mem_int_003_member_id')::uuid,
     'resend',
@@ -597,7 +597,7 @@ BEGIN
   RESET ROLE;
   UPDATE auth.users SET email = v_updated_email WHERE id = v_resend_auth_id;
   SET LOCAL ROLE service_role;
-  SELECT set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   v_completed := public.complete_member_portal_action(
     current_setting('scms.mem_int_003_actor_profile_id')::uuid,
     current_setting('scms.mem_int_003_member_id')::uuid,
@@ -616,7 +616,7 @@ BEGIN
   DELETE FROM auth.users WHERE id = v_resend_auth_id;
 
   SET LOCAL ROLE authenticated;
-  SELECT set_config('request.jwt.claim.sub', current_setting('scms.mem_int_003_retry_admin_auth_id'), true);
+  PERFORM set_config('request.jwt.claim.sub', current_setting('scms.mem_int_003_retry_admin_auth_id'), true);
   v_decision := public.authorize_member_portal_action(
     current_setting('scms.mem_int_003_member_id')::uuid,
     'revoke',
@@ -629,7 +629,7 @@ BEGIN
 
   RESET ROLE;
   SET LOCAL ROLE service_role;
-  SELECT set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   PERFORM public.complete_member_portal_action(
     current_setting('scms.mem_int_003_actor_profile_id')::uuid,
     current_setting('scms.mem_int_003_member_id')::uuid,
@@ -651,7 +651,7 @@ BEGIN
   WHERE id = current_setting('scms.mem_int_003_member_id')::uuid;
 
   SET LOCAL ROLE authenticated;
-  SELECT set_config('request.jwt.claim.sub', current_setting('scms.mem_int_003_retry_admin_auth_id'), true);
+  PERFORM set_config('request.jwt.claim.sub', current_setting('scms.mem_int_003_retry_admin_auth_id'), true);
   BEGIN
     PERFORM public.authorize_member_portal_action(
       current_setting('scms.mem_int_003_member_id')::uuid,
