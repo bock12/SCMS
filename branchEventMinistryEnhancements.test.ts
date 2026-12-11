@@ -472,6 +472,39 @@ describe('Public Event RSVP (No Portal Access) & Branch Pastor Profiles', () => 
 
 
 
+describe('Protected event registration mock RPC', () => {
+  test('member RSVP and cancellation use the protected RPC and keep the event registration count in sync', async () => {
+    await signInAsChurchAdmin();
+    const { createChurchEvent } = await import('./eventManagementService');
+    const { registerEventMember, cancelEventRegistration } = await import('./eventRegistrationService');
+    const event = await createChurchEvent({
+      event_level: 'branch',
+      branch_id: 'branch-1',
+      title: 'Protected RSVP count lifecycle',
+      start_time: '2027-02-10T09:00:00.000Z',
+      end_time: '2027-02-10T11:00:00.000Z',
+      max_attendees: 2
+    });
+
+    const before = await supabase.from('events').select('*').eq('id', event.id).single();
+    const registration = await registerEventMember({
+      eventId: event.id,
+      memberId: 'usr-admin-1',
+      email: 'admin@faithconnect.church'
+    });
+    expect(registration.status).toBe('confirmed');
+
+    const afterRegister = await supabase.from('events').select('*').eq('id', event.id).single();
+    expect(afterRegister.data.registered_count).toBe(Number(before.data.registered_count || 0) + 1);
+
+    const cancelled = await cancelEventRegistration(registration.id);
+    expect(cancelled.status).toBe('cancelled');
+
+    const afterCancel = await supabase.from('events').select('*').eq('id', event.id).single();
+    expect(afterCancel.data.registered_count).toBe(Number(before.data.registered_count || 0));
+  });
+});
+
 describe('Protected event authoring mock RPC', () => {
   test('creates, updates, and cancels events while preserving recurrence and history', async () => {
     await signInAsChurchAdmin();
