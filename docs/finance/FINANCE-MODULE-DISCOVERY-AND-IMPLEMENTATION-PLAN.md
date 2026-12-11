@@ -2,9 +2,9 @@
 
 **Repository:** `bock12/SCMS`  
 **Branch:** `main`  
-**Discovery checkpoint:** `3f1f16cad95c214e82af1090751e5ee233e8f911`  
-**Discovery date:** 2026-12-05  
-**Status:** Core finance workflows implemented; module completion and handoff validation remain open.
+**Discovery checkpoint:** `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`  
+**Discovery date:** 2026-12-11  
+**Status:** FIN-COMP-001 through FIN-COMP-006 verified complete; attachment UI scope decision and consolidated acceptance remain open.
 
 > This document supersedes older FIN-INT planning statements wherever they say that canonical receipt/payment creation, mock finance state, transfer support, or source-payment UI integration are still pending. Historical FIN-INT documents remain useful implementation history, but this document is the current completion plan.
 
@@ -12,7 +12,7 @@
 
 The purpose of this discovery is to determine whether Finance can be closed as a module and the project can move to the next SCMS module without carrying hidden accounting, data-ownership, security or validation gaps.
 
-**Discovery conclusion:** Finance has a substantial, integrated implementation across accounting setup, receipts/payments, approvals, journals, posting, reporting, budgets, requisitions, internal transfers, reconciliation and member giving. It is not yet appropriate to mark the module Complete. The remaining work is primarily parity/coverage, legacy-path cleanup, and a consolidated acceptance gate—not a restart of receipt/payment implementation.
+**Discovery conclusion:** Finance's P0/P1 completion work packages FIN-COMP-001 through FIN-COMP-006 are now implemented and validated: expanded PostgreSQL coverage, legacy local configuration cleanup, member giving/payment-channel verification, budget/requisition parity, transfer/reconciliation sign-off and posted-only reporting/legacy boundaries. Finance is not yet Complete because the first-release scope for private attachment upload/download UI has not been decided and the final acceptance/handoff record remains open.
 
 No live Supabase access, migration replay, seed, write or deployment is authorized by this plan.
 
@@ -20,20 +20,20 @@ No live Supabase access, migration replay, seed, write or deployment is authoriz
 
 ### Repository baseline
 
-- Current application/documentation checkpoint: `3f1f16cad95c214e82af1090751e5ee233e8f911`.
-- Latest change at discovery time: public mock-client integration coverage for receipt/payment creation, idempotent replay, scoped document/journal reads and legacy-record isolation.
+- Current application/test checkpoint: `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`.
+- Key implementation commits include `1f127fa` (profile portal-status policy correction), `56e6ed8` (browser portal sign-in route), `5cbe7a7` (expanded Finance SQL workflow), `4f029e7` (obsolete local configuration cleanup), `b81ccb1`/`1775ca1` (member-giving SQL lifecycle coverage and fixture-safe scope assertions), `b603524`/`ad7c422`/`8c993b0` (independent membership SQL test harness/fixture corrections), and `474c607` (event-budget overpayment regression test).
 
 ### Latest checks on the exact checkpoint
 
 | Workflow | Run | Result |
 |---|---:|---|
-| SCMS Build Validation | [47540052078](https://github.com/bock12/SCMS/actions/runs/47540052078) | Passed |
-| SCMS Finance Browser Validation | [47540052107](https://github.com/bock12/SCMS/actions/runs/47540052107) | Passed |
-| SCMS Finance PostgreSQL Validation | [47540052227](https://github.com/bock12/SCMS/actions/runs/47540052227) | Passed |
+| SCMS Build Validation | [48888672244](https://github.com/bock12/SCMS/actions/runs/48888672244) | Passed |
+| SCMS Finance Browser Validation | [48888672247](https://github.com/bock12/SCMS/actions/runs/48888672247) | Passed |
+| SCMS Finance PostgreSQL Validation | [48888672232](https://github.com/bock12/SCMS/actions/runs/48888672232) | Passed |
 
-The Finance PostgreSQL workflow verifies baseline reproducibility, applies the generated fresh-install baseline and forward migrations to disposable PostgreSQL 17, and runs finance transaction lifecycle, transfer lifecycle/reconciliation and branch/district finance-isolation SQL tests. Its operational-balance RPC job uses a separate disposable PostgreSQL 16 fixture.
+The Finance PostgreSQL workflow applies the generated fresh-install baseline and forward migrations to disposable PostgreSQL 17 and executes the full applicable finance SQL suite: transaction lifecycle, member giving submission/review/receipt/posting, document listing, event-budget approval/payment/overpayment/posted actuals, event-budget least-privilege submission, requisition approval/partial-payment/reservation/retry/rejection-release/overpayment, private attachment security, payment-channel scope/security, transfer lifecycle/reconciliation and branch/district finance isolation. The operational-balance RPC job uses a separate disposable PostgreSQL 16 fixture.
 
-**Separate repository-level blocker:** the independent “Test SCMS Baseline on PostgreSQL 17” workflow failed on `782edb2` in `supabase/tests/member-directory-write-api.sql:867`. Its fixture inserts a ministry without the required `entity_type`; PostgreSQL rejects the NULL value. This is a membership test-fixture defect, not a Finance workflow failure. It must be tracked separately and fixed before relying on that global baseline workflow as a whole-repository release gate.
+**Separate repository-level blocker:** the independent “Test SCMS Baseline on PostgreSQL 17” workflow [48888672255](https://github.com/bock12/SCMS/actions/runs/48888672255) currently fails in `supabase/tests/branch_district_membership_alignment.sql` because its privilege assertion references the missing function signature `public.create_church_branch(uuid,text,text,text,text,boolean,text,text,double precision,double precision)`. Earlier membership fixture issues (required ministry `entity_type`, obsolete `ministry_members.branch_id`, and bare PL/pgSQL `SELECT set_config` statements) have been corrected in commits `8c993b0`, `ad7c422` and `b603524`. The remaining signature mismatch is a separate branch/district membership API/test alignment task, not a Finance workflow failure.
 
 All validation above is repository/CI evidence using mock browser state and disposable databases. It does not establish the state of the user's live Supabase project.
 
@@ -41,18 +41,18 @@ All validation above is repository/CI evidence using mock browser state and disp
 
 | Capability | Current implementation | Discovery status |
 |---|---|---|
-| Finance scope and configuration | `financeConfigurationService.ts`, `FinanceConfigurationWorkspace.tsx`, scoped configuration and resource RPCs | Implemented; verify UI/DB/mock parity and remove obsolete duplicate local settings code |
+| Finance scope and configuration | `financeConfigurationService.ts`, `FinanceConfigurationWorkspace.tsx`, scoped configuration and resource RPCs | Implemented; obsolete Finance Officer local gateway/bank/fund configuration and unused event-budget disbursement handlers removed; canonical APIs remain authoritative |
 | Chart of accounts, funds, periods and accounts | Canonical configuration APIs, migrations and mock adapter | Implemented; fail-closed validation exists |
 | Receipt/payment creation | `financeTransactionService.ts`, `FinanceTransactionEntryWorkspace.tsx`, `mockFinanceRpc.ts`, secure transaction RPCs | Implemented; public-client test and browser path pass |
 | Approval and rejection | `financeDocumentWorkflowService.ts`, `FinanceDocumentWorkflowWorkspace.tsx`, approval RPCs | Implemented; ordered approval, separation-of-duties and rejection behavior covered |
 | Journals and posting | `financeJournalService.ts`, `FinanceJournalWorkspace.tsx`, posting/reversal routines | Implemented; posted-only balances and posting guards covered |
-| Ledger and reports | `financeLedgerService.ts`, `financeReportService.ts`, journal/report workspace | Implemented; reporting is based on posted journal data; catalogue/completeness still needs a final requirements check |
-| Event budgets | `eventBudgetFinanceService.ts`, `EventBudgetFinanceWorkspace.tsx`, budget approval/payment RPCs | Canonical database/mock/browser path implemented |
-| Department requisitions | `requisitionService.ts`, requisition approval and source-payment RPCs, payment workspace | Canonical submission, approval and partial-payment UI path implemented |
+| Ledger and reports | `financeLedgerService.ts`, `financeReportService.ts`, `FinanceJournalWorkspace.tsx` | Verified; posted-only reports, base-currency separation, period filters, trial balance, consolidated position/eliminations, scoped branch/district reporting and CSV/print outputs are covered by unit/UI workflows |
+| Event budgets | `eventBudgetFinanceService.ts`, `EventBudgetFinanceWorkspace.tsx`, budget approval/payment RPCs | Verified; source-linked payment, approval, overpayment denial, duplicate-payment guard and posted-only actuals covered in PostgreSQL CI. Current contract permits one linked payment per budget |
+| Department requisitions | `requisitionService.ts`, requisition approval and source-payment RPCs, payment workspace | Verified; partial payment reservations, idempotent retry, rejection release, overpayment denial and posted settlement covered in PostgreSQL CI |
 | Internal transfers | `financeTransferService.ts`, `FinanceTransferWorkspace.tsx`, transfer migrations | Implemented; same-branch and cross-branch lifecycle paths exist |
-| Transfer reconciliation | `financeTransferReconciliationService.ts`, `FinanceTransferReconciliationWorkspace.tsx` | Implemented; SQL lifecycle and browser cross-branch posting checks exist; final negative/scope coverage review remains |
-| Member giving | `memberGivingService.ts`, `MemberGivingReviewWorkspace.tsx`, secure giving submission/review RPCs | Browser test covers submit → verify → canonical receipt/draft journal → separate posting; confirm all SQL lifecycle tests are included in the required CI workflow |
-| Payment channels | `paymentChannelService.ts`, Payment Channels workspace, scoped settings API | Database-backed service/API exists; CI execution of its SQL lifecycle test must be added to the finance workflow |
+| Transfer reconciliation | `financeTransferReconciliationService.ts`, `FinanceTransferReconciliationWorkspace.tsx` | Verified; both-branch approval, atomic posting, rejection, reciprocal clearing, matched elimination and out-of-scope counterpart visibility covered in PostgreSQL and reporting tests |
+| Member giving | `memberGivingService.ts`, `MemberGivingReviewWorkspace.tsx`, secure giving submission/review RPCs | Verified; member-only history, idempotency, authorization, rejection without receipt, verification to canonical receipt/draft journal and separate posting covered in browser and PostgreSQL CI |
+| Payment channels | `paymentChannelService.ts`, Payment Channels workspace, scoped settings API | Verified; scoped configuration and least-privilege/secret isolation SQL lifecycle test is part of Finance PostgreSQL CI |
 | Private document attachments | Private attachment migration and SQL test exist | Database foundation present; no dedicated attachment UI component was found in the repository inventory. Decide whether upload/download UI is required for the first release or defer it explicitly |
 | Operational balances | `financeOperationalBalanceService.ts`, reporting RPC and disposable fixture | Implemented; isolated integration workflow exists |
 | Legacy finance records | `financial_records` remains an informational archive in the Finance Officer workspace | Correctly excluded from official ledger/reports and canonical transaction writes; retain as read-only historical reference until product owner approves archival/removal |
@@ -132,6 +132,21 @@ Execute in small, independent commits on `main`.
 | FIN-COMP-006 | P1 | Reports, exports and legacy boundary | Confirm required report catalogue, posted-only calculations, base-currency aggregation, scope filters, export behavior and legacy archive separation | Report tests reconcile to posted journals; no legacy values in official totals |
 | FIN-COMP-007 | P2 | Attachment UI decision and implementation | Record MVP decision; if required, build secure upload/download UI; otherwise record explicit deferral | Approved scope and matching tests |
 | FIN-COMP-008 | P1 | Consolidated Finance acceptance | Execute the full acceptance matrix, verify docs and task queue, record evidence and residual deferred items | All mandatory acceptance criteria below pass; Finance can be marked Complete |
+
+### Execution record — 2026-12-11
+
+| Work package | Status | Evidence |
+|---|---|---|
+| FIN-COMP-001 | Complete | Expanded Finance PostgreSQL 17 workflow executes all applicable existing finance SQL lifecycle/security tests; run [48888672232](https://github.com/bock12/SCMS/actions/runs/48888672232) passed |
+| FIN-COMP-002 | Complete | Commit [4f029e7](https://github.com/bock12/SCMS/commit/4f029e70b3f34ebc58f87ff2142c090df36a2d12) removed unreachable local Finance configuration/disbursement code; exact checkpoint build/browser/PostgreSQL passed |
+| FIN-COMP-003 | Complete | Member giving lifecycle SQL test and scoped payment-channel SQL test execute in CI; browser and PostgreSQL workflows passed |
+| FIN-COMP-004 | Complete | Event-budget overpayment denial and posted-only actuals plus requisition partial-payment, reservation, retry, rejection-release and overpayment tests passed |
+| FIN-COMP-005 | Complete | Same-branch/cross-branch transfer, dual approvals, atomic posting, rejection and clearing reconciliation tests passed |
+| FIN-COMP-006 | Complete | Posted-only reporting, currency/scope, trial balance, consolidation/elimination, CSV serialization and legacy archive exclusion verified |
+| FIN-COMP-007 | Awaiting product decision | No dedicated Finance attachment UI was found; secure schema/storage foundation and SQL test exist |
+| FIN-COMP-008 | Blocked by FIN-COMP-007 | Final Finance acceptance and handoff follow the attachment UI scope decision |
+
+Exact application/test checkpoint: `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`. Dedicated build, Finance browser and Finance PostgreSQL workflows all passed. The independent global baseline workflow failure is tracked separately in the SCMS task queue.
 
 ### Recommended execution order
 

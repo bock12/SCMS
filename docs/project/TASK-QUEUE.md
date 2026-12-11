@@ -2,23 +2,23 @@
 
 **Canonical roadmap:** [SCMS-MASTER-PLAN.md](./SCMS-MASTER-PLAN.md)  
 **Repository:** [bock12/SCMS](https://github.com/bock12/SCMS) · **Branch:** `main`  
-**Application checkpoint:** `3f1f16cad95c214e82af1090751e5ee233e8f911`  
+**Application checkpoint:** `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`  
 **Discovery document:** [Finance Module Discovery and Completion Plan](../finance/FINANCE-MODULE-DISCOVERY-AND-IMPLEMENTATION-PLAN.md)  
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-11
 
 > This queue controls execution order. Do not mark a module Complete without exact commit and validation evidence. Keep application-code validation separate from documentation-only commits and live Supabase state.
 
 ## Current checkpoint
 
-Finance core implementation is present and the exact application checkpoint `3f1f16c` has all three dedicated workflows green:
+Finance completion work packages FIN-COMP-001 through FIN-COMP-006 are complete on application/test checkpoint `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`. FIN-COMP-007 (attachment UI scope decision) and FIN-COMP-008 (final acceptance/handoff) remain open.
 
-- [SCMS Build Validation — run 47540052078](https://github.com/bock12/SCMS/actions/runs/47540052078): passed.
-- [SCMS Finance Browser Validation — run 47540052107](https://github.com/bock12/SCMS/actions/runs/47540052107): passed.
-- [SCMS Finance PostgreSQL Validation — run 47540052227](https://github.com/bock12/SCMS/actions/runs/47540052227): passed.
+- [SCMS Build Validation — run 48888672244](https://github.com/bock12/SCMS/actions/runs/48888672244): passed.
+- [SCMS Finance Browser Validation — run 48888672247](https://github.com/bock12/SCMS/actions/runs/48888672247): passed.
+- [SCMS Finance PostgreSQL Validation — run 48888672232](https://github.com/bock12/SCMS/actions/runs/48888672232): passed. The disposable PostgreSQL 17 job now executes the full applicable finance SQL lifecycle/security suite, including member giving and event-budget overpayment denial.
 
-Finance is **not yet Complete**. The detailed remaining work is FIN-COMP-001 through FIN-COMP-008 in the Finance discovery plan. The previous FIN-MOCK-001 through FIN-VERIFY-001 sequence is superseded: canonical mock state, adapter, RPC routing, transaction UI and baseline receipt/payment workflow are now implemented.
+The previous FIN-MOCK-001 through FIN-VERIFY-001 sequence is superseded: canonical mock state, adapter, RPC routing, transaction UI and receipt/payment workflow are implemented. The current remaining Finance decision is whether private invoice/receipt attachment upload/download UI belongs in the first release.
 
-A separate whole-repository “Test SCMS Baseline on PostgreSQL 17” run [47539398152](https://github.com/bock12/SCMS/actions/runs/47539398152) failed in `supabase/tests/member-directory-write-api.sql:867`: a membership fixture inserts a ministry without its required `entity_type`. This is not a Finance PostgreSQL workflow failure. Track and fix it independently.
+A separate whole-repository “Test SCMS Baseline on PostgreSQL 17” run [48888672255](https://github.com/bock12/SCMS/actions/runs/48888672255) still fails in `supabase/tests/branch_district_membership_alignment.sql`: its privilege assertion references the missing `public.create_church_branch(uuid,text,text,text,text,boolean,text,text,double precision,double precision)` signature. This is a branch/district membership test/API issue, not a Finance workflow failure. Earlier stale ministry fixture and PL/pgSQL test-harness errors were corrected; this remaining global failure stays separately tracked as SCMS-OPS-BASELINE-001.
 
 No live Supabase connection, migration, seed, production write or deployment has been performed.
 
@@ -26,15 +26,15 @@ No live Supabase connection, migration, seed, production write or deployment has
 
 | ID | Priority | Task | Status | Dependencies | Acceptance / evidence |
 |---|---:|---|---|---|---|
-| FIN-COMP-001 | P0 | Complete Finance PostgreSQL lifecycle/security test invocation | Ready | Current finance schema and fixtures | Run all applicable event-budget, requisition, document-listing, attachment and payment-channel SQL tests on disposable PostgreSQL 17; exact commit green |
-| FIN-COMP-002 | P1 | Remove duplicate/obsolete Finance local configuration paths | Planned | FIN-COMP-001 | Audit rendered controls/consumers; canonical finance configuration and payment-channel APIs remain authoritative; no misleading local-only write path |
-| FIN-COMP-003 | P1 | Close giving and payment-channel validation parity | Planned | FIN-COMP-001 | Member submission → verification → canonical receipt/journal → posting; scoped channel configuration and secret isolation tested |
-| FIN-COMP-004 | P1 | Close event-budget and requisition validation parity | Planned | FIN-COMP-001 | Approval, source-linked payment, partial reservations, idempotency, rejection release, overpayment denial and posted-only actuals tested |
-| FIN-COMP-005 | P1 | Sign off internal transfers and reconciliation | Planned | FIN-COMP-001 | Same-branch/cross-branch scope, both approvals, atomic posting, clearing balances and rejection paths pass |
-| FIN-COMP-006 | P1 | Sign off finance reports and legacy-data boundary | Planned | FIN-COMP-001 | Posted-only reports, currency/scope rules, exports and legacy exclusion are verified |
-| FIN-COMP-007 | P2 | Decide Finance attachment UI scope | Planned | Product scope decision | Implement secure UI if required; otherwise document explicit deferral |
-| FIN-COMP-008 | P1 | Final Finance module acceptance and handoff | Blocked by FIN-COMP-001–007 | All mandatory Finance work packages | Full Bun/build/browser/PostgreSQL matrix passes on one exact application commit; module docs and residual deferrals reconciled |
-| SCMS-OPS-BASELINE-001 | P1 | Fix membership fixture failure in global PostgreSQL 17 baseline workflow | Ready | None | Supply required ministry `entity_type` in `member-directory-write-api.sql` fixture; rerun exact baseline workflow successfully |
+| FIN-COMP-001 | P0 | Complete Finance PostgreSQL lifecycle/security test invocation | Complete | Current finance schema and fixtures | Expanded disposable PostgreSQL 17 workflow executes all applicable finance SQL lifecycle/security tests; passed on `474c607` |
+| FIN-COMP-002 | P1 | Remove duplicate/obsolete Finance local configuration paths | Complete | FIN-COMP-001 | Removed unreachable local gateway/bank/fund configuration and legacy disbursement handlers; canonical finance configuration and payment-channel APIs remain authoritative; passed on `4f029e7` and `474c607` |
+| FIN-COMP-003 | P1 | Close giving and payment-channel validation parity | Complete | FIN-COMP-001 | Member submission, own-history privacy, idempotency, finance review, canonical receipt/draft journal and separate posting; scoped payment-channel SQL security test runs in CI |
+| FIN-COMP-004 | P1 | Close event-budget and requisition validation parity | Complete | FIN-COMP-001 | Event-budget source linkage, approved-budget overpayment denial and posted-only actuals; requisition partial reservations, retry, rejection release, overpayment denial and posted settlement pass |
+| FIN-COMP-005 | P1 | Sign off internal transfers and reconciliation | Complete | FIN-COMP-001 | Same-branch and cross-branch accounting, both approvals, atomic posting, clearing reconciliation, rejection and out-of-scope counterpart visibility pass |
+| FIN-COMP-006 | P1 | Sign off finance reports and legacy-data boundary | Complete | FIN-COMP-001 | Posted-only reports, base-currency separation, trial balance, consolidation/elimination, scoped exports and legacy archive exclusion are covered by service/UI tests |
+| FIN-COMP-007 | P2 | Decide Finance attachment UI scope | Awaiting product decision | Product scope decision | Decide whether first release requires private invoice/receipt upload and download UI; secure database/storage foundation and SQL test already exist |
+| FIN-COMP-008 | P1 | Final Finance module acceptance and handoff | Blocked by FIN-COMP-007 | All mandatory Finance work packages | Complete the final exact-commit acceptance matrix and reconcile explicit deferrals after the attachment UI decision |
+| SCMS-OPS-BASELINE-001 | P1 | Resolve global PostgreSQL 17 baseline membership/branch test failures | In progress — separate from Finance | Membership/branch API and SQL test alignment | Ministry fixture `entity_type`, ministry-member columns and portal lifecycle PL/pgSQL `PERFORM` issues corrected; remaining failure is the missing `create_church_branch(...)` signature referenced by `branch_district_membership_alignment.sql` |
 | CORE-EVT-001 | P2 | Complete Events & Calendar authoring and recurrence mutation contract | Planned — next module after Finance | Membership, role permissions, branch scope | Protected create/edit/cancel/recurrence contract; deterministic registration/attendance linkage; negative authorization tests and browser acceptance |
 | CORE-ATT-001 | P2 | Complete Attendance session and record workflows | Planned | CORE-EVT-001; membership; permissions | Protected session creation, check-in, correction, duplicate handling, audit history and browser/SQL lifecycle tests |
 | CORE-MIN-001 | P2 | Complete Ministries, Departments and Cells integration | Planned | Membership; permissions; branch scope | Retire legacy roster paths; verify leadership separation; define/build cell UI and service if in product scope |
@@ -53,7 +53,7 @@ No live Supabase connection, migration, seed, production write or deployment has
 
 **Next module after Finance acceptance: Events & Calendar.** Attendance depends on reliable event/session identity and branch scope, so event authoring and recurrence mutations should be completed or explicitly constrained before the full attendance write workflow is implemented. Ministries/Cells and Resources follow according to the dependency graph and the master plan.
 
-Do not start the next module's implementation while FIN-COMP-001 through FIN-COMP-008 are still being treated as Finance blockers. The independent membership baseline fixture issue can proceed in parallel because it is not a Finance code change.
+Do not start the next module's implementation until FIN-COMP-007 is decided and FIN-COMP-008 acceptance is complete. SCMS-OPS-BASELINE-001 can proceed in parallel because it is not a Finance code change.
 
 ## Completion and update protocol
 

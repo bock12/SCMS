@@ -3,9 +3,9 @@
 **Repository:** [bock12/SCMS](https://github.com/bock12/SCMS)  
 **Governing branch:** `main`  
 **Plan status:** Active — verified product roadmap  
-**Assessment baseline:** `3f1f16cad95c214e82af1090751e5ee233e8f911`  
-**Application checkpoint:** `3f1f16cad95c214e82af1090751e5ee233e8f911`  
-**Review date:** 2026-12-05
+**Assessment baseline:** `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`  
+**Application checkpoint:** `474c607bfc0c9007a6d1b4531ac13dd4b7c8e293`  
+**Review date:** 2026-12-11
 
 > This plan covers the entire SCMS product, including implemented, partially implemented and not-yet-started modules. The [task queue](./TASK-QUEUE.md) controls execution order. Module plans define the scope and acceptance criteria for each area.
 
@@ -85,7 +85,7 @@ A screen, TypeScript service, database table, migration or passing build is not 
 | Cells | Tables and transfer-history support exist | No dedicated cell service/route found; define and integrate if in scope |
 | Attendance | Schema, read service and event-attendance tests exist | Full protected session/record mutation workflow not verified |
 | Events and calendar | Calendar, recurrence helpers, registration and budget integration exist | General event authoring mutation contract and complete browser flow need review |
-| Finance and accounting | Core canonical accounting workflows implemented: setup, receipts/payments, approvals, journals/posting, reports, event budgets, requisitions, transfers/reconciliation and giving | Finance completion gate remains open for full SQL-test invocation, duplicate local configuration cleanup, final giving/source workflow parity, report/security sign-off and consolidated acceptance; see Finance discovery plan |
+| Finance and accounting | Core canonical accounting workflows and FIN-COMP-001–006 validation complete: setup, receipts/payments, approvals, journals/posting, reports, event budgets, requisitions, transfers/reconciliation, giving and scoped payment channels | Final acceptance remains open only for the private attachment UI scope decision and consolidated module handoff; see Finance discovery plan. No live Supabase validation or deployment is claimed |
 | Giving and payment channels | Member submission, finance review and scoped channel configuration exist | Verify full submission-to-posted-ledger lifecycle; no live provider operation claimed |
 | Welfare | Case/campaign/passbook foundation and SQL tests exist | Legacy contribution/dues localStorage paths remain; privacy and parity review |
 | Resources | Admin/member UI and services exist | Protected resource write API and visibility semantics remain open |
