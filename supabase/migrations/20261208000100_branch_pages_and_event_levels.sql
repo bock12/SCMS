@@ -177,7 +177,7 @@ CREATE POLICY events_authenticated_read
           FROM public.profiles p
           JOIN public.church_branches cb ON cb.id = p.branch_id
           WHERE p.auth_user_id = (SELECT auth.uid())
-            AND p.status = 'active'
+            AND p.portal_access_status = 'active'
             AND cb.district_id = events.district_id
         )
         OR private.has_permission('view_events', district_id)
@@ -188,7 +188,7 @@ CREATE POLICY events_authenticated_read
       SELECT 1
       FROM public.profiles p
       WHERE p.auth_user_id = (SELECT auth.uid())
-        AND p.status = 'active'
+        AND p.portal_access_status = 'active'
         AND p.branch_id = events.branch_id
     )
     OR private.can_access_branch(branch_id)
