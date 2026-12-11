@@ -11352,7 +11352,6 @@ const EventsAdminTab = ({ profile }: { profile: Profile }) => {
                   <option value="upcoming">Upcoming</option>
                   <option value="ongoing">Ongoing</option>
                   <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled</option>
                 </select>
               </div>
 
