@@ -286,6 +286,43 @@ BEGIN
     RAISE EXCEPTION 'Event budget read API did not expose the approver authorized pending step';
   END IF;
 
-  RAISE NOTICE 'FIN-INT-002 event budget approval, payment linkage, posted actuals and read API checks passed';
+  -- Approve a second budget and prove the payment RPC rejects overpayment.
+  SELECT approval_request_id INTO v_request_id
+  FROM public.budgets
+  WHERE id = v_unapproved_budget_id;
+
+  SELECT id INTO v_step_id
+  FROM public.approval_request_steps
+  WHERE approval_request_id = v_request_id AND step_number = 1;
+
+  PERFORM set_config('request.jwt.claim.sub', v_approver_auth::text, true);
+  v_approval_result := public.decide_event_budget_approval(
+    v_step_id, 'approved', 'Approved for overpayment guard regression'
+  );
+  IF v_approval_result->>'approval_status' <> 'approved' THEN
+    RAISE EXCEPTION 'Second event budget was not approved for overpayment regression';
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', v_submitter_auth::text, true);
+  BEGIN
+    PERFORM public.create_event_budget_payment(
+      v_unapproved_budget_id, v_transaction_date, NULL, 'Over-budget Supplier', 101,
+      'cash', v_cash_account_id, v_expense_chart_id, NULL,
+      'FIN-INT-002-OVERPAY', 'Payment exceeds approved event budget', 1
+    );
+    RAISE EXCEPTION 'FIN_INT_002_EXPECTED_EVENT_BUDGET_OVERPAYMENT_DENIAL';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'FIN_INT_002_EXPECTED_EVENT_BUDGET_OVERPAYMENT_DENIAL' THEN RAISE; END IF;
+    IF position('cannot exceed the approved event budget' in lower(SQLERRM)) = 0 THEN RAISE; END IF;
+  END;
+
+  IF EXISTS (
+    SELECT 1 FROM public.financial_documents
+    WHERE source_budget_id = v_unapproved_budget_id
+  ) THEN
+    RAISE EXCEPTION 'Rejected event budget overpayment created a financial document';
+  END IF;
+
+  RAISE NOTICE 'FIN-INT-002 event budget approval, payment linkage, overpayment denial, posted actuals and read API checks passed';
 END
 $event_budget_payment$;
