@@ -56,7 +56,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
-AS $
+AS $evt_scope$
   SELECT EXISTS (
     SELECT 1
     FROM public.profile_role_assignments a
@@ -91,7 +91,7 @@ AS $
         )
       )
   )
-$;
+$evt_scope$;
 
 REVOKE ALL ON FUNCTION private.can_manage_event_scope(text, uuid, uuid) FROM PUBLIC, anon, authenticated;
 
