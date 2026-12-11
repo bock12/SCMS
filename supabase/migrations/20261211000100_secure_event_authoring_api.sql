@@ -5,6 +5,7 @@ BEGIN;
 ALTER TABLE public.events
   ADD COLUMN IF NOT EXISTS event_level text NOT NULL DEFAULT 'branch',
   ADD COLUMN IF NOT EXISTS district_id uuid REFERENCES public.districts(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS registered_count integer NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS recurrence text NOT NULL DEFAULT 'one_time',
   ADD COLUMN IF NOT EXISTS recurrence_pattern text,
   ADD COLUMN IF NOT EXISTS recurrence_end_date date,
