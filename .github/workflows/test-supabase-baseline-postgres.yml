@@ -1412,6 +1412,9 @@ jobs:
       - name: Apply complete Cells & Home Fellowship Groups APIs and ministry self-departure
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql
 
+      - name: Apply complete Cells & Home Fellowship Groups APIs and ministry self-departure
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql
+
       - name: Prepare authenticated member directory test fixture
         run: |
           psql -v ON_ERROR_STOP=1 <<'SQL'
@@ -1495,6 +1498,9 @@ jobs:
 
       - name: Verify secure ministry roster mutation lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/ministry_roster_lifecycle.sql
+
+      - name: Verify CORE-MIN-001 Cells & Home Fellowship Groups and ministry self-departure lifecycle
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/cells_and_ministry_lifecycle.sql
 
       - name: Verify CORE-MIN-001 Cells & Home Fellowship Groups and ministry self-departure lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/cells_and_ministry_lifecycle.sql
