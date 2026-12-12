@@ -1097,4 +1097,31 @@ revoke all on function public.enter_stream_stage(uuid)
 grant execute on function public.enter_stream_stage(uuid)
   to authenticated;
 
+-- Keep private prayer and stage-request changes available to authorized Realtime
+-- subscribers. Supabase creates this publication at the platform level; the
+-- disposable PostgreSQL baseline creates the same publication as a test prerequisite.
+do $stream_prayer_stage_realtime$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = 'stream_prayer_requests'
+    ) then
+      alter publication supabase_realtime add table public.stream_prayer_requests;
+    end if;
+
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = 'stream_join_requests'
+    ) then
+      alter publication supabase_realtime add table public.stream_join_requests;
+    end if;
+  end if;
+end;
+$stream_prayer_stage_realtime$;
+
 commit;
