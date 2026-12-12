@@ -39,6 +39,9 @@ jobs:
 
       - name: Run finance browser smoke test
         run: npx playwright test
+        env:
+          CI: 'true'
+          VITE_SUPABASE_INTEGRATION: 'mock'
 
       - name: Upload Playwright diagnostics on failure
         if: failure()
@@ -49,7 +52,3 @@ jobs:
             test-results/
             playwright-report/
           if-no-files-found: ignore
-
-        env:
-          CI: 'true'
-          VITE_SUPABASE_INTEGRATION: 'mock'
