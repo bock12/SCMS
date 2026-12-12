@@ -267,7 +267,7 @@ BEGIN
     ) RETURNING id INTO v_other_branch_evt_id;
 
     SET LOCAL ROLE authenticated;
-    SELECT set_config('request.jwt.claim.sub', current_setting('scms.evt_self_auth_id'), true);
+    PERFORM set_config('request.jwt.claim.sub', current_setting('scms.evt_self_auth_id'), true);
 
     v_ended_challenge := (public.create_event_check_in_challenge(v_ended_evt_id, (now() - interval '6 hours')::date))->>'token';
     BEGIN
