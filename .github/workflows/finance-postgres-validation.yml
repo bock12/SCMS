@@ -108,11 +108,10 @@ jobs:
       - name: Prepare authenticated member fixture for event GPS check-in
         run: |
           psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 <<'SQL'
-          INSERT INTO auth.users (id, email, raw_app_meta_data)
+          INSERT INTO auth.users (id, email)
           VALUES (
             'a9000000-0000-4000-8000-000000000001',
-            'event-geofence-test@example.invalid',
-            '{}'::jsonb
+            'event-geofence-test@example.invalid'
           );
 
           INSERT INTO public.profiles (
