@@ -1426,6 +1426,37 @@ jobs:
           WHERE r.name = 'super_admin';
           SQL
 
+      - name: Prepare authenticated event geofence test fixture
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO auth.users (id, email, raw_app_meta_data)
+          VALUES (
+            'a9010000-0000-4000-8000-000000000001',
+            'event-geofence-test@example.invalid',
+            '{}'::jsonb
+          );
+
+          INSERT INTO public.profiles (
+            id, auth_user_id, branch_id, first_name, last_name, portal_access_status
+          ) VALUES (
+            'a9010000-0000-4000-8000-000000000002',
+            'a9010000-0000-4000-8000-000000000001',
+            '91000000-0000-4000-8000-000000000001',
+            'Event Geofence',
+            'Test Actor',
+            'active'
+          );
+
+          INSERT INTO public.profile_role_assignments (
+            profile_id, role_id, scope_type, branch_id, district_id, is_active
+          )
+          SELECT
+            'a9010000-0000-4000-8000-000000000002',
+            r.id, 'church', NULL, NULL, true
+          FROM public.roles r
+          WHERE r.name = 'super_admin';
+          SQL
+
       - name: Verify secure member event self-check-in lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_member_self_check_in.sql
 
