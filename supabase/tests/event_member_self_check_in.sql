@@ -98,6 +98,14 @@ BEGIN
   THEN
     RAISE EXCEPTION 'The staff QR challenge did not return a valid short-lived token.';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM private.event_check_in_challenges c
+    WHERE c.event_id = current_setting('scms.evt_self_event_id')::uuid
+      AND octet_length(c.token_hash) = 32
+      AND c.token_hash = sha256(convert_to(v_challenge_token, 'UTF8'))
+  ) THEN
+    RAISE EXCEPTION 'The challenge token was not stored as a SHA-256 digest.';
+  END IF;
 
   v_rotated_challenge := public.create_event_check_in_challenge(
     current_setting('scms.evt_self_event_id')::uuid,
@@ -185,6 +193,12 @@ BEGIN
   IF v_registered_count <> 1 THEN
     RAISE EXCEPTION 'Registration-count trigger did not count the self check-in.';
   END IF;
+
+  v_rotated_challenge := public.create_event_check_in_challenge(
+    current_setting('scms.evt_self_full_event_id')::uuid,
+    (now() + interval '1 day')::date
+  );
+  v_challenge_token := v_rotated_challenge->>'token';
 
   BEGIN
     PERFORM public.self_check_in_event(
