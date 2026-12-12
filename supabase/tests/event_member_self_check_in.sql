@@ -120,7 +120,7 @@ BEGIN
       (now() + interval '1 day')::date
     );
     RAISE EXCEPTION 'Self check-in was accepted after event capacity was reached.';
-  EXCEPTION WHEN check_violation THEN NULL;
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
 END;
 $self_check_in$;
