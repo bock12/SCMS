@@ -374,8 +374,13 @@ DECLARE
   v_dest_id uuid;
   v_read_count integer;
 BEGIN
-  SELECT count(*), min(id) INTO v_read_count, v_dest_id
+  SELECT count(*) INTO v_read_count
   FROM public.list_stream_destinations(v_stream_a);
+
+  SELECT id INTO v_dest_id
+  FROM public.list_stream_destinations(v_stream_a)
+  ORDER BY id
+  LIMIT 1;
 
   IF v_read_count <> 3 OR v_dest_id IS NULL THEN
     RAISE EXCEPTION 'Pastor with manage_streams could not read stream destinations cleanly.';
