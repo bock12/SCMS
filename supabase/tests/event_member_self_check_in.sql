@@ -73,6 +73,9 @@ DECLARE
   v_session_id uuid;
   v_attendance_count integer;
   v_registered_count integer;
+  v_challenge jsonb;
+  v_rotated_challenge jsonb;
+  v_challenge_token text;
 BEGIN
   PERFORM public.set_branch_geofence_radius(
     current_setting('scms.evt_self_branch_id')::uuid, 100
@@ -85,6 +88,35 @@ BEGIN
     RAISE EXCEPTION 'Database-backed branch geofence radius was not persisted.';
   END IF;
 
+  v_challenge := public.create_event_check_in_challenge(
+    current_setting('scms.evt_self_event_id')::uuid,
+    (now() + interval '1 day')::date
+  );
+  v_challenge_token := v_challenge->>'token';
+  IF v_challenge_token IS NULL OR length(v_challenge_token) <> 64
+    OR (v_challenge->>'expires_at')::timestamptz <= now()
+  THEN
+    RAISE EXCEPTION 'The staff QR challenge did not return a valid short-lived token.';
+  END IF;
+
+  v_rotated_challenge := public.create_event_check_in_challenge(
+    current_setting('scms.evt_self_event_id')::uuid,
+    (now() + interval '1 day')::date
+  );
+  IF v_rotated_challenge->>'token' = v_challenge_token THEN
+    RAISE EXCEPTION 'Rotating QR challenge did not produce a fresh token.';
+  END IF;
+
+  BEGIN
+    PERFORM public.self_check_in_event(
+      current_setting('scms.evt_self_event_id')::uuid,
+      (now() + interval '1 day')::date, 8.484, -13.234, 5, v_challenge_token
+    );
+    RAISE EXCEPTION 'A replaced QR challenge unexpectedly authorized check-in.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+  v_challenge_token := v_rotated_challenge->>'token';
+
   BEGIN
     PERFORM public.set_branch_geofence_radius(
       current_setting('scms.evt_self_branch_id')::uuid, 49
@@ -96,7 +128,7 @@ BEGIN
   BEGIN
     PERFORM public.self_check_in_event(
       current_setting('scms.evt_self_event_id')::uuid,
-      (now() + interval '1 day')::date, NULL, NULL, NULL
+      (now() + interval '1 day')::date, NULL, NULL, NULL, v_challenge_token
     );
     RAISE EXCEPTION 'Self check-in unexpectedly accepted missing coordinates.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
@@ -105,7 +137,7 @@ BEGIN
   BEGIN
     PERFORM public.self_check_in_event(
       current_setting('scms.evt_self_event_id')::uuid,
-      (now() + interval '1 day')::date, 8.494, -13.234, 5
+      (now() + interval '1 day')::date, 8.494, -13.234, 5, v_challenge_token
     );
     RAISE EXCEPTION 'Self check-in unexpectedly accepted a location outside the geofence.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
@@ -114,7 +146,7 @@ BEGIN
   BEGIN
     PERFORM public.self_check_in_event(
       current_setting('scms.evt_self_event_id')::uuid,
-      (now() + interval '1 day')::date, 8.484, -13.234, 101
+      (now() + interval '1 day')::date, 8.484, -13.234, 101, v_challenge_token
     );
     RAISE EXCEPTION 'Self check-in unexpectedly accepted poor GPS accuracy.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
@@ -122,7 +154,7 @@ BEGIN
 
   v_registration := public.self_check_in_event(
     current_setting('scms.evt_self_event_id')::uuid,
-    (now() + interval '1 day')::date, 8.484, -13.234, 5
+    (now() + interval '1 day')::date, 8.484, -13.234, 5, v_challenge_token
   );
   IF v_registration.member_id <> current_setting('scms.evt_self_profile_id')::uuid
     OR v_registration.status <> 'checked_in' THEN
@@ -131,7 +163,7 @@ BEGIN
 
   v_again := public.self_check_in_event(
     current_setting('scms.evt_self_event_id')::uuid,
-    (now() + interval '1 day')::date, 8.484, -13.234, 5
+    (now() + interval '1 day')::date, 8.484, -13.234, 5, v_challenge_token
   );
   IF v_again.id <> v_registration.id THEN
     RAISE EXCEPTION 'Repeated self check-in must be idempotent.';
@@ -157,7 +189,7 @@ BEGIN
   BEGIN
     PERFORM public.self_check_in_event(
       current_setting('scms.evt_self_full_event_id')::uuid,
-      (now() + interval '1 day')::date, 8.484, -13.234, 5
+      (now() + interval '1 day')::date, 8.484, -13.234, 5, v_challenge_token
     );
     RAISE EXCEPTION 'Self check-in was accepted after event capacity was reached.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
@@ -172,7 +204,16 @@ BEGIN
     OR has_function_privilege('service_role', 'public.set_branch_geofence_radius(uuid,integer)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Branch geofence configuration RPC grants are not least-privilege.';
   END IF;
-  IF NOT has_function_privilege('authenticated', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE')
+  IF NOT has_function_privilege('authenticated', 'public.create_event_check_in_challenge(uuid,date)', 'EXECUTE')
+    OR has_function_privilege('anon', 'public.create_event_check_in_challenge(uuid,date)', 'EXECUTE')
+    OR has_function_privilege('service_role', 'public.create_event_check_in_challenge(uuid,date)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Event QR challenge creation grants are not least-privilege.';
+  END IF;
+  IF has_function_privilege('authenticated', 'private.self_check_in_event_with_geofence(uuid,date,double precision,double precision,double precision)', 'EXECUTE')
+    OR has_function_privilege('authenticated', 'private.self_check_in_event(uuid,date)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'A private check-in implementation remains directly callable by browser roles.';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision,text)', 'EXECUTE')
     OR has_function_privilege('anon', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE')
     OR has_function_privilege('service_role', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Self check-in RPC grants are not least-privilege.';
@@ -183,7 +224,7 @@ BEGIN
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_proc p
-    WHERE p.oid='private.self_check_in_event_with_geofence(uuid,date,double precision,double precision,double precision)'::regprocedure
+    WHERE p.oid='private.self_check_in_event_with_challenge(uuid,date,double precision,double precision,double precision,text)'::regprocedure
       AND p.prosecdef
       AND EXISTS (SELECT 1 FROM unnest(p.proconfig) s WHERE s='search_path=""')
   ) THEN
