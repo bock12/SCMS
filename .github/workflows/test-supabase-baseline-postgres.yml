@@ -54,6 +54,7 @@ on:
       - "supabase/migrations/20261211000100_secure_event_authoring_api.sql"
       - "supabase/migrations/20261212000100_secure_member_event_self_check_in.sql"
       - "supabase/migrations/20261212000200_enforce_database_event_geofence.sql"
+      - "supabase/migrations/20261212000300_add_rotating_event_check_in_qr.sql"
       - "supabase/tests/event_member_self_check_in.sql"
       - "supabase/migrations/20261124031522_scope_event_attendance_sessions_by_branch.sql"
       - "supabase/migrations/20261124031837_secure_welfare_case_campaign_finance_apis.sql"
@@ -1347,6 +1348,9 @@ jobs:
 
       - name: Apply database-backed event geofence enforcement
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000200_enforce_database_event_geofence.sql
+
+      - name: Apply rotating event check-in QR challenge
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000300_add_rotating_event_check_in_qr.sql
 
 
       - name: Apply secure welfare case, campaign and finance-link APIs
