@@ -54,7 +54,6 @@ on:
       - "supabase/migrations/20261211000100_secure_event_authoring_api.sql"
       - "supabase/migrations/20261212000100_secure_member_event_self_check_in.sql"
       - "supabase/migrations/20261212000200_enforce_database_event_geofence.sql"
-      - "supabase/migrations/20261206000100_branch_gps_locations.sql"
       - "supabase/tests/event_member_self_check_in.sql"
       - "supabase/migrations/20261124031522_scope_event_attendance_sessions_by_branch.sql"
       - "supabase/migrations/20261124031837_secure_welfare_case_campaign_finance_apis.sql"
@@ -1342,9 +1341,6 @@ jobs:
 
       - name: Scope event attendance sessions by branch
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261124031522_scope_event_attendance_sessions_by_branch.sql
-
-      - name: Apply branch GPS location foundation
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206000100_branch_gps_locations.sql
 
       - name: Apply secure member event self-check-in API
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000100_secure_member_event_self_check_in.sql
