@@ -214,8 +214,8 @@ BEGIN
     RAISE EXCEPTION 'A private check-in implementation remains directly callable by browser roles.';
   END IF;
   IF NOT has_function_privilege('authenticated', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision,text)', 'EXECUTE')
-    OR has_function_privilege('anon', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE')
-    OR has_function_privilege('service_role', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE') THEN
+    OR has_function_privilege('anon', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision,text)', 'EXECUTE')
+    OR has_function_privilege('service_role', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Self check-in RPC grants are not least-privilege.';
   END IF;
   IF to_regprocedure('public.self_check_in_event(uuid,date)') IS NOT NULL
