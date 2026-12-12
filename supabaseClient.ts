@@ -4637,7 +4637,7 @@ export const supabase = {
     }
 
     if (functionName === 'self_check_in_event') {
-      const { p_event_id, p_occurrence_date } = args;
+      const { p_event_id, p_occurrence_date, p_latitude, p_longitude, p_accuracy_meters } = args;
       if (!actor?.id) return { data: null, error: { code: '42501', message: 'An authenticated session is required.' } };
       const member = (localDb.profiles || []).find((item: any) =>
         item.id === actor.id &&
@@ -4662,6 +4662,30 @@ export const supabase = {
       if (!allowed) return { data: null, error: { code: '42501', message: 'You do not have permission to check in for this event.' } };
       if (event.branch_id && member.branch_id !== event.branch_id) {
         return { data: null, error: { code: '42501', message: 'You are not assigned to the event branch.' } };
+      }
+      const latitude = Number(p_latitude);
+      const longitude = Number(p_longitude);
+      const accuracy = Number(p_accuracy_meters);
+      if (![latitude, longitude, accuracy].every(Number.isFinite) ||
+          latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 ||
+          accuracy <= 0 || accuracy > 100) {
+        return { data: null, error: { code: '22023', message: 'A valid device location with accuracy of 100 metres or better is required.' } };
+      }
+      const venueLatitude = event.latitude ?? branch?.latitude;
+      const venueLongitude = event.longitude ?? branch?.longitude;
+      if (!Number.isFinite(Number(venueLatitude)) || !Number.isFinite(Number(venueLongitude))) {
+        return { data: null, error: { code: '22023', message: 'No event or branch venue coordinates are configured.' } };
+      }
+      const radius = Math.min(500, Math.max(50, Number(branch?.geofence_radius_meters || 250)));
+      const radians = (degrees: number) => degrees * Math.PI / 180;
+      const dLat = radians(latitude - Number(venueLatitude));
+      const dLng = radians(longitude - Number(venueLongitude));
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(radians(Number(venueLatitude))) * Math.cos(radians(latitude)) *
+        Math.sin(dLng / 2) ** 2;
+      const distance = 6371008.8 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))));
+      if (distance + accuracy > radius) {
+        return { data: null, error: { code: '22023', message: `Your reported location is outside the configured ${radius} metre check-in radius.` } };
       }
       const sessionDate = p_occurrence_date || String(event.start_time).slice(0, 10);
       if (sessionDate < String(event.start_time).slice(0, 10)) {
