@@ -52,6 +52,8 @@ on:
       - "supabase/migrations/20261124030904_secure_member_transfer_lifecycle.sql"
       - "supabase/migrations/20261124031237_secure_event_registration_and_attendance_api.sql"
       - "supabase/migrations/20261211000100_secure_event_authoring_api.sql"
+      - "supabase/migrations/20261212000100_secure_member_event_self_check_in.sql"
+      - "supabase/tests/event_member_self_check_in.sql"
       - "supabase/migrations/20261124031522_scope_event_attendance_sessions_by_branch.sql"
       - "supabase/migrations/20261124031837_secure_welfare_case_campaign_finance_apis.sql"
       - "supabase/migrations/20261124032240_scope_transfer_manager_reads.sql"
@@ -1332,6 +1334,12 @@ jobs:
 
       - name: Apply permission-checked event authoring API
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261211000100_secure_event_authoring_api.sql
+
+      - name: Apply secure member event self-check-in API
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000100_secure_member_event_self_check_in.sql
+
+      - name: Verify secure member event self-check-in lifecycle
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_member_self_check_in.sql
 
       - name: Verify permission-checked event authoring lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_authoring_lifecycle.sql
