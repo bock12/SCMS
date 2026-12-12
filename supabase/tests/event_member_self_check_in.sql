@@ -177,6 +177,10 @@ BEGIN
     OR has_function_privilege('service_role', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Self check-in RPC grants are not least-privilege.';
   END IF;
+  IF to_regprocedure('public.self_check_in_event(uuid,date)') IS NOT NULL
+    OR has_function_privilege('authenticated', 'private.self_check_in_event(uuid,date)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Legacy two-argument check-in entry point remains callable and bypasses geofence validation.';
+  END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_proc p
     WHERE p.oid='private.self_check_in_event_with_geofence(uuid,date,double precision,double precision,double precision)'::regprocedure
