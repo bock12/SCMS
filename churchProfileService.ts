@@ -828,12 +828,10 @@ export async function verifyGeofencePresence(
     targetLat,
     targetLng
   );
-  // Allow modest indoor GPS accuracy tolerance (up to 20% of radius, capped at 50m) when GPS reports accuracy
-  const maxBufferForRadius = Math.min(50, Math.max(10, Math.round(normalizedRadius * 0.2)));
-  const accuracyBuffer = deviceLoc.accuracy
-    ? Math.min(maxBufferForRadius, Math.round(deviceLoc.accuracy * 0.5))
-    : 0;
-  const effectiveAllowanceMeters = normalizedRadius + accuracyBuffer;
+  // Match the database's conservative rule: the reported uncertainty circle must
+  // fit wholly inside the configured radius (distance + reported accuracy <= radius).
+  const accuracyMeters = Number.isFinite(deviceLoc.accuracy) ? Number(deviceLoc.accuracy) : Number.POSITIVE_INFINITY;
+  const effectiveAllowanceMeters = Math.max(0, normalizedRadius - accuracyMeters);
   const allowed = distanceMeters <= effectiveAllowanceMeters;
 
   return {
