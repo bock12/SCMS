@@ -32,7 +32,8 @@ import {
   X
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
-import { registerEventMember, cancelEventRegistration, selfCheckInEvent } from './eventRegistrationService';
+import { registerEventMember, cancelEventRegistration, selfCheckInEvent, createEventCheckInChallenge } from './eventRegistrationService';
+import { usePermissionResolution } from './usePermissionResolution';
 import { resolveMemberDataClient } from './supabaseIntegration';
 import { normalizeChurchBranch } from './branchManagementService';
 import { resolveEventLocation, type ResolvedEventLocation } from './branchLocationService';
@@ -222,6 +223,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   const [toastMessage, setToastMessage] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
   const [showQRPass, setShowQRPass] = useState<{ event: ChurchEvent; reg: EventRegistration; occurrence?: EventOccurrence } | null>(null);
+  const [staffCheckInQr, setStaffCheckInQr] = useState<{ eventId: string; occurrenceDate: string; token: string; expiresAt: string } | null>(null);
+  const [staffQrBusy, setStaffQrBusy] = useState(false);
   const [selectedEventDetail, setSelectedEventDetail] = useState<{ event: ChurchEvent; occurrence?: EventOccurrence } | null>(null);
   const [selectedMapLocation, setSelectedMapLocation] = useState<{
     event: ChurchEvent;
@@ -241,6 +244,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
     errorCode?: string;
   } | null>(null);
   const [showDetailMap, setShowDetailMap] = useState<boolean>(true);
+  const permissionBranchId = selectedEventDetail?.event.branch_id || profile?.branch_id || null;
+  const { resolution: permissionResolution } = usePermissionResolution(profile?.id || null, permissionBranchId);
+  const canManageEventQr = Boolean(permissionResolution?.permissions.includes('manage_events'));
+
 
   const branchesById = useMemo(
     () => new Map(branches.map(branch => [branch.id, branch])),
@@ -518,6 +525,40 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
     }
   };
 
+  const generateStaffCheckInQr = useCallback(async (evt: ChurchEvent, occurrence?: EventOccurrence) => {
+    const occurrenceDate = toLocalDateKey(occurrence?.start_time || evt.start_time);
+    setStaffQrBusy(true);
+    try {
+      const challenge = await createEventCheckInChallenge(evt.id, occurrenceDate);
+      setStaffCheckInQr({
+        eventId: evt.id,
+        occurrenceDate: challenge.occurrence_date,
+        token: challenge.token,
+        expiresAt: challenge.expires_at
+      });
+    } catch (error: any) {
+      setStaffCheckInQr(null);
+      showToast(error?.message || 'Unable to create the venue check-in QR.', 'error');
+    } finally {
+      setStaffQrBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!staffCheckInQr || !selectedEventDetail ||
+      staffCheckInQr.eventId !== selectedEventDetail.event.id) return;
+    const timer = window.setTimeout(() => {
+      generateStaffCheckInQr(selectedEventDetail.event, selectedEventDetail.occurrence);
+    }, 60000);
+    return () => window.clearTimeout(timer);
+  }, [staffCheckInQr, selectedEventDetail, generateStaffCheckInQr]);
+
+  useEffect(() => {
+    if (!selectedEventDetail || staffCheckInQr?.eventId !== selectedEventDetail.event.id) {
+      setStaffCheckInQr(null);
+    }
+  }, [selectedEventDetail?.event.id]);
+
   const runGeofenceVerification = async (
     evt: ChurchEvent,
     locationName: string,
@@ -567,9 +608,13 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
           : null,
         latitude: geoRes.userLat,
         longitude: geoRes.userLng,
-        accuracyMeters: geoRes.accuracy
+        accuracyMeters: geoRes.accuracy,
+        challengeToken: searchParams.get('checkin_token') || ''
       });
       const checkedInAt = checkedIn.checked_in_at || new Date().toISOString();
+      const cleanParams = new URLSearchParams(searchParams);
+      cleanParams.delete('checkin_token');
+      setSearchParams(cleanParams, { replace: true });
 
       await fetchEvents(true);
       setCheckInModal({
@@ -615,6 +660,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   );
 
   const startGeofenceCheckIn = (evt: ChurchEvent, occurrence?: EventOccurrence) => {
+    if (!searchParams.get('checkin_token')) {
+      showToast('Scan the current venue check-in QR before using GPS check-in.', 'error');
+      return;
+    }
     const effStart = occurrence?.start_time || evt.start_time;
     const effEnd = occurrence?.end_time || evt.end_time;
     const effStatus = occurrence?.status || evt.status;
@@ -2801,6 +2850,42 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                     <AlertCircle size={15} className="text-amber-700 shrink-0 mt-0.5" />
                     <span>{occ.modified_notes}</span>
                   </div>
+                )}
+
+                {canManageEventQr && !detailIsPast && (
+                  <section className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/70 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h4 className="text-sm font-bold text-indigo-950 flex items-center gap-2">
+                          <QrCode size={16} /> Venue Check-in QR
+                        </h4>
+                        <p className="text-xs text-indigo-800 mt-1">
+                          Rotates automatically every 60 seconds. Each QR expires after 90 seconds.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => generateStaffCheckInQr(evt, occ)}
+                        disabled={staffQrBusy}
+                        className="min-h-[40px] px-3 rounded-xl bg-indigo-700 hover:bg-indigo-800 disabled:opacity-60 text-white text-xs font-bold"
+                      >
+                        {staffQrBusy ? 'Generating…' : staffCheckInQr?.eventId === evt.id ? 'Rotate QR' : 'Generate QR'}
+                      </button>
+                    </div>
+                    {staffCheckInQr?.eventId === evt.id && (
+                      <div className="flex flex-col items-center gap-2 rounded-xl bg-white p-3 border border-indigo-100">
+                        <QRCodeSVG
+                          value={`${window.location.origin}/#/portal/calendar?event=${encodeURIComponent(evt.id)}&date=${encodeURIComponent(staffCheckInQr.occurrenceDate)}&checkin_token=${encodeURIComponent(staffCheckInQr.token)}`}
+                          size={190}
+                          level="H"
+                          includeMargin
+                        />
+                        <p className="text-[11px] text-slate-600 text-center">
+                          Expires {new Date(staffCheckInQr.expiresAt).toLocaleTimeString()} · Display this QR at the venue.
+                        </p>
+                      </div>
+                    )}
+                  </section>
                 )}
 
                 <p className="text-sm text-slate-700 leading-relaxed">{evt.description}</p>
