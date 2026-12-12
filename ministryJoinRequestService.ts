@@ -1,7 +1,6 @@
 import type { Ministry, MinistryJoinRequest, MinistryMember, Profile } from './types';
 import { supabase } from './supabaseClient';
 import { supabaseDataClient, supabaseMemberIntegrationEnabled, supabaseAuthEnabled } from './supabaseIntegration';
-import { removeMinistryMember } from './ministryMemberService';
 import { sendInAppNotification } from './inAppNotificationService';
 import { SYSTEM_NOTIFICATIONS_UPDATED_EVENT } from './systemNotificationService';
 
@@ -222,26 +221,20 @@ export async function reopenMinistryJoinRequest(
 export async function leaveMinistryTeam(input: {
   ministry: Ministry;
   profile: Profile;
-  membershipId: string;
+  membershipId?: string;
   reason?: string;
 }): Promise<void> {
-  const { ministry, profile, membershipId, reason } = input;
+  const { ministry, profile, reason } = input;
   if (!profile?.id) throw new Error('A member profile is required to leave a ministry.');
   if (ministry.leader_id === profile.id) {
     throw new Error('Please arrange a new ministry leader before leaving this ministry.');
   }
 
-  if (membershipId && !membershipId.startsWith('leader-') && !membershipId.startsWith('dept-') && !membershipId.startsWith('local-')) {
-    await removeMinistryMember(membershipId);
-  } else {
-    const { data, error } = await getReadClient()
-      .from('ministry_members')
-      .select('id')
-      .eq('ministry_id', ministry.id)
-      .eq('member_id', profile.id);
-    if (error) throw error;
-    for (const row of data || []) await removeMinistryMember(row.id);
-  }
+  const { error } = await getWriteClient().rpc('leave_ministry_membership', {
+    p_ministry_id: ministry.id,
+    p_reason: reason?.trim() || null
+  });
+  if (error) throw error;
 
   const memberName = `${profile.first_name} ${profile.last_name}`.trim();
   const leaderId = resolveDepartmentLeaderId(ministry);

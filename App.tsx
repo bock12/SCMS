@@ -115,6 +115,13 @@ import {
   submitMinistryJoinRequest,
   withdrawMinistryJoinRequest
 } from './ministryJoinRequestService';
+import {
+  CELLS_UPDATED_EVENT,
+  getCellsList,
+  getMemberCellAffiliations,
+  type CellGroupWithStats,
+  type MemberCellAffiliation
+} from './cellService';
 
 type DevelopmentDemoAccount = {
   email: string;
@@ -3461,6 +3468,8 @@ const MinistriesPage = ({ profile }: { profile: Profile | null }) => {
   const [ministries, setMinistries] = useState<Ministry[]>([]);
   const [allActiveMemberships, setAllActiveMemberships] = useState<MinistryMember[]>([]);
   const [myJoinRequests, setMyJoinRequests] = useState<MinistryJoinRequest[]>([]);
+  const [myCells, setMyCells] = useState<MemberCellAffiliation[]>([]);
+  const [branchCells, setBranchCells] = useState<CellGroupWithStats[]>([]);
   const [loadingMinistries, setLoadingMinistries] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -3504,10 +3513,13 @@ const MinistriesPage = ({ profile }: { profile: Profile | null }) => {
     setLoadError(null);
     try {
       const readClient: any = resolveMemberDataClient(supabase);
-      const [minList, { data: mmData, error: mmErr }, joinRequests] = await Promise.all([
+      const activeBranchId = profile?.branch_id || undefined;
+      const [minList, { data: mmData, error: mmErr }, joinRequests, cellAffiliationsMap, activeCells] = await Promise.all([
         getMinistriesList(),
         readClient.from('ministry_members').select('*'),
-        profile?.id ? getJoinRequestsForMember(profile.id) : Promise.resolve([])
+        profile?.id ? getJoinRequestsForMember(profile.id) : Promise.resolve([]),
+        profile?.id ? getMemberCellAffiliations().catch(() => ({})) : Promise.resolve({}),
+        getCellsList({ branchId: activeBranchId }).catch(() => [])
       ]);
       if (mmErr) throw mmErr;
       setMinistries(minList);
@@ -3515,6 +3527,13 @@ const MinistriesPage = ({ profile }: { profile: Profile | null }) => {
         setAllActiveMemberships((mmData as MinistryMember[]).filter(m => m.status !== 'inactive'));
       }
       setMyJoinRequests(joinRequests);
+      if (profile?.id) {
+        const affiliations = (cellAffiliationsMap as Record<string, MemberCellAffiliation[]>)[profile.id] || [];
+        setMyCells(affiliations);
+      } else {
+        setMyCells([]);
+      }
+      setBranchCells(activeCells);
     } catch (err: any) {
       console.error('Failed to load ministries:', err);
       setLoadError(err?.message || 'Unable to load ministries right now.');
@@ -3550,8 +3569,14 @@ const MinistriesPage = ({ profile }: { profile: Profile | null }) => {
       const readClient: any = resolveMemberDataClient(supabase);
       if (profile?.id) {
         getJoinRequestsForMember(profile.id).then(setMyJoinRequests).catch(() => {});
+        getMemberCellAffiliations()
+          .then(map => setMyCells(map[profile.id] || []))
+          .catch(() => {});
         syncFreshProfile(profile.id);
       }
+      getCellsList({ branchId: profile?.branch_id || undefined })
+        .then(setBranchCells)
+        .catch(() => {});
       readClient
         .from('ministry_members')
         .select('*')
@@ -3565,14 +3590,16 @@ const MinistriesPage = ({ profile }: { profile: Profile | null }) => {
         .catch(() => {});
     };
     window.addEventListener(MINISTRY_JOIN_REQUESTS_UPDATED_EVENT, handleSync);
+    window.addEventListener(CELLS_UPDATED_EVENT, handleSync);
     window.addEventListener('profile-updated', handleSync);
     window.addEventListener('storage', handleSync);
     return () => {
       window.removeEventListener(MINISTRY_JOIN_REQUESTS_UPDATED_EVENT, handleSync);
+      window.removeEventListener(CELLS_UPDATED_EVENT, handleSync);
       window.removeEventListener('profile-updated', handleSync);
       window.removeEventListener('storage', handleSync);
     };
-  }, [profile?.id]);
+  }, [profile?.id, profile?.branch_id]);
 
   const closeInterestModal = () => {
     if (closeTimerRef.current) {
@@ -4088,6 +4115,70 @@ const MinistriesPage = ({ profile }: { profile: Profile | null }) => {
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* My Cell & Home Fellowship Section */}
+      {effectiveProfile && (myCells.length > 0 || branchCells.length > 0) && (
+        <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">My Cell &amp; Home Fellowship</h3>
+              <p className="text-xs text-slate-500">
+                Neighborhood fellowship care group within your home church branch.
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-slate-500 tabular-nums">
+              {myCells.length > 0 ? `${myCells.length} Assigned Cell` : `${branchCells.length} Active Branch Cells`}
+            </span>
+          </div>
+
+          {myCells.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {myCells.map(cell => (
+                <div
+                  key={cell.assignment_id}
+                  className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/50 space-y-1.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-slate-900 text-sm truncate">{cell.cell_name}</span>
+                    <span className="font-bold text-indigo-800 shrink-0">
+                      {cell.role === 'leader' ? 'Cell Leader' : cell.role === 'assistant_leader' ? 'Assistant Leader' : 'Cell Member'}
+                    </span>
+                  </div>
+                  <p className="text-slate-600">
+                    {[cell.meeting_day, cell.meeting_time].filter(Boolean).join(' · ') || 'Weekly fellowship schedule TBD'}
+                  </p>
+                  {cell.location && (
+                    <p className="text-slate-500 flex items-center gap-1.5">
+                      <MapPin size={12} className="shrink-0 text-slate-400" />
+                      <span>{cell.location}</span>
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {branchCells.slice(0, 4).map(cell => (
+                <div
+                  key={cell.id}
+                  className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-1 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-slate-900 truncate">{cell.name}</span>
+                    <span className="text-slate-500 tabular-nums shrink-0">{cell.member_count} Members</span>
+                  </div>
+                  <p className="text-slate-600 truncate">
+                    {[cell.meeting_day, cell.meeting_time, cell.location].filter(Boolean).join(' · ') || 'Contact pastor for schedule'}
+                  </p>
+                  {cell.leader_name && (
+                    <p className="text-[11px] text-slate-500">Leader: {cell.leader_name}</p>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>

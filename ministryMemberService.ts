@@ -22,7 +22,7 @@ export interface MemberMinistryAffiliation {
 export interface ResolvedMinistryMembership {
   membership: MinistryMember;
   isLeader: boolean;
-  source: 'roster' | 'leader' | 'department_assignment' | 'local_roster';
+  source: 'roster' | 'leader';
 }
 
 function getMinistryReadClient(): any {

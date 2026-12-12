@@ -83,9 +83,11 @@ on:
       - "supabase/migrations/20261206000100_branch_gps_locations.sql"
       - "supabase/migrations/20261212000400_harden_event_self_check_in_and_recurrence.sql"
       - "supabase/migrations/20261212000500_complete_attendance_workflow_and_audit.sql"
+      - "supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
       - "supabase/tests/ministry_roster_lifecycle.sql"
+      - "supabase/tests/cells_and_ministry_lifecycle.sql"
       - "supabase/tests/member_transfer_lifecycle.sql"
       - "supabase/tests/branch_district_membership_alignment.sql"
       - "supabase/tests/branch_gps_locations.sql"
@@ -1407,6 +1409,9 @@ jobs:
       - name: Apply complete attendance workflow, event session linkage, and audit history API
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000500_complete_attendance_workflow_and_audit.sql
 
+      - name: Apply complete Cells & Home Fellowship Groups APIs and ministry self-departure
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql
+
       - name: Prepare authenticated member directory test fixture
         run: |
           psql -v ON_ERROR_STOP=1 <<'SQL'
@@ -1490,6 +1495,9 @@ jobs:
 
       - name: Verify secure ministry roster mutation lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/ministry_roster_lifecycle.sql
+
+      - name: Verify CORE-MIN-001 Cells & Home Fellowship Groups and ministry self-departure lifecycle
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/cells_and_ministry_lifecycle.sql
 
       - name: Verify atomic member transfer lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/member_transfer_lifecycle.sql

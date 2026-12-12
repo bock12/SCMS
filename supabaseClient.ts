@@ -1,4 +1,4 @@
-import type { Profile, District, ChurchBranch, BranchServiceSchedule, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, EventRegistration, PublicContactInquiry } from './types';
+import type { Profile, District, ChurchBranch, BranchServiceSchedule, MemberTransfer, Stream, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, CellGroup, CellMember, FinancialRecord, PrayerRequest, ChurchEvent, EventRegistration, PublicContactInquiry } from './types';
 import { createBrowserMockFinanceStorage, createMockFinanceRpc, expandMockFinancePermissions } from './mockFinanceRpc';
 import { validateOptionalCoordinatePair } from './branchLocationService';
 import branchPastor1Portrait from './src/assets/images/leader_senior_pastor_1796661386879.jpg';
@@ -800,6 +800,78 @@ const initialJoinRequests: MinistryJoinRequest[] = [
   }
 ];
 
+const initialCells: CellGroup[] = [
+  {
+    id: 'cell-1',
+    branch_id: 'branch-1',
+    name: 'Midtown Faith Cell',
+    description: 'Weekly neighborhood Bible fellowship, prayer care, and hospitality gathering for Manhattan central members.',
+    location: 'Midtown Community Room, 4th Ave',
+    meeting_day: 'Wednesdays',
+    meeting_time: '6:30 PM',
+    leader_id: 'usr-pastor-1',
+    status: 'active',
+    created_at: new Date(Date.now() - 180 * 86400000).toISOString(),
+    updated_at: new Date(Date.now() - 30 * 86400000).toISOString()
+  },
+  {
+    id: 'cell-2',
+    branch_id: 'branch-2',
+    name: 'Brooklyn Living Hope Cell',
+    description: 'Home fellowship group focused on discipleship, midweek prayer, and family support across Brooklyn.',
+    location: 'Park Slope Fellowship Home',
+    meeting_day: 'Thursdays',
+    meeting_time: '7:00 PM',
+    leader_id: 'usr-leader-1',
+    status: 'active',
+    created_at: new Date(Date.now() - 140 * 86400000).toISOString(),
+    updated_at: new Date(Date.now() - 20 * 86400000).toISOString()
+  }
+];
+
+const initialCellMembers: CellMember[] = [
+  {
+    id: 'cm-seed-1',
+    cell_id: 'cell-1',
+    member_id: 'usr-pastor-1',
+    branch_id: 'branch-1',
+    role: 'leader',
+    joined_at: new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10),
+    status: 'active',
+    created_at: new Date(Date.now() - 180 * 86400000).toISOString()
+  },
+  {
+    id: 'cm-seed-2',
+    cell_id: 'cell-1',
+    member_id: 'usr-member-1',
+    branch_id: 'branch-1',
+    role: 'member',
+    joined_at: new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10),
+    status: 'active',
+    created_at: new Date(Date.now() - 120 * 86400000).toISOString()
+  },
+  {
+    id: 'cm-seed-3',
+    cell_id: 'cell-2',
+    member_id: 'usr-leader-1',
+    branch_id: 'branch-2',
+    role: 'leader',
+    joined_at: new Date(Date.now() - 140 * 86400000).toISOString().slice(0, 10),
+    status: 'active',
+    created_at: new Date(Date.now() - 140 * 86400000).toISOString()
+  },
+  {
+    id: 'cm-seed-4',
+    cell_id: 'cell-2',
+    member_id: 'mem-6',
+    branch_id: 'branch-2',
+    role: 'assistant_leader',
+    joined_at: new Date(Date.now() - 100 * 86400000).toISOString().slice(0, 10),
+    status: 'active',
+    created_at: new Date(Date.now() - 100 * 86400000).toISOString()
+  }
+];
+
 const initialFinancials: FinancialRecord[] = [
   { id: 'fin-1', contributor_name: 'David Miller', category: 'tithe', amount: 500, date: new Date(Date.now() - 2 * 86400000).toISOString(), payment_method: 'card', notes: 'Monthly Tithe' },
   { id: 'fin-2', contributor_name: 'Sarah Johnson', category: 'tithe', amount: 450, date: new Date(Date.now() - 3 * 86400000).toISOString(), payment_method: 'bank_transfer', notes: 'Pastoral Tithe' },
@@ -1598,6 +1670,34 @@ function loadLocalDatabase() {
         }
         parsed.ministry_join_requests = legacyJoinRequests || initialJoinRequests;
       }
+      if (!Array.isArray(parsed.cells)) parsed.cells = [];
+      if (!Array.isArray(parsed.cell_members)) parsed.cell_members = [];
+      let seededCells = false;
+      if (!parsed.cells_seeded_v1) {
+        const existingCellIds = new Set(parsed.cells.map((c: any) => c.id));
+        const missingCells = initialCells.filter(seed => !existingCellIds.has(seed.id));
+        if (missingCells.length > 0) {
+          parsed.cells = [...parsed.cells, ...missingCells];
+        }
+        const existingCellPairs = new Set(
+          parsed.cell_members.map((entry: any) => `${entry.cell_id}:${entry.member_id}`)
+        );
+        const existingActiveBranchMembers = new Set(
+          parsed.cell_members
+            .filter((entry: any) => entry.status === 'active')
+            .map((entry: any) => `${entry.member_id}:${entry.branch_id}`)
+        );
+        const missingCellMembers = initialCellMembers.filter(
+          seed =>
+            !existingCellPairs.has(`${seed.cell_id}:${seed.member_id}`) &&
+            !existingActiveBranchMembers.has(`${seed.member_id}:${seed.branch_id}`)
+        );
+        if (missingCellMembers.length > 0) {
+          parsed.cell_members = [...parsed.cell_members, ...missingCellMembers];
+        }
+        parsed.cells_seeded_v1 = true;
+        seededCells = true;
+      }
       if (!Array.isArray(parsed.church_resources)) parsed.church_resources = [];
       if (!Array.isArray(parsed.event_surveys)) parsed.event_surveys = [];
       if (!Array.isArray(parsed.event_survey_questions)) parsed.event_survey_questions = [];
@@ -1697,7 +1797,7 @@ function loadLocalDatabase() {
       }
 
       const migrated = migrateUnifiedDirectoryData(parsed);
-      if (migrated.changed || migratedLegacyRoleAssignments || seededMinistryMembers || seededSchedules || seededContactInquiries || seededPublicDonations || seededNewsViews) {
+      if (migrated.changed || migratedLegacyRoleAssignments || seededMinistryMembers || seededCells || seededSchedules || seededContactInquiries || seededPublicDonations || seededNewsViews) {
         saveLocalDatabase(migrated.db);
       }
       return migrated.db;
@@ -1738,6 +1838,9 @@ function loadLocalDatabase() {
     ministry_members: initialMinistryMembers,
     ministry_members_seeded_v1: true,
     ministry_join_requests: initialJoinRequests,
+    cells: initialCells,
+    cell_members: initialCellMembers,
+    cells_seeded_v1: true,
     church_resources: [],
     event_surveys: [],
     event_survey_questions: [],
@@ -4280,6 +4383,553 @@ export const supabase = {
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('ministry_definitions_updated'));
       return { data: updated, error: null };
+    }
+
+    if (functionName === 'manage_cell') {
+      const {
+        p_action,
+        p_cell_id = null,
+        p_branch_id = null,
+        p_name = null,
+        p_description = null,
+        p_location = null,
+        p_meeting_day = null,
+        p_meeting_time = null,
+        p_leader_id = null,
+        p_status = null
+      } = args;
+      const action = String(p_action || '').trim().toLowerCase();
+      if (!['create', 'update', 'archive', 'reactivate'].includes(action)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported cell operation.' } };
+      }
+      const canManageCellBranch = (branchId: string | null) => {
+        if (!branchId) return false;
+        if (canManageMinistryBranch(branchId)) return true;
+        const branch = (localDb.church_branches || []).find((item: any) => item.id === branchId);
+        return actorBranchAssignments.some((item: any) =>
+          item.scope_type === 'church' ||
+          (item.scope_type === 'branch' && item.branch_id === branchId) ||
+          (item.scope_type === 'district' && Boolean(branch?.district_id) && item.district_id === branch.district_id)
+        );
+      };
+      const now = new Date().toISOString();
+
+      if (action === 'create') {
+        if (!p_branch_id) return { data: null, error: { code: '22023', message: 'A branch is required for every cell group.' } };
+        if (!canManageCellBranch(p_branch_id)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to create cell groups in this branch.' } };
+        }
+        const branch = (localDb.church_branches || []).find((item: any) => item.id === p_branch_id && (item.status || 'active') === 'active');
+        if (!branch) return { data: null, error: { code: '23503', message: 'The selected branch is unavailable or inactive.' } };
+
+        const name = String(p_name || '').trim();
+        if (name.length < 2 || name.length > 120) {
+          return { data: null, error: { code: '22023', message: 'Cell name must contain between 2 and 120 characters.' } };
+        }
+        const duplicate = (localDb.cells || []).some((item: any) =>
+          item.branch_id === p_branch_id && String(item.name || '').trim().toLowerCase() === name.toLowerCase()
+        );
+        if (duplicate) {
+          return { data: null, error: { code: '23505', message: 'A cell with this name already exists in the selected branch.' } };
+        }
+        const nextStatus = String(p_status || 'active').trim().toLowerCase();
+        if (!['active', 'inactive'].includes(nextStatus)) {
+          return { data: null, error: { code: '22023', message: 'Invalid initial cell status.' } };
+        }
+
+        if (p_leader_id) {
+          const leader = (localDb.profiles || []).find((item: any) =>
+            item.id === p_leader_id &&
+            item.record_status !== 'archived' &&
+            item.membership_status === 'active'
+          );
+          if (!leader) return { data: null, error: { code: '23503', message: 'The selected cell leader must be an active congregation member.' } };
+          if (leader.branch_id !== p_branch_id) {
+            return { data: null, error: { code: '23514', message: 'The selected cell leader must belong to the cell branch.' } };
+          }
+          const inAnotherActiveCell = (localDb.cell_members || []).some((cm: any) =>
+            cm.member_id === p_leader_id && cm.branch_id === p_branch_id && cm.status === 'active'
+          );
+          if (inAnotherActiveCell) {
+            return { data: null, error: { code: '23505', message: 'This member already belongs to another active cell in this branch.' } };
+          }
+        }
+
+        const created: CellGroup = {
+          id: createMockUuid(),
+          branch_id: p_branch_id,
+          name,
+          description: String(p_description || '').trim() || null,
+          location: String(p_location || '').trim() || null,
+          meeting_day: String(p_meeting_day || '').trim() || null,
+          meeting_time: String(p_meeting_time || '').trim() || null,
+          leader_id: p_leader_id || null,
+          status: nextStatus as CellGroup['status'],
+          created_at: now,
+          updated_at: now
+        };
+        localDb.cells = [...(localDb.cells || []), created];
+
+        if (p_leader_id) {
+          localDb.cell_members = [
+            ...(localDb.cell_members || []),
+            {
+              id: createMockUuid(),
+              cell_id: created.id,
+              member_id: p_leader_id,
+              branch_id: p_branch_id,
+              role: 'leader',
+              joined_at: now.slice(0, 10),
+              status: 'active'
+            }
+          ];
+        }
+        localDb.audit_logs = [
+          ...(localDb.audit_logs || []),
+          {
+            id: createMockUuid(),
+            actor_profile_id: actor.id,
+            action: 'cell.created',
+            entity_type: 'cell',
+            entity_id: created.id,
+            branch_id: created.branch_id,
+            details: { name: created.name, leader_id: created.leader_id, status: created.status },
+            created_at: now
+          }
+        ];
+        saveLocalDatabase(localDb);
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_cells_updated', { detail: { cellId: created.id } }));
+        return { data: created, error: null };
+      }
+
+      if (!p_cell_id) return { data: null, error: { code: '22023', message: 'A cell identifier is required.' } };
+      const existingCell = (localDb.cells || []).find((item: any) => item.id === p_cell_id);
+      if (!existingCell) return { data: null, error: { code: '23503', message: 'The selected cell group could not be found.' } };
+      if (!canManageCellBranch(existingCell.branch_id)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to manage this cell group.' } };
+      }
+
+      if (action === 'archive') {
+        if (existingCell.status === 'archived') return { data: existingCell, error: null };
+        const updatedCell = { ...existingCell, status: 'archived', updated_at: now };
+        localDb.cells = (localDb.cells || []).map((item: any) => item.id === existingCell.id ? updatedCell : item);
+        localDb.audit_logs = [
+          ...(localDb.audit_logs || []),
+          {
+            id: createMockUuid(),
+            actor_profile_id: actor.id,
+            action: 'cell.archived',
+            entity_type: 'cell',
+            entity_id: updatedCell.id,
+            branch_id: updatedCell.branch_id,
+            details: { name: updatedCell.name },
+            created_at: now
+          }
+        ];
+        saveLocalDatabase(localDb);
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_cells_updated', { detail: { cellId: updatedCell.id } }));
+        return { data: updatedCell, error: null };
+      }
+
+      if (action === 'reactivate') {
+        const branch = (localDb.church_branches || []).find((item: any) => item.id === existingCell.branch_id && (item.status || 'active') === 'active');
+        if (!branch) {
+          return { data: null, error: { code: '23503', message: 'Cannot reactivate a cell under an inactive or archived branch.' } };
+        }
+        const leaderStillValid = existingCell.leader_id
+          ? (localDb.profiles || []).some((item: any) =>
+              item.id === existingCell.leader_id &&
+              item.record_status !== 'archived' &&
+              item.membership_status === 'active' &&
+              item.branch_id === existingCell.branch_id
+            )
+          : false;
+        const updatedCell = {
+          ...existingCell,
+          leader_id: leaderStillValid ? existingCell.leader_id : null,
+          status: 'active',
+          updated_at: now
+        };
+        localDb.cells = (localDb.cells || []).map((item: any) => item.id === existingCell.id ? updatedCell : item);
+        localDb.audit_logs = [
+          ...(localDb.audit_logs || []),
+          {
+            id: createMockUuid(),
+            actor_profile_id: actor.id,
+            action: 'cell.reactivated',
+            entity_type: 'cell',
+            entity_id: updatedCell.id,
+            branch_id: updatedCell.branch_id,
+            details: { name: updatedCell.name },
+            created_at: now
+          }
+        ];
+        saveLocalDatabase(localDb);
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_cells_updated', { detail: { cellId: updatedCell.id } }));
+        return { data: updatedCell, error: null };
+      }
+
+      // action === 'update'
+      if (existingCell.status === 'archived') {
+        return { data: null, error: { code: '23503', message: 'Archived cell groups cannot be edited directly. Reactivate the cell first.' } };
+      }
+      const nextName = String(p_name || '').trim() || existingCell.name;
+      if (nextName.length < 2 || nextName.length > 120) {
+        return { data: null, error: { code: '22023', message: 'Cell name must contain between 2 and 120 characters.' } };
+      }
+      const duplicate = (localDb.cells || []).some((item: any) =>
+        item.branch_id === existingCell.branch_id &&
+        item.id !== existingCell.id &&
+        String(item.name || '').trim().toLowerCase() === nextName.toLowerCase()
+      );
+      if (duplicate) {
+        return { data: null, error: { code: '23505', message: 'A cell with this name already exists in the selected branch.' } };
+      }
+      const nextStatus = p_status ? String(p_status).trim().toLowerCase() : existingCell.status;
+      if (!['active', 'inactive'].includes(nextStatus)) {
+        return { data: null, error: { code: '22023', message: 'Invalid cell status update.' } };
+      }
+      if (p_leader_id) {
+        const leader = (localDb.profiles || []).find((item: any) =>
+          item.id === p_leader_id &&
+          item.record_status !== 'archived' &&
+          item.membership_status === 'active'
+        );
+        if (!leader) return { data: null, error: { code: '23503', message: 'The selected cell leader must be an active congregation member.' } };
+        if (leader.branch_id !== existingCell.branch_id) {
+          return { data: null, error: { code: '23514', message: 'The selected cell leader must belong to the cell branch.' } };
+        }
+        const inAnotherActiveCell = (localDb.cell_members || []).some((cm: any) =>
+          cm.member_id === p_leader_id &&
+          cm.branch_id === existingCell.branch_id &&
+          cm.status === 'active' &&
+          cm.cell_id !== existingCell.id
+        );
+        if (inAnotherActiveCell) {
+          return { data: null, error: { code: '23505', message: 'This member already belongs to another active cell in this branch.' } };
+        }
+      }
+
+      const oldLeaderId = existingCell.leader_id || null;
+      const updatedCell: CellGroup = {
+        ...existingCell,
+        name: nextName,
+        description: p_description === null ? existingCell.description : (String(p_description).trim() || null),
+        location: p_location === null ? existingCell.location : (String(p_location).trim() || null),
+        meeting_day: p_meeting_day === null ? existingCell.meeting_day : (String(p_meeting_day).trim() || null),
+        meeting_time: p_meeting_time === null ? existingCell.meeting_time : (String(p_meeting_time).trim() || null),
+        leader_id: p_leader_id || null,
+        status: nextStatus as CellGroup['status'],
+        updated_at: now
+      };
+      localDb.cells = (localDb.cells || []).map((item: any) => item.id === existingCell.id ? updatedCell : item);
+
+      if (oldLeaderId && oldLeaderId !== updatedCell.leader_id) {
+        localDb.cell_members = (localDb.cell_members || []).map((cm: any) =>
+          cm.cell_id === existingCell.id && cm.member_id === oldLeaderId && cm.role === 'leader' && cm.status === 'active'
+            ? { ...cm, role: 'member' }
+            : cm
+        );
+      }
+      if (updatedCell.leader_id) {
+        const existingPair = (localDb.cell_members || []).find((cm: any) =>
+          cm.cell_id === existingCell.id && cm.member_id === updatedCell.leader_id
+        );
+        if (existingPair) {
+          localDb.cell_members = (localDb.cell_members || []).map((cm: any) =>
+            cm.id === existingPair.id
+              ? {
+                  ...cm,
+                  role: 'leader',
+                  status: 'active',
+                  joined_at: cm.status === 'active' ? cm.joined_at : now.slice(0, 10)
+                }
+              : cm
+          );
+        } else {
+          localDb.cell_members = [
+            ...(localDb.cell_members || []),
+            {
+              id: createMockUuid(),
+              cell_id: existingCell.id,
+              member_id: updatedCell.leader_id,
+              branch_id: existingCell.branch_id,
+              role: 'leader',
+              joined_at: now.slice(0, 10),
+              status: 'active'
+            }
+          ];
+        }
+      }
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor.id,
+          action: 'cell.updated',
+          entity_type: 'cell',
+          entity_id: updatedCell.id,
+          branch_id: updatedCell.branch_id,
+          details: { name: updatedCell.name, previous_leader_id: oldLeaderId, leader_id: updatedCell.leader_id, status: updatedCell.status },
+          created_at: now
+        }
+      ];
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_cells_updated', { detail: { cellId: updatedCell.id } }));
+      return { data: updatedCell, error: null };
+    }
+
+    if (functionName === 'manage_cell_member') {
+      const {
+        p_action,
+        p_cell_id,
+        p_member_id,
+        p_role = 'member',
+        p_status = 'active'
+      } = args;
+      const action = String(p_action || '').trim().toLowerCase();
+      const role = String(p_role || 'member').trim().toLowerCase();
+      const status = String(p_status || 'active').trim().toLowerCase();
+      if (!['assign', 'update', 'deactivate'].includes(action)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported cell roster operation.' } };
+      }
+      if (!p_cell_id || !p_member_id) {
+        return { data: null, error: { code: '22023', message: 'A cell group and congregation member are required.' } };
+      }
+      const cell = (localDb.cells || []).find((item: any) => item.id === p_cell_id);
+      if (!cell) return { data: null, error: { code: '23503', message: 'The selected cell group could not be found.' } };
+
+      const memberAssignments = getActorAssignmentsForPermission('manage_members');
+      const branch = (localDb.church_branches || []).find((item: any) => item.id === cell.branch_id);
+      const canManageRoster =
+        canManageMinistryBranch(cell.branch_id) ||
+        [...memberAssignments, ...actorBranchAssignments].some((item: any) =>
+          item.scope_type === 'church' ||
+          (item.scope_type === 'branch' && item.branch_id === cell.branch_id) ||
+          (item.scope_type === 'district' && Boolean(branch?.district_id) && item.district_id === branch.district_id)
+        );
+      if (!canManageRoster) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to manage this cell roster.' } };
+      }
+      if (!['member', 'assistant_leader', 'leader'].includes(role)) {
+        return { data: null, error: { code: '22023', message: 'Invalid cell role.' } };
+      }
+      const existing = (localDb.cell_members || []).find((item: any) =>
+        item.cell_id === p_cell_id && item.member_id === p_member_id
+      );
+      const now = new Date().toISOString();
+
+      if (action === 'assign') {
+        if (cell.status !== 'active') {
+          return { data: null, error: { code: '23503', message: 'Members can only be assigned to active cell groups.' } };
+        }
+        const member = (localDb.profiles || []).find((item: any) =>
+          item.id === p_member_id && item.record_status !== 'archived' && item.membership_status === 'active'
+        );
+        if (!member) {
+          return { data: null, error: { code: '23503', message: 'Only active congregation members can be assigned to a cell.' } };
+        }
+        if (member.branch_id !== cell.branch_id) {
+          return { data: null, error: { code: '23514', message: 'Members can only belong to cells within their assigned branch.' } };
+        }
+        if (existing && existing.status === 'active') {
+          return { data: null, error: { code: '23505', message: 'This member is already active in this cell group.' } };
+        }
+        const inAnotherActiveCell = (localDb.cell_members || []).some((cm: any) =>
+          cm.member_id === p_member_id && cm.branch_id === cell.branch_id && cm.status === 'active' && cm.cell_id !== p_cell_id
+        );
+        if (inAnotherActiveCell) {
+          return { data: null, error: { code: '23505', message: 'This member is already active in another cell within this branch.' } };
+        }
+        if (role === 'leader' && cell.leader_id !== p_member_id) {
+          if (cell.leader_id) {
+            localDb.cell_members = (localDb.cell_members || []).map((cm: any) =>
+              cm.cell_id === p_cell_id && cm.member_id === cell.leader_id && cm.role === 'leader' && cm.status === 'active'
+                ? { ...cm, role: 'member' }
+                : cm
+            );
+          }
+          localDb.cells = (localDb.cells || []).map((c: any) =>
+            c.id === p_cell_id ? { ...c, leader_id: p_member_id, updated_at: now } : c
+          );
+        }
+        let entry: CellMember;
+        if (existing) {
+          entry = { ...existing, role: role as CellMember['role'], status: 'active', joined_at: now.slice(0, 10) };
+          localDb.cell_members = (localDb.cell_members || []).map((cm: any) => cm.id === existing.id ? entry : cm);
+        } else {
+          entry = {
+            id: createMockUuid(),
+            cell_id: p_cell_id,
+            member_id: p_member_id,
+            branch_id: cell.branch_id,
+            role: role as CellMember['role'],
+            joined_at: now.slice(0, 10),
+            status: 'active',
+            created_at: now
+          };
+          localDb.cell_members = [...(localDb.cell_members || []), entry];
+        }
+        localDb.audit_logs = [
+          ...(localDb.audit_logs || []),
+          {
+            id: createMockUuid(),
+            actor_profile_id: actor.id,
+            action: 'cell.member_assigned',
+            entity_type: 'cell_member',
+            entity_id: entry.id,
+            branch_id: cell.branch_id,
+            details: { cell_id: p_cell_id, member_id: p_member_id, role: entry.role, status: entry.status },
+            created_at: now
+          }
+        ];
+        saveLocalDatabase(localDb);
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_cells_updated', { detail: { cellId: p_cell_id } }));
+        return { data: entry, error: null };
+      }
+
+      if (action === 'update') {
+        if (!existing) return { data: null, error: { code: '23503', message: 'The cell membership record could not be found.' } };
+        if (cell.status !== 'active') {
+          return { data: null, error: { code: '23503', message: 'Cannot update cell membership for an inactive or archived cell.' } };
+        }
+        if (!['active', 'inactive'].includes(status)) {
+          return { data: null, error: { code: '22023', message: 'Invalid cell membership status.' } };
+        }
+        if (status === 'active') {
+          const member = (localDb.profiles || []).find((item: any) =>
+            item.id === p_member_id && item.record_status !== 'archived' && item.membership_status === 'active'
+          );
+          if (!member) {
+            return { data: null, error: { code: '23503', message: 'Suspended or archived congregation members cannot remain active on a cell roster.' } };
+          }
+          if (member.branch_id !== cell.branch_id) {
+            return { data: null, error: { code: '23514', message: 'Active cell members must belong to the cell branch.' } };
+          }
+          const inAnotherActiveCell = (localDb.cell_members || []).some((cm: any) =>
+            cm.member_id === p_member_id && cm.branch_id === cell.branch_id && cm.status === 'active' && cm.cell_id !== p_cell_id
+          );
+          if (inAnotherActiveCell) {
+            return { data: null, error: { code: '23505', message: 'This member is already active in another cell within this branch.' } };
+          }
+        }
+        if (status === 'active' && role === 'leader') {
+          if (cell.leader_id && cell.leader_id !== p_member_id) {
+            localDb.cell_members = (localDb.cell_members || []).map((cm: any) =>
+              cm.cell_id === p_cell_id && cm.member_id === cell.leader_id && cm.role === 'leader' && cm.status === 'active'
+                ? { ...cm, role: 'member' }
+                : cm
+            );
+          }
+          localDb.cells = (localDb.cells || []).map((c: any) =>
+            c.id === p_cell_id ? { ...c, leader_id: p_member_id, updated_at: now } : c
+          );
+        } else if (cell.leader_id === p_member_id && (status !== 'active' || role !== 'leader')) {
+          localDb.cells = (localDb.cells || []).map((c: any) =>
+            c.id === p_cell_id ? { ...c, leader_id: null, updated_at: now } : c
+          );
+        }
+        const entry: CellMember = {
+          ...existing,
+          role: role as CellMember['role'],
+          status: status as CellMember['status']
+        };
+        localDb.cell_members = (localDb.cell_members || []).map((cm: any) => cm.id === existing.id ? entry : cm);
+        localDb.audit_logs = [
+          ...(localDb.audit_logs || []),
+          {
+            id: createMockUuid(),
+            actor_profile_id: actor.id,
+            action: 'cell.member_updated',
+            entity_type: 'cell_member',
+            entity_id: entry.id,
+            branch_id: cell.branch_id,
+            details: { cell_id: p_cell_id, member_id: p_member_id, role: entry.role, status: entry.status },
+            created_at: now
+          }
+        ];
+        saveLocalDatabase(localDb);
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_cells_updated', { detail: { cellId: p_cell_id } }));
+        return { data: entry, error: null };
+      }
+
+      // action === 'deactivate'
+      if (!existing) return { data: null, error: { code: '23503', message: 'The cell membership record could not be found.' } };
+      if (cell.status === 'archived') {
+        return { data: null, error: { code: '23503', message: 'Cannot modify membership of an archived cell.' } };
+      }
+      if (cell.leader_id === p_member_id) {
+        localDb.cells = (localDb.cells || []).map((c: any) =>
+          c.id === p_cell_id ? { ...c, leader_id: null, updated_at: now } : c
+        );
+      }
+      const entry: CellMember = {
+        ...existing,
+        status: 'inactive',
+        role: existing.role === 'leader' ? 'member' : existing.role
+      };
+      localDb.cell_members = (localDb.cell_members || []).map((cm: any) => cm.id === existing.id ? entry : cm);
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor.id,
+          action: 'cell.member_deactivated',
+          entity_type: 'cell_member',
+          entity_id: entry.id,
+          branch_id: cell.branch_id,
+          details: { cell_id: p_cell_id, member_id: p_member_id },
+          created_at: now
+        }
+      ];
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('church_cells_updated', { detail: { cellId: p_cell_id } }));
+      return { data: entry, error: null };
+    }
+
+    if (functionName === 'leave_ministry_membership') {
+      const { p_ministry_id, p_reason = null } = args;
+      const ministry = (localDb.ministries || []).find((item: any) => item.id === p_ministry_id);
+      if (!ministry) return { data: null, error: { code: '23503', message: 'The selected ministry does not exist.' } };
+      if (ministry.status === 'archived') return { data: null, error: { code: '23503', message: 'Cannot leave an archived ministry.' } };
+      if (ministry.leader_id === actor.id) {
+        return { data: null, error: { code: '22023', message: 'Please arrange a replacement ministry leader before stepping down.' } };
+      }
+      const existing = (localDb.ministry_members || []).find((item: any) =>
+        item.ministry_id === p_ministry_id &&
+        item.member_id === actor.id &&
+        ['active', 'on_leave', 'in_training'].includes(item.status)
+      );
+      if (!existing) {
+        return { data: null, error: { code: '23503', message: 'You do not have an active assignment on this ministry roster.' } };
+      }
+      const now = new Date().toISOString();
+      const updatedEntry = { ...existing, status: 'inactive' };
+      localDb.ministry_members = (localDb.ministry_members || []).map((item: any) =>
+        item.id === existing.id ? updatedEntry : item
+      );
+      const nextCount = (localDb.ministry_members || []).filter((item: any) =>
+        item.ministry_id === p_ministry_id && ['active', 'on_leave', 'in_training'].includes(item.status)
+      ).length;
+      localDb.ministries = (localDb.ministries || []).map((item: any) =>
+        item.id === p_ministry_id ? { ...item, member_count: nextCount, updated_at: now } : item
+      );
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor.id,
+          action: 'ministry.member_left',
+          entity_type: 'ministry_member',
+          entity_id: updatedEntry.id,
+          branch_id: ministry.branch_id ?? null,
+          details: { ministry_id: p_ministry_id, ministry_name: ministry.name, reason: p_reason || null },
+          created_at: now
+        }
+      ];
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('ministry_join_requests_updated'));
+      return { data: updatedEntry, error: null };
     }
 
     if (functionName === 'manage_welfare_case') {

@@ -24,6 +24,7 @@ import { ResourcesAdminTab } from './ResourcesAdminTab';
 import { EventSurveysAdminTab } from './EventSurveysAdminTab';
 import { BranchesAndDistrictsTab } from './BranchesAndDistrictsTab';
 import { AttendanceAdminTab } from './AttendanceAdminTab';
+import { CellsManagementSection } from './CellsManagementSection';
 import { AuditLogsAdminTab } from './AuditLogsAdminTab';
 import { ChurchWelfareWorkspace } from './ChurchWelfareWorkspace';
 import { WebsiteCmsAdminTab } from './WebsiteCmsAdminTab';
@@ -3023,6 +3024,7 @@ const readSocialGroupImage = (file: File, onLoaded: (value: string) => void, onE
 };
 
 const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
+  const [workspaceView, setWorkspaceView] = useState<'ministries' | 'cells'>('ministries');
   const [ministries, setMinistries] = useState<Ministry[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [ministryBranches, setMinistryBranches] = useState<ChurchBranch[]>([]);
@@ -3168,13 +3170,10 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
     return mapRosterEntries(persistedRoster);
   };
 
-  const syncMockMemberCount = async (ministry: Ministry, nextCount: number) => {
+  const syncMockMemberCount = (ministry: Ministry, nextCount: number) => {
     const updatedMin = { ...ministry, member_count: nextCount };
     setEditingMinistry(prev => (prev && prev.id === ministry.id ? updatedMin : prev));
     setMinistries(prev => prev.map(item => (item.id === ministry.id ? updatedMin : item)));
-    if (!supabaseIntegrationEnabled) {
-      await supabase.from('ministries').update({ member_count: nextCount }).eq('id', ministry.id);
-    }
   };
 
   const handleOpenDepartmentDetail = async (
@@ -3590,6 +3589,36 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
 
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
+      {/* Workspace Switcher: Ministries & Service Teams vs Cells & Home Groups */}
+      <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-2xl border border-slate-200/80">
+        <button
+          type="button"
+          onClick={() => setWorkspaceView('ministries')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            workspaceView === 'ministries'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Ministries &amp; Service Teams
+        </button>
+        <button
+          type="button"
+          onClick={() => setWorkspaceView('cells')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            workspaceView === 'cells'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Cells &amp; Home Groups
+        </button>
+      </div>
+
+      {workspaceView === 'cells' ? (
+        <CellsManagementSection profile={profile} />
+      ) : (
+        <>
       {/* Header & Main Actions */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 sm:gap-4 bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs min-w-0">
         <div className="min-w-0">
@@ -5240,6 +5269,8 @@ const MinistriesAdminTab = ({ profile }: { profile?: Profile | null }) => {
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

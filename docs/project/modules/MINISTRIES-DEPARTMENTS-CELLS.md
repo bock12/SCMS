@@ -1,37 +1,36 @@
 # Module Plan — Ministries, Departments and Cells
 
-**Assessment baseline:** `main` at `b4658e56e13ef0621891b9e28d04d188c923f1fb`  
-**Status:** Ministry roster and leadership foundation implemented; cell operations require further integration review.
+**Assessment baseline:** `main` at `43d3eff3eaebbd00a50fda740da724ee14c8f5d9` + local `CORE-MIN-001` implementation  
+**Status:** Implemented — validation pending (local `bun test` and app build pass; CI PostgreSQL 17 & Chromium Playwright replay queued on push/dispatch).
 
 ## Purpose
-Manage ministry/department definitions, member rosters, join requests, leadership appointments and cell membership using canonical church-person IDs.
+Manage ministry/department definitions, member rosters, join requests, leadership appointments, and branch-scoped cell / home fellowship memberships using canonical church-person IDs.
 
 ## Verified implementation
-- Definition, roster, join-request and leadership services exist.
-- Roster membership links to canonical profiles, including people without portal access.
-- SQL migrations provide scoped ministry mutation, join-request lifecycle and leadership appointment handling.
-- Ministry roster and branch/transfer lifecycle tests exist.
-- Schema contains `ministries`, `ministry_members`, `cells` and `cell_members`.
+- Canonical services implemented for ministry definitions (`ministryDefinitionService.ts`), rosters (`ministryMemberService.ts`), join requests (`ministryJoinRequestService.ts`), leadership appointments (`leadershipAppointmentService.ts`), and Cells & Home Fellowship Groups (`cellService.ts`).
+- Retired remaining legacy roster artifacts (`local_roster` / `department_assignment` dead variants in `ministryMemberService.ts`, direct `ministries` member count update shortcut in `AdminDashboard.tsx`, and member self-departure routed via admin-only `removeMinistryMember`).
+- Migration `20261213000100_complete_cells_and_ministry_integration.sql` delivers protected `manage_cell` (create/update/archive/reactivate), `manage_cell_member` (assign/update/deactivate), and history-preserving `leave_ministry_membership` RPCs with immutable `audit_logs`, `SECURITY DEFINER`, `search_path = ''`, least-privilege `EXECUTE` grants, and `cell_members` leadership sync without granting RBAC roles.
+- Admin/Pastoral `CellsManagementSection.tsx` (integrated into `AdminDashboard.tsx` Ministries workspace) and Member Portal Cell & Home Fellowship section (`App.tsx`) provide end-to-end cell management, roster assignment/deactivation, and member visibility with mock RPC parity in `supabaseClient.ts`.
+- Regression coverage added across `cellWorkflow.test.ts`, `supabase/tests/cells_and_ministry_lifecycle.sql`, and `browser-tests/ministries-cells.pw.ts` (wired into CI workflows).
 
-## Gaps / cautions
-- No dedicated cell service or cell-management route was identified in the tracked top-level source inventory; schema presence alone is not a complete cell module.
-- Verify that all ministry/department screens use canonical services and do not fall back to legacy local roster storage.
-- Appointment to a ministry leadership position must not silently grant a portal role or account permission.
+## Pending / cautions
+- Disposable PostgreSQL 17 CI replay (`cells_and_ministry_lifecycle.sql`) and Playwright Chromium run (`ministries-cells.pw.ts`) await repository push/dispatch.
+- No live Supabase connection, migration, seed, or deployment has been performed.
 
 ## Dependencies
 Membership directory; role/permission model; branch scope; transfers.
 
-## Next milestones
-1. Audit all roster consumers and retire legacy local roster data paths.
-2. Define and implement cell management UI/service workflows if cells are in the approved product scope.
-3. Verify transfer reconciliation for ministry and cell memberships.
-4. Complete browser acceptance for join, leave, approve, decline and leadership assignment.
+## Milestones
+1. Legacy roster path audit and cleanup — done locally.
+2. Protected Cell & Home Fellowship SQL RPCs, service, mock parity, Admin UI, and Member Portal view — done locally.
+3. Transfer reconciliation for ministry and cell memberships (`cell_members.status = 'transferred'`, clearing `cells.leader_id`) — verified in local tests.
+4. Execute CI PostgreSQL 17 & Playwright Chromium acceptance suites after push/dispatch — pending CI.
 
 ## Acceptance criteria
-- Rosters reference canonical person IDs.
-- Leadership appointments and portal role assignments remain separate.
-- Branch scope and membership eligibility are enforced by trusted operations.
-- Transfers preserve or reconcile affiliations according to explicit rules.
+- Rosters and cells reference canonical person IDs (`profiles.id`), including people without portal access.
+- Cell & ministry leadership appointments and portal RBAC role assignments (`profile_role_assignments`) remain strictly separate.
+- Branch scope, active membership eligibility, and one-active-cell-per-branch uniqueness are enforced by trusted database operations.
+- Member self-departure (`leave_ministry_membership`) and cell deactivation/transfer preserve historical rows and audit logs.
 
 ## Evidence
-`ministryDefinitionService.ts`, `ministryMemberService.ts`, `ministryJoinRequestService.ts`, `leadershipAppointmentService.ts`, `supabase/migrations/20261124030633*`, `supabase/migrations/20261124160000*`, `supabase/tests/ministry_roster_lifecycle.sql`, `ministryRosterIntegration.test.ts`.
+`cellService.ts`, `CellsManagementSection.tsx`, `ministryDefinitionService.ts`, `ministryMemberService.ts`, `ministryJoinRequestService.ts`, `leadershipAppointmentService.ts`, `supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql`, `supabase/tests/cells_and_ministry_lifecycle.sql`, `ministryRosterIntegration.test.ts`, `cellWorkflow.test.ts`, `browser-tests/ministries-cells.pw.ts`.

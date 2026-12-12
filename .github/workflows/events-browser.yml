@@ -37,8 +37,8 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run Events and Attendance browser acceptance
-        run: npx playwright test browser-tests/events-calendar.pw.ts browser-tests/attendance-workflow.pw.ts
+      - name: Run Events, Attendance, and Ministries & Cells browser acceptance
+        run: npx playwright test browser-tests/events-calendar.pw.ts browser-tests/attendance-workflow.pw.ts browser-tests/ministries-cells.pw.ts
         env:
           CI: 'true'
           VITE_SUPABASE_INTEGRATION: 'mock'

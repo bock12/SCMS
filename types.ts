@@ -502,6 +502,35 @@ export interface Ministry {
   roles_and_responsibilities?: string[];
 }
 
+export type CellMemberRole = 'member' | 'leader' | 'assistant_leader';
+export type CellMemberStatus = 'active' | 'inactive' | 'transferred';
+
+export interface CellGroup {
+  id: string;
+  branch_id: string;
+  name: string;
+  description?: string | null;
+  location?: string | null;
+  meeting_day?: string | null;
+  meeting_time?: string | null;
+  leader_id?: string | null;
+  leader_name?: string | null;
+  status: 'active' | 'inactive' | 'archived';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CellMember {
+  id: string;
+  cell_id: string;
+  member_id: string;
+  branch_id: string;
+  role: CellMemberRole;
+  joined_at: string;
+  status: CellMemberStatus;
+  created_at: string;
+}
+
 export interface FinancialRecord {
   id: string;
   contributor_name: string; // Member, Vendor, Payee, or Beneficiary Name
