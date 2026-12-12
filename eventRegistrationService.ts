@@ -120,6 +120,30 @@ export async function updateEventRegistrationAttendance(
   return data as EventRegistration;
 }
 
+export interface EventCheckInChallenge {
+  event_id: string;
+  occurrence_date: string;
+  token: string;
+  expires_at: string;
+}
+
+/** Creates a short-lived rotating venue challenge. The returned token is shown once in the staff QR. */
+export async function createEventCheckInChallenge(
+  eventId: string,
+  occurrenceDate?: string | null
+): Promise<EventCheckInChallenge> {
+  if (!eventId.trim()) throw new Error('Select an event before creating a check-in QR.');
+  const { data, error } = await supabase.rpc('create_event_check_in_challenge', {
+    p_event_id: eventId,
+    p_occurrence_date: occurrenceDate || null
+  });
+  if (error) throw error;
+  if (!data?.token || !data?.expires_at) {
+    throw new Error('The venue QR challenge could not be created.');
+  }
+  return data as EventCheckInChallenge;
+}
+
 /**
  * Checks in the authenticated member's own profile. The event ID is the only
  * identity input; the database resolves the member from the authenticated session.
@@ -130,8 +154,12 @@ export async function selfCheckInEvent(input: {
   latitude: number;
   longitude: number;
   accuracyMeters: number;
+  challengeToken: string;
 }): Promise<EventRegistration> {
   const coordinates = [input.latitude, input.longitude, input.accuracyMeters];
+  if (!/^[a-f0-9]{64}$/.test(input.challengeToken || '')) {
+    throw new Error('Scan the current venue QR challenge before checking in.');
+  }
   if (!coordinates.every(Number.isFinite) ||
       input.latitude < -90 || input.latitude > 90 ||
       input.longitude < -180 || input.longitude > 180 ||
@@ -143,7 +171,8 @@ export async function selfCheckInEvent(input: {
     p_occurrence_date: input.occurrenceDate || null,
     p_latitude: input.latitude,
     p_longitude: input.longitude,
-    p_accuracy_meters: input.accuracyMeters
+    p_accuracy_meters: input.accuracyMeters,
+    p_challenge_token: input.challengeToken
   });
   if (error) throw error;
   if (!data) throw new Error('Your event check-in could not be confirmed.');
