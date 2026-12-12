@@ -52,6 +52,7 @@ import {
   deleteDistrict,
   createChurchBranch,
   updateChurchBranch,
+  setBranchGeofenceRadius,
   optimizeBranchImageFile,
   sanitizeBranchImageUrl,
   resolveActorBranchGovernanceScope,
@@ -137,6 +138,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
   const [branchIsMain, setBranchIsMain] = useState(false);
   const [branchLatInput, setBranchLatInput] = useState('');
   const [branchLngInput, setBranchLngInput] = useState('');
+  const [branchGeofenceRadius, setBranchGeofenceRadius] = useState(250);
   const [branchPlaceQuery, setBranchPlaceQuery] = useState('');
   const [branchPlaceSearching, setBranchPlaceSearching] = useState(false);
   const [branchPlaceResults, setBranchPlaceResults] = useState<PlaceSearchResult[]>([]);
@@ -512,6 +514,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     setBranchIsMain(false);
     setBranchLatInput('');
     setBranchLngInput('');
+    setBranchGeofenceRadius(250);
     setBranchPlaceQuery('');
     setBranchPlaceResults([]);
     setBranchGpsStatus(null);
@@ -542,6 +545,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     const coords = getValidCoordinatePair(branch.latitude, branch.longitude);
     setBranchLatInput(coords ? String(coords.lat) : '');
     setBranchLngInput(coords ? String(coords.lng) : '');
+    setBranchGeofenceRadius(branch.geofence_radius_meters || 250);
     setBranchPlaceQuery('');
     setBranchPlaceResults([]);
     setBranchGpsStatus(null);
@@ -779,6 +783,10 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
     event.preventDefault();
     setBranchModalError(null);
     const coordCheck = validateOptionalCoordinatePair(branchLatInput, branchLngInput);
+    if (!Number.isInteger(branchGeofenceRadius) || branchGeofenceRadius < 50 || branchGeofenceRadius > 500) {
+      setBranchModalError('Geofence radius must be a whole number between 50 and 500 metres.');
+      return;
+    }
     if (!coordCheck.valid) {
       setBranchModalError(coordCheck.error);
       return;
@@ -829,6 +837,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           pastor_phone: branchPastorPhone,
           pastor_email: trimmedPastorEmail || null
         });
+        await setBranchGeofenceRadius(updated.id, branchGeofenceRadius);
         setShowBranchModal(false);
         setNotice(`Updated branch "${updated.name}".`);
       } else {
@@ -853,6 +862,7 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
           pastor_phone: branchPastorPhone,
           pastor_email: trimmedPastorEmail || null
         });
+        await setBranchGeofenceRadius(created.id, branchGeofenceRadius);
         setShowBranchModal(false);
         setNotice(`Created branch "${created.name}".`);
       }
@@ -2667,6 +2677,16 @@ export const BranchesAndDistrictsTab: React.FC<BranchesAndDistrictsTabProps> = (
                   </div>
                 );
               })()}
+
+              <label className="block p-3.5 bg-indigo-50/70 rounded-2xl border border-indigo-200 text-xs font-extrabold text-slate-800">
+                GPS Check-In Radius (metres)
+                <input type="number" min={50} max={500} step={1} required value={branchGeofenceRadius}
+                  onChange={e => setBranchGeofenceRadius(Number(e.target.value))}
+                  className="mt-1 w-full min-h-[40px] px-3 py-2 border border-indigo-200 rounded-xl bg-white font-semibold" />
+                <span className="mt-1 block text-[11px] font-medium text-slate-600">
+                  Database-enforced radius for this branch. Allowed range: 50–500 metres; default: 250 metres.
+                </span>
+              </label>
 
               {/* Branch GPS Location Picker (Optional) */}
               {(() => {
