@@ -1344,9 +1344,6 @@ jobs:
       - name: Apply secure member event self-check-in API
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000100_secure_member_event_self_check_in.sql
 
-      - name: Verify secure member event self-check-in lifecycle
-        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_member_self_check_in.sql
-
 
       - name: Apply secure welfare case, campaign and finance-link APIs
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261124031837_secure_welfare_case_campaign_finance_apis.sql
@@ -1424,6 +1421,10 @@ jobs:
           FROM public.roles AS r
           WHERE r.name = 'super_admin';
           SQL
+
+      - name: Verify secure member event self-check-in lifecycle
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_member_self_check_in.sql
+
 
       - name: Verify secure member directory write API
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/member-directory-write-api.sql
