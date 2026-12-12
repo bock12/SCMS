@@ -22,6 +22,11 @@ BEGIN
 END;
 $preflight$;
 
+-- Give the fixture branch a known venue and a deliberately small database radius.
+UPDATE public.church_branches
+SET latitude = 8.484000, longitude = -13.234000, geofence_radius_meters = 100
+WHERE id = current_setting('scms.evt_self_branch_id')::uuid;
+
 INSERT INTO public.events (
   branch_id, title, start_time, end_time, status, max_attendees, created_by_profile_id
 ) VALUES (
@@ -69,9 +74,36 @@ DECLARE
   v_attendance_count integer;
   v_registered_count integer;
 BEGIN
+  BEGIN
+    PERFORM public.self_check_in_event(
+      current_setting('scms.evt_self_event_id')::uuid,
+      (now() + interval '1 day')::date, NULL, NULL, NULL
+    );
+    RAISE EXCEPTION 'Self check-in unexpectedly accepted missing coordinates.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.self_check_in_event(
+      current_setting('scms.evt_self_event_id')::uuid,
+      (now() + interval '1 day')::date, 8.494, -13.234, 5
+    );
+    RAISE EXCEPTION 'Self check-in unexpectedly accepted a location outside the geofence.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.self_check_in_event(
+      current_setting('scms.evt_self_event_id')::uuid,
+      (now() + interval '1 day')::date, 8.484, -13.234, 101
+    );
+    RAISE EXCEPTION 'Self check-in unexpectedly accepted poor GPS accuracy.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
   v_registration := public.self_check_in_event(
     current_setting('scms.evt_self_event_id')::uuid,
-    (now() + interval '1 day')::date
+    (now() + interval '1 day')::date, 8.484, -13.234, 5
   );
   IF v_registration.member_id <> current_setting('scms.evt_self_profile_id')::uuid
     OR v_registration.status <> 'checked_in' THEN
@@ -80,7 +112,7 @@ BEGIN
 
   v_again := public.self_check_in_event(
     current_setting('scms.evt_self_event_id')::uuid,
-    (now() + interval '1 day')::date
+    (now() + interval '1 day')::date, 8.484, -13.234, 5
   );
   IF v_again.id <> v_registration.id THEN
     RAISE EXCEPTION 'Repeated self check-in must be idempotent.';
@@ -106,7 +138,7 @@ BEGIN
   BEGIN
     PERFORM public.self_check_in_event(
       current_setting('scms.evt_self_full_event_id')::uuid,
-      (now() + interval '1 day')::date
+      (now() + interval '1 day')::date, 8.484, -13.234, 5
     );
     RAISE EXCEPTION 'Self check-in was accepted after event capacity was reached.';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
@@ -116,14 +148,14 @@ $self_check_in$;
 
 DO $api_security$
 BEGIN
-  IF NOT has_function_privilege('authenticated', 'public.self_check_in_event(uuid,date)', 'EXECUTE')
-    OR has_function_privilege('anon', 'public.self_check_in_event(uuid,date)', 'EXECUTE')
-    OR has_function_privilege('service_role', 'public.self_check_in_event(uuid,date)', 'EXECUTE') THEN
+  IF NOT has_function_privilege('authenticated', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE')
+    OR has_function_privilege('anon', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE')
+    OR has_function_privilege('service_role', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Self check-in RPC grants are not least-privilege.';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_proc p
-    WHERE p.oid='private.self_check_in_event(uuid,date)'::regprocedure
+    WHERE p.oid='private.self_check_in_event_with_geofence(uuid,date,double precision,double precision,double precision)'::regprocedure
       AND p.prosecdef
       AND EXISTS (SELECT 1 FROM unnest(p.proconfig) s WHERE s='search_path=""')
   ) THEN
