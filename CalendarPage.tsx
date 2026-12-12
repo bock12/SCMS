@@ -606,9 +606,9 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
 
       const checkedIn = await selfCheckInEvent({
         eventId: evt.id,
-        occurrenceDate: occurrence?.start_time
-          ? new Date(occurrence.start_time).toISOString().slice(0, 10)
-          : null,
+        occurrenceDate:
+          occurrence?.occurrence_date ||
+          (occurrence?.start_time ? toLocalDateKey(occurrence.start_time) : toLocalDateKey(evt.start_time)),
         latitude: geoRes.userLat,
         longitude: geoRes.userLng,
         accuracyMeters: geoRes.accuracy,

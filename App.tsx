@@ -6,7 +6,7 @@ import {
   ShieldCheck, MapPin, Share2, ClipboardList, AlertCircle, Search, Filter, Plus, 
   CheckCircle2, Clock, Play, Radio, MessageSquare, Send, BookOpen, Heart, Sparkles, ChevronRight, ChevronLeft, ChevronDown, ArrowRight,
   Building2, Layers, Church, Gift, FileText, Download, Check, ShieldAlert, Award, Trophy, Star,
-  Printer, Upload, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft, ExternalLink, WifiOff, Globe, Mail
+  Printer, Upload, UserCheck, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft, ExternalLink, WifiOff, Globe, Mail
 } from 'lucide-react';
 import { supabase, resetLocalDatabase } from './supabaseClient';
 import { resolveMemberDataClient, supabaseAuthEnabled, supabaseDataClient, supabaseIntegrationEnabled } from './supabaseIntegration';
@@ -584,6 +584,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   const allAdminLinks: Array<{ to: string; icon: any; label: string; isDefault: boolean; permission?: string; permissions?: string[]; superAdminOnly?: boolean }> = [
     { to: '/portal/admin?tab=overview', icon: LayoutDashboard, label: 'Admin Overview', isDefault: true },
     { to: '/portal/admin?tab=events', icon: Calendar, label: 'Events & Calendar', isDefault: false, permission: 'manage_events' },
+    { to: '/portal/admin?tab=attendance', icon: UserCheck, label: 'Attendance Tracking', isDefault: false, permissions: ['manage_attendance', 'view_attendance'] },
     { to: '/portal/admin?tab=resources', icon: FileText, label: 'Church Resources', isDefault: false, permission: 'manage_resources' },
     { to: '/portal/admin?tab=surveys', icon: ClipboardList, label: 'Post-Event Surveys', isDefault: false, permission: 'manage_surveys' },
     { to: '/portal/admin?tab=users', icon: Users, label: 'Congregation Roster', isDefault: false, permission: 'manage_members' },

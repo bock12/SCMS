@@ -210,6 +210,87 @@ BEGIN
     RAISE EXCEPTION 'Registration-count trigger did not count the self check-in.';
   END IF;
 
+  IF (
+    SELECT count(*) FROM public.audit_logs
+    WHERE action = 'event.self_check_in'
+      AND entity_id = v_registration.id
+      AND details->>'location_verification' = 'client_reported_gps'
+  ) <> 1 THEN
+    RAISE EXCEPTION 'Self check-in did not emit a single immutable audit log entry.';
+  END IF;
+
+  -- Ended one-time event rejection (outside 2-hour grace window)
+  DECLARE
+    v_ended_evt_id uuid;
+    v_ended_challenge text;
+    v_excluded_evt_id uuid;
+    v_excluded_challenge text;
+    v_other_branch_id uuid := '91000000-0000-4000-8000-000000000099';
+    v_other_branch_evt_id uuid;
+    v_other_branch_challenge text;
+  BEGIN
+    RESET ROLE;
+    INSERT INTO public.events (
+      branch_id, title, start_time, end_time, status, created_by_profile_id
+    ) VALUES (
+      current_setting('scms.evt_self_branch_id')::uuid,
+      'CORE-EVT-001 Ended Event',
+      now() - interval '6 hours', now() - interval '4 hours',
+      'upcoming', current_setting('scms.evt_self_profile_id')::uuid
+    ) RETURNING id INTO v_ended_evt_id;
+
+    INSERT INTO public.events (
+      branch_id, title, start_time, end_time, status, recurrence, recurrence_end_date, excluded_months, created_by_profile_id
+    ) VALUES (
+      current_setting('scms.evt_self_branch_id')::uuid,
+      'CORE-EVT-001 Excluded Month',
+      date_trunc('day', now()) + interval '1 day 9 hours',
+      date_trunc('day', now()) + interval '1 day 11 hours',
+      'upcoming', 'weekly', (now() + interval '30 days')::date,
+      jsonb_build_array((extract(month FROM (now() + interval '1 day'))::integer) - 1),
+      current_setting('scms.evt_self_profile_id')::uuid
+    ) RETURNING id INTO v_excluded_evt_id;
+
+    INSERT INTO public.church_branches (
+      id, name, code, address, city, state_or_region, country, is_main_branch, latitude, longitude
+    ) VALUES (
+      v_other_branch_id, 'Other Scope Branch', 'OTHER-EVT-99', '99 Side St', 'Freetown', 'Western Area', 'Sierra Leone',
+      false, 8.484000, -13.234000
+    ) ON CONFLICT (id) DO NOTHING;
+
+    INSERT INTO public.events (
+      branch_id, event_level, title, start_time, end_time, status, created_by_profile_id
+    ) VALUES (
+      v_other_branch_id, 'branch', 'CORE-EVT-001 Cross Branch',
+      now() + interval '1 day', now() + interval '1 day 2 hours',
+      'upcoming', current_setting('scms.evt_self_profile_id')::uuid
+    ) RETURNING id INTO v_other_branch_evt_id;
+
+    SET LOCAL ROLE authenticated;
+    SELECT set_config('request.jwt.claim.sub', current_setting('scms.evt_self_auth_id'), true);
+
+    v_ended_challenge := (public.create_event_check_in_challenge(v_ended_evt_id, (now() - interval '6 hours')::date))->>'token';
+    BEGIN
+      PERFORM public.self_check_in_event(v_ended_evt_id, (now() - interval '6 hours')::date, 8.484, -13.234, 5, v_ended_challenge);
+      RAISE EXCEPTION 'Ended one-time event unexpectedly permitted check-in.';
+    EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+    END;
+
+    v_excluded_challenge := (public.create_event_check_in_challenge(v_excluded_evt_id, (now() + interval '1 day')::date))->>'token';
+    BEGIN
+      PERFORM public.self_check_in_event(v_excluded_evt_id, (now() + interval '1 day')::date, 8.484, -13.234, 5, v_excluded_challenge);
+      RAISE EXCEPTION 'Excluded recurrence month unexpectedly permitted check-in.';
+    EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+    END;
+
+    v_other_branch_challenge := (public.create_event_check_in_challenge(v_other_branch_evt_id, (now() + interval '1 day')::date))->>'token';
+    BEGIN
+      PERFORM public.self_check_in_event(v_other_branch_evt_id, (now() + interval '1 day')::date, 8.484, -13.234, 5, v_other_branch_challenge);
+      RAISE EXCEPTION 'Branch-level event unexpectedly allowed check-in from another branch.';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END;
+
   v_rotated_challenge := public.create_event_check_in_challenge(
     current_setting('scms.evt_self_full_event_id')::uuid,
     (now() + interval '1 day')::date

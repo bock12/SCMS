@@ -147,6 +147,21 @@ BEGIN
   EXCEPTION WHEN invalid_parameter_value THEN
     NULL;
   END;
+
+  BEGIN
+    PERFORM public.manage_event('create', NULL, jsonb_build_object(
+      'event_level','branch',
+      'branch_id',current_setting('scms.evt001_branch_a'),
+      'title','CORE-EVT-001 Invalid Recurrence End Date',
+      'start_time',(now()+interval '6 days')::text,
+      'end_time',(now()+interval '6 days 1 hour')::text,
+      'recurrence','weekly',
+      'recurrence_end_date',(now()+interval '2 days')::date::text
+    ));
+    RAISE EXCEPTION 'Recurrence end date before event start date was unexpectedly accepted.';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    NULL;
+  END;
 END;
 $invalid_payload$;
 

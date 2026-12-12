@@ -609,11 +609,11 @@ describe('Protected event authoring mock RPC', () => {
   });
 });
 
-  test('mock event authoring rejects invalid coordinate pairs and recurrence ordinals', async () => {
+  test('mock event authoring rejects invalid coordinate pairs, recurrence ordinals, and recurrence_end_date before start date', async () => {
     await signInAsChurchAdmin();
     const { createChurchEvent } = await import('./eventManagementService');
     const base = {
-      event_level: 'branch',
+      event_level: 'branch' as const,
       branch_id: 'branch-1',
       title: 'Invalid event payload',
       start_time: '2027-01-12T09:00:00.000Z',
@@ -623,4 +623,272 @@ describe('Protected event authoring mock RPC', () => {
       .rejects.toThrow(/coordinates/i);
     await expect(createChurchEvent({ ...base, recurrence: 'monthly', recurrence_nth: 5 }))
       .rejects.toThrow(/ordinal/i);
+    await expect(createChurchEvent({ ...base, recurrence: 'weekly', recurrence_end_date: '2027-01-05' }))
+      .rejects.toThrow(/end date/i);
   });
+
+describe('Recurrence engine edge cases', () => {
+  test('supports daily and biweekly recurrence, month-end clamping, excluded months, all-months-excluded guard, and recurrence_end_date', async () => {
+    const { calculateNextRecurrenceDate, getRecurrenceBadge } = await import('./eventAccountService');
+
+    expect(getRecurrenceBadge('daily').label).toBe('Daily Program');
+    expect(getRecurrenceBadge('biweekly').label).toBe('Bi-Weekly Program');
+
+    // Month-end clamping: Jan 31 -> Feb 28 (non-leap 2027), never drifting into March
+    const jan31 = calculateNextRecurrenceDate(
+      '2027-01-31T09:00:00',
+      '2027-01-31T10:00:00',
+      'monthly',
+      { recurrence: 'monthly' },
+      Date.parse('2027-01-31T08:00:00')
+    );
+    const febDate = new Date(jan31.nextStartISO);
+    expect(febDate.getMonth()).toBe(1);
+    expect(febDate.getDate()).toBe(28);
+
+    // Leap-day yearly clamping: 2028-02-29 -> 2029-02-28
+    const leapYearly = calculateNextRecurrenceDate(
+      '2028-02-29T09:00:00',
+      '2028-02-29T10:00:00',
+      'yearly',
+      { recurrence: 'yearly' },
+      Date.parse('2028-03-01T00:00:00')
+    );
+    const nonLeapDate = new Date(leapYearly.nextStartISO);
+    expect(nonLeapDate.getFullYear()).toBe(2029);
+    expect(nonLeapDate.getMonth()).toBe(1);
+    expect(nonLeapDate.getDate()).toBe(28);
+
+    // Daily and biweekly occurrence generation bounded by recurrence_end_date & excluded_months
+    const dailyOccs = generateEventOccurrences(
+      {
+        id: 'evt-daily',
+        title: 'Daily Dawn Watch',
+        category: 'Prayer & Fasting',
+        target_audience: 'All Members',
+        start_time: '2027-03-01T06:00:00',
+        end_time: '2027-03-01T07:00:00',
+        branch_id: 'branch-1',
+        event_level: 'branch',
+        is_virtual: false,
+        organizer_name: 'Prayer Team',
+        description: 'Daily morning prayer',
+        status: 'upcoming',
+        registered_count: 0,
+        recurrence: 'daily',
+        recurrence_end_date: '2027-03-04',
+        recurrence_config: {}
+      },
+      new Date('2027-03-01T00:00:00'),
+      new Date('2027-03-10T23:59:59')
+    );
+    expect(dailyOccs.map(o => o.occurrence_date)).toEqual([
+      '2027-03-01',
+      '2027-03-02',
+      '2027-03-03',
+      '2027-03-04'
+    ]);
+
+    const biweeklyOccs = generateEventOccurrences(
+      {
+        id: 'evt-biweekly',
+        title: 'Biweekly Discipleship',
+        category: 'Bible Study',
+        target_audience: 'All Members',
+        start_time: '2027-03-03T18:00:00',
+        end_time: '2027-03-03T19:30:00',
+        branch_id: 'branch-1',
+        event_level: 'branch',
+        is_virtual: false,
+        organizer_name: 'Teaching Team',
+        description: 'Biweekly study',
+        status: 'upcoming',
+        registered_count: 0,
+        recurrence: 'biweekly'
+      },
+      new Date('2027-03-01T00:00:00'),
+      new Date('2027-04-05T23:59:59')
+    );
+    expect(biweeklyOccs.map(o => o.occurrence_date)).toEqual([
+      '2027-03-03',
+      '2027-03-17',
+      '2027-03-31'
+    ]);
+
+    // Projecting beyond recurrence_end_date or with all 12 months excluded safely returns null
+    expect(
+      projectEventToNextUpcomingCycle(
+        {
+          id: 'evt-ended-series',
+          title: 'Ended Series',
+          category: 'Worship Service',
+          target_audience: 'All Members',
+          start_time: '2027-03-01T09:00:00',
+          end_time: '2027-03-01T11:00:00',
+          branch_id: 'branch-1',
+          event_level: 'branch',
+          is_virtual: false,
+          organizer_name: 'Team',
+          description: 'Ended series',
+          status: 'upcoming',
+          registered_count: 0,
+          recurrence: 'weekly',
+          recurrence_end_date: '2027-03-05'
+        },
+        Date.parse('2027-03-06T12:00:00')
+      )
+    ).toBeNull();
+
+    expect(
+      projectEventToNextUpcomingCycle(
+        {
+          id: 'evt-all-excluded',
+          title: 'All Months Excluded',
+          category: 'Worship Service',
+          target_audience: 'All Members',
+          start_time: '2027-01-01T09:00:00',
+          end_time: '2027-01-01T11:00:00',
+          branch_id: 'branch-1',
+          event_level: 'branch',
+          is_virtual: false,
+          organizer_name: 'Team',
+          description: 'Paused all year',
+          status: 'upcoming',
+          registered_count: 0,
+          recurrence: 'monthly',
+          excluded_months: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        },
+        Date.parse('2027-02-01T12:00:00')
+      )
+    ).toBeNull();
+  });
+});
+
+describe('Hardened self-check-in window, scope parity, and audit trail', () => {
+  test('enforces ended-event, recurrence_end_date, excluded_months, district/church scope parity, and single audit log per check-in', async () => {
+    await signInAsChurchAdmin();
+    const { createChurchEvent } = await import('./eventManagementService');
+    const { createEventCheckInChallenge, selfCheckInEvent } = await import('./eventRegistrationService');
+
+    const branchData = await getBranchGovernanceData();
+    const branch1 = branchData.branches.find(item => item.id === 'branch-1');
+    const branch2 = branchData.branches.find(item => item.id === 'branch-2');
+    expect(branch1 && branch2).toBeTruthy();
+    if (!branch1 || !branch2) return;
+
+    await updateChurchBranch({
+      id: branch1.id, district_id: branch1.district_id, name: branch1.name,
+      address: branch1.address, city: branch1.city, state: branch1.state,
+      is_main_branch: branch1.is_main_branch, latitude: 8.484, longitude: -13.229
+    });
+    await updateChurchBranch({
+      id: branch2.id, district_id: branch2.district_id, name: branch2.name,
+      address: branch2.address, city: branch2.city, state: branch2.state,
+      is_main_branch: branch2.is_main_branch, latitude: 8.484, longitude: -13.229
+    });
+
+    // Ended one-time event blocked
+    const endedEvt = await createChurchEvent({
+      event_level: 'branch',
+      branch_id: 'branch-1',
+      title: 'Ended check-in target',
+      start_time: '2025-01-01T08:00:00.000Z',
+      end_time: '2025-01-01T10:00:00.000Z',
+      recurrence: 'one_time'
+    });
+    const endedChallenge = await createEventCheckInChallenge(endedEvt.id, '2025-01-01');
+    await expect(
+      selfCheckInEvent({
+        eventId: endedEvt.id,
+        occurrenceDate: '2025-01-01',
+        latitude: 8.484,
+        longitude: -13.229,
+        accuracyMeters: 5,
+        challengeToken: endedChallenge.token
+      })
+    ).rejects.toThrow(/already ended/i);
+
+    // Recurring bounds: past recurrence_end_date & excluded month blocked
+    const recurringEvt = await createChurchEvent({
+      event_level: 'branch',
+      branch_id: 'branch-1',
+      title: 'Bounded recurring check-in target',
+      start_time: '2027-04-01T08:00:00.000Z',
+      end_time: '2027-04-01T10:00:00.000Z',
+      recurrence: 'weekly',
+      recurrence_end_date: '2027-06-30',
+      excluded_months: [4] // May (0-based 4)
+    });
+    const excludedChallenge = await createEventCheckInChallenge(recurringEvt.id, '2027-05-06');
+    await expect(
+      selfCheckInEvent({
+        eventId: recurringEvt.id,
+        occurrenceDate: '2027-05-06',
+        latitude: 8.484,
+        longitude: -13.229,
+        accuracyMeters: 5,
+        challengeToken: excludedChallenge.token
+      })
+    ).rejects.toThrow(/excluded recurrence month/i);
+    await expect(
+      createEventCheckInChallenge(recurringEvt.id, '2027-07-08')
+    ).rejects.toThrow(/outside the event schedule/i);
+
+    // Branch-level event in branch-2 denies branch-1 member; district-level event in dist-1 allows branch-1 member
+    const branch2Only = await createChurchEvent({
+      event_level: 'branch',
+      branch_id: 'branch-2',
+      title: 'Branch 2 Private Gathering',
+      start_time: '2027-04-10T09:00:00.000Z',
+      end_time: '2027-04-10T11:00:00.000Z'
+    });
+    const branch2Challenge = await createEventCheckInChallenge(branch2Only.id, '2027-04-10');
+    await expect(
+      selfCheckInEvent({
+        eventId: branch2Only.id,
+        occurrenceDate: '2027-04-10',
+        latitude: 8.484,
+        longitude: -13.229,
+        accuracyMeters: 5,
+        challengeToken: branch2Challenge.token
+      })
+    ).rejects.toThrow(/not assigned to the event branch/i);
+
+    const districtEvt = await createChurchEvent({
+      event_level: 'district',
+      district_id: 'dist-1',
+      title: 'Dist 1 Gathering',
+      start_time: '2027-04-12T09:00:00.000Z',
+      end_time: '2027-04-12T11:00:00.000Z',
+      latitude: 8.484,
+      longitude: -13.229
+    });
+    const districtChallenge = await createEventCheckInChallenge(districtEvt.id, '2027-04-12');
+    const first = await selfCheckInEvent({
+      eventId: districtEvt.id,
+      occurrenceDate: '2027-04-12',
+      latitude: 8.484,
+      longitude: -13.229,
+      accuracyMeters: 8,
+      challengeToken: districtChallenge.token
+    });
+    const retry = await selfCheckInEvent({
+      eventId: districtEvt.id,
+      occurrenceDate: '2027-04-12',
+      latitude: 8.484,
+      longitude: -13.229,
+      accuracyMeters: 8,
+      challengeToken: districtChallenge.token
+    });
+    expect(retry.id).toBe(first.id);
+
+    const { data: logs } = await supabase
+      .from('audit_logs')
+      .select('*')
+      .eq('action', 'event.self_check_in')
+      .eq('entity_id', first.id);
+    expect(logs?.length).toBe(1);
+    expect(logs?.[0]?.details?.location_verification).toBe('client_reported_gps');
+    expect(logs?.[0]?.details?.event_level).toBe('district');
+  });
+});

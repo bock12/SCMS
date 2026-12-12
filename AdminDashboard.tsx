@@ -23,6 +23,7 @@ import { RolesAndPermissionsTab } from './RolesAndPermissionsTab';
 import { ResourcesAdminTab } from './ResourcesAdminTab';
 import { EventSurveysAdminTab } from './EventSurveysAdminTab';
 import { BranchesAndDistrictsTab } from './BranchesAndDistrictsTab';
+import { AttendanceAdminTab } from './AttendanceAdminTab';
 import { AuditLogsAdminTab } from './AuditLogsAdminTab';
 import { ChurchWelfareWorkspace } from './ChurchWelfareWorkspace';
 import { WebsiteCmsAdminTab } from './WebsiteCmsAdminTab';
@@ -180,6 +181,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
   const [branchesRefreshing, setBranchesRefreshing] = useState(false);
   const [auditRefreshTick, setAuditRefreshTick] = useState(0);
   const [auditRefreshing, setAuditRefreshing] = useState(false);
+  const [attendanceRefreshTick, setAttendanceRefreshTick] = useState(0);
+  const [attendanceRefreshing, setAttendanceRefreshing] = useState(false);
 
   useEffect(() => {
     const handleUpdate = (e: any) => {
@@ -222,6 +225,13 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
   }> = [
     { id: 'overview', label: 'Church Overview', icon: Activity, shortLabel: 'Overview', permission: null },
     { id: 'events', label: 'Events & Calendar', icon: CalendarIcon, shortLabel: 'Events', permission: 'manage_events' },
+    {
+      id: 'attendance',
+      label: 'Attendance Tracking',
+      icon: UserCheck,
+      shortLabel: 'Attendance',
+      permissions: ['manage_attendance', 'view_attendance']
+    },
     { id: 'resources', label: 'Church Resources', icon: FileText, shortLabel: 'Resources', permission: 'manage_resources' },
     { id: 'surveys', label: 'Post-Event Surveys', icon: ClipboardList, shortLabel: 'Surveys', permission: 'manage_surveys' },
     { id: 'users', label: 'Congregation Roster', icon: Users, shortLabel: 'Roster', permission: 'manage_members' },
@@ -259,7 +269,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
     <div className="min-h-screen pb-24 md:pb-12 space-y-4 sm:space-y-6">
       {/* Unified Page Header (Navigation handled by main portal Sidebar) */}
       <div className={`relative bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row justify-between gap-2.5 sm:gap-3 ${
-        currentTab === 'roles' || currentTab === 'transfers' || currentTab === 'multitenant' || currentTab === 'audit'
+        currentTab === 'roles' || currentTab === 'transfers' || currentTab === 'multitenant' || currentTab === 'audit' || currentTab === 'attendance'
           ? 'sm:items-start'
           : 'sm:items-center'
       }`}>
@@ -267,7 +277,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
           (currentTab === 'roles' && can('manage_roles')) ||
           (currentTab === 'transfers' && can('manage_member_transfers')) ||
           (currentTab === 'multitenant' && can('manage_branches')) ||
-          (currentTab === 'audit' && can('view_audit_logs'))
+          (currentTab === 'audit' && can('view_audit_logs')) ||
+          (currentTab === 'attendance' && (can('manage_attendance') || can('view_attendance')))
             ? 'pr-12 sm:pr-0'
             : ''
         }`}>
@@ -295,7 +306,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
         {((currentTab === 'roles' && can('manage_roles')) ||
           (currentTab === 'transfers' && can('manage_member_transfers')) ||
           (currentTab === 'multitenant' && can('manage_branches')) ||
-          (currentTab === 'audit' && can('view_audit_logs'))) && (
+          (currentTab === 'audit' && can('view_audit_logs')) ||
+          (currentTab === 'attendance' && (can('manage_attendance') || can('view_attendance')))) && (
           <div className="flex items-center gap-2.5 shrink-0">
             {currentTab === 'roles' && can('manage_roles') && (
               <button
@@ -345,6 +357,18 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
                 <RefreshCw size={16} className={auditRefreshing ? 'animate-spin text-indigo-600' : ''} />
               </button>
             )}
+            {currentTab === 'attendance' && (can('manage_attendance') || can('view_attendance')) && (
+              <button
+                type="button"
+                onClick={() => setAttendanceRefreshTick(tick => tick + 1)}
+                disabled={attendanceRefreshing}
+                aria-label="Refresh attendance sessions"
+                title="Refresh attendance sessions"
+                className="absolute top-3.5 right-3.5 sm:static w-10 h-10 sm:w-11 sm:h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                <RefreshCw size={16} className={attendanceRefreshing ? 'animate-spin text-indigo-600' : ''} />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -357,7 +381,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
           {currentTab === 'events' && (
             can('manage_events') 
               ? <EventsAdminTab profile={profile} /> 
-              : <PermissionRestrictedCard requiredPermission="manage_resources" profile={profile} resolution={resolution} />
+              : <PermissionRestrictedCard requiredPermission="manage_events" profile={profile} resolution={resolution} />
+          )}
+          {currentTab === 'attendance' && (
+            can('manage_attendance') || can('view_attendance')
+              ? <AttendanceAdminTab profile={profile} refreshTrigger={attendanceRefreshTick} onRefreshingChange={setAttendanceRefreshing} />
+              : <PermissionRestrictedCard requiredPermission="manage_attendance" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'resources' && (
             can('manage_resources')
@@ -6597,7 +6626,7 @@ const StreamingTab = ({ profile }: { profile: Profile }) => {
 
       await saveChurchStream({
         id: editingStream?.id || null,
-        branch_id: formEventLevel === 'branch' ? (formBranchId || null) : null,
+        branch_id: formBranchId || null,
         title: formTitle.trim(),
         description: formDescription.trim(),
         platform: formPlatform,

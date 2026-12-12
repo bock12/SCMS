@@ -38,6 +38,7 @@ export const ADMIN_CONSOLE_PERMISSION_KEYS = [
   'manage_roles',
   'manage_members',
   'manage_events',
+  'manage_attendance',
   'manage_ministries',
   'manage_resources',
   'manage_surveys',

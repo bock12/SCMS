@@ -3188,6 +3188,12 @@ export const supabase = {
       if (!startTime || !endTime || new Date(endTime).getTime() <= new Date(startTime).getTime()) {
         return fail('Event end time must be later than its start time.');
       }
+      const recurrenceEndDate = p_payload.recurrence_end_date !== undefined
+        ? (p_payload.recurrence_end_date || null)
+        : (existing?.recurrence_end_date ?? null);
+      if (recurrenceEndDate && String(recurrenceEndDate).slice(0, 10) < String(startTime).slice(0, 10)) {
+        return fail('Recurrence end date cannot precede the event start date.');
+      }
       const nextStatus = existing ? (p_payload.status ?? existing.status ?? 'upcoming') : 'upcoming';
       if (!['upcoming','ongoing','completed'].includes(nextStatus)) {
         return fail('Event status must be upcoming, ongoing, or completed; use cancellation to cancel an event.');
@@ -4709,25 +4715,39 @@ export const supabase = {
         item.id === actor.id &&
         item.membership_status === 'active' &&
         item.record_status !== 'archived' &&
-        item.record_status !== 'inactive'
+        item.record_status !== 'inactive' &&
+        !['suspended', 'archived'].includes(item.portal_access_status || 'active')
       );
       if (!member) return { data: null, error: { code: '42501', message: 'An active church membership is required to check in.' } };
       const event = (localDb.events || []).find((item: any) =>
         item.id === p_event_id && ['upcoming', 'ongoing'].includes(item.status || 'upcoming')
       );
       if (!event) return { data: null, error: { code: '23503', message: 'The event is not available for check-in.' } };
+      const eventLevel = event.event_level || (event.branch_id ? 'branch' : event.district_id ? 'district' : 'church');
       const assignments = getActorAssignmentsForPermission('register_for_events');
       const branch = event.branch_id
         ? (localDb.church_branches || []).find((item: any) => item.id === event.branch_id)
         : null;
+      const memberBranch = member.branch_id
+        ? (localDb.church_branches || []).find((item: any) => item.id === member.branch_id)
+        : null;
       const allowed = assignments.some((item: any) =>
         item.scope_type === 'church' ||
-        (item.scope_type === 'branch' && item.branch_id === event.branch_id) ||
-        (item.scope_type === 'district' && Boolean(branch?.district_id) && item.district_id === branch.district_id)
+        (item.scope_type === 'branch' && (item.branch_id === member.branch_id || (event.branch_id && item.branch_id === event.branch_id))) ||
+        (item.scope_type === 'district' && (
+          (Boolean(branch?.district_id) && item.district_id === branch.district_id) ||
+          (Boolean(memberBranch?.district_id) && item.district_id === memberBranch.district_id)
+        ))
       );
       if (!allowed) return { data: null, error: { code: '42501', message: 'You do not have permission to check in for this event.' } };
-      if (event.branch_id && member.branch_id !== event.branch_id) {
+      if (eventLevel === 'branch' && (!event.branch_id || member.branch_id !== event.branch_id)) {
         return { data: null, error: { code: '42501', message: 'You are not assigned to the event branch.' } };
+      }
+      if (eventLevel === 'district') {
+        const eventDistrictId = event.district_id || branch?.district_id || null;
+        if (!eventDistrictId || memberBranch?.district_id !== eventDistrictId) {
+          return { data: null, error: { code: '42501', message: 'You are not assigned to the event district.' } };
+        }
       }
       const occurrenceDate = p_occurrence_date || String(event.start_time).slice(0, 10);
       if (!/^[a-f0-9]{64}$/.test(String(p_challenge_token || ''))) {
@@ -4773,6 +4793,25 @@ export const supabase = {
       const sessionDate = occurrenceDate;
       if (sessionDate < String(event.start_time).slice(0, 10)) {
         return { data: null, error: { code: '22023', message: 'The check-in session date cannot precede the event.' } };
+      }
+      const recurrence = event.recurrence || 'one_time';
+      if (recurrence === 'one_time') {
+        if (event.end_time && Date.parse(event.end_time) < Date.now() - 2 * 60 * 60 * 1000) {
+          return { data: null, error: { code: '22023', message: 'Check-in is closed because this event has already ended.' } };
+        }
+        const startDateStr = String(event.start_time).slice(0, 10);
+        const endDateStr = event.end_time ? String(event.end_time).slice(0, 10) : startDateStr;
+        if (p_occurrence_date && sessionDate > (endDateStr > startDateStr ? endDateStr : startDateStr)) {
+          return { data: null, error: { code: '22023', message: 'The check-in session date is outside the scheduled event dates.' } };
+        }
+      } else {
+        if (event.recurrence_end_date && sessionDate > String(event.recurrence_end_date).slice(0, 10)) {
+          return { data: null, error: { code: '22023', message: 'Check-in is unavailable because this recurring series has ended.' } };
+        }
+        const monthZero = Number(sessionDate.slice(5, 7)) - 1;
+        if (Array.isArray(event.excluded_months) && event.excluded_months.includes(monthZero)) {
+          return { data: null, error: { code: '22023', message: 'Check-in is unavailable during an excluded recurrence month.' } };
+        }
       }
       const registrations = localDb.event_registrations || [];
       const existing = registrations.find((item: any) =>
@@ -4832,6 +4871,31 @@ export const supabase = {
       localDb.attendance_records = existingRecord
         ? (localDb.attendance_records || []).map((item: any) => item.id === existingRecord.id ? attendance : item)
         : [...(localDb.attendance_records || []), attendance];
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor.id,
+          action: 'event.self_check_in',
+          entity_type: 'event_registration',
+          entity_id: registration.id,
+          branch_id: sessionBranch,
+          details: {
+            event_id: event.id,
+            event_title: event.title,
+            event_level: eventLevel,
+            session_id: session.id,
+            session_date: sessionDate,
+            reported_latitude: Number(latitude.toFixed(6)),
+            reported_longitude: Number(longitude.toFixed(6)),
+            distance_meters: Number(distance.toFixed(1)),
+            accuracy_meters: Number(accuracy.toFixed(1)),
+            geofence_radius_meters: radius,
+            location_verification: 'client_reported_gps'
+          },
+          created_at: now
+        }
+      ];
       saveLocalDatabase(localDb);
       return { data: registration, error: null };
     }
@@ -4945,8 +5009,19 @@ export const supabase = {
 
     if (functionName === 'manage_attendance') {
       const { p_action, p_session_id, p_branch_id, p_title, p_session_date, p_session_type, p_member_id, p_attendance_status, p_notes } = args;
+      if (!actor?.id) return { data: null, error: { code: '42501', message: 'An authenticated session is required.' } };
+      if (actor.record_status === 'inactive' || actor.record_status === 'archived' || ['suspended', 'archived'].includes(actor.portal_access_status || 'active')) {
+        return { data: null, error: { code: '42501', message: 'An active church portal profile is required.' } };
+      }
+
+      const notes = p_notes !== undefined && p_notes !== null ? String(p_notes).trim() || null : null;
+      if (notes && notes.length > 500) {
+        return { data: null, error: { code: '22023', message: 'Notes cannot exceed 500 characters.' } };
+      }
+
       const attendanceAssignments = getActorAssignmentsForPermission('manage_attendance');
       const canManageAttendanceBranch = (branchId: string | null | undefined) => {
+        if (isSuperAdminActor()) return true;
         if (!branchId) return attendanceAssignments.some((item: any) => item.scope_type === 'church');
         const branch = (localDb.church_branches || []).find((item: any) => item.id === branchId);
         return attendanceAssignments.some((item: any) =>
@@ -4955,30 +5030,348 @@ export const supabase = {
           (item.scope_type === 'district' && Boolean(branch?.district_id) && item.district_id === branch.district_id)
         );
       };
+
+      const validSessionTypes = ['service', 'event', 'midweek', 'prayer', 'cell', 'ministry', 'outreach', 'conference', 'other'];
+
       if (p_action === 'create_session') {
-        if (!p_branch_id || !String(p_title || '').trim()) return { data: null, error: { code: '22023', message: 'A branch and attendance session title are required.' } };
-        if (!canManageAttendanceBranch(p_branch_id)) return { data: null, error: { code: '42501', message: 'You do not have permission to create attendance sessions for this branch.' } };
-        const session = { id: createMockUuid(), branch_id: p_branch_id, title: String(p_title).trim(), session_date: p_session_date || new Date().toISOString().slice(0, 10), session_type: p_session_type || 'service', created_by_profile_id: actor.id, created_at: new Date().toISOString() };
+        const title = String(p_title || '').trim();
+        if (!p_branch_id || !title) {
+          return { data: null, error: { code: '22023', message: 'A branch and attendance session title are required.' } };
+        }
+        if (title.length > 160) {
+          return { data: null, error: { code: '22023', message: 'Attendance session title cannot exceed 160 characters.' } };
+        }
+        if (!(localDb.church_branches || []).some((b: any) => b.id === p_branch_id)) {
+          return { data: null, error: { code: '23503', message: 'The selected attendance branch does not exist.' } };
+        }
+        if (!canManageAttendanceBranch(p_branch_id)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to create attendance sessions for this branch.' } };
+        }
+        const sessionType = String(p_session_type || '').trim() || 'service';
+        if (!validSessionTypes.includes(sessionType)) {
+          return { data: null, error: { code: '22023', message: 'Unsupported attendance session type.' } };
+        }
+        const now = new Date().toISOString();
+        const session = {
+          id: createMockUuid(),
+          branch_id: p_branch_id,
+          event_id: null,
+          title,
+          session_date: p_session_date || now.slice(0, 10),
+          session_type: sessionType,
+          status: 'open',
+          notes,
+          closed_at: null,
+          closed_by_profile_id: null,
+          created_by_profile_id: actor.id,
+          created_at: now
+        };
         localDb.attendance_sessions = [...(localDb.attendance_sessions || []), session];
+        localDb.audit_logs = [
+          ...(localDb.audit_logs || []),
+          {
+            id: createMockUuid(),
+            actor_profile_id: actor.id,
+            action: 'attendance.session_created',
+            entity_type: 'attendance_session',
+            entity_id: session.id,
+            branch_id: session.branch_id,
+            details: { title: session.title, session_date: session.session_date, session_type: session.session_type, notes: session.notes },
+            created_at: now
+          }
+        ];
         saveLocalDatabase(localDb);
         return { data: session, error: null };
       }
-      if (p_action === 'record') {
+
+      if (p_action === 'close_session' || p_action === 'reopen_session') {
         const session = (localDb.attendance_sessions || []).find((item: any) => item.id === p_session_id);
-        const member = (localDb.profiles || []).find((item: any) => item.id === p_member_id && item.record_status !== 'archived');
-        if (!session || !member) return { data: null, error: { code: 'P0002', message: 'The attendance session or member could not be found.' } };
-        if (!canManageAttendanceBranch(session.branch_id)) return { data: null, error: { code: '42501', message: 'You do not have permission to record attendance for this branch.' } };
-        if (member.branch_id !== session.branch_id) return { data: null, error: { code: '42501', message: 'The selected member is not active in this attendance branch.' } };
-        if (!['present', 'absent', 'late', 'excused'].includes(p_attendance_status)) return { data: null, error: { code: '22023', message: 'Invalid attendance status.' } };
+        if (!session) return { data: null, error: { code: 'P0002', message: 'The attendance session could not be found.' } };
+        if (!canManageAttendanceBranch(session.branch_id)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to manage attendance sessions for this branch.' } };
+        }
+        const currentStatus = session.status || 'open';
+        if (p_action === 'close_session' && currentStatus === 'closed') {
+          return { data: null, error: { code: '22023', message: 'This attendance session is already closed.' } };
+        }
+        if (p_action === 'reopen_session' && currentStatus === 'open') {
+          return { data: null, error: { code: '22023', message: 'This attendance session is already open.' } };
+        }
+        const now = new Date().toISOString();
+        const updatedSession = p_action === 'close_session'
+          ? { ...session, status: 'closed', closed_at: now, closed_by_profile_id: actor.id }
+          : { ...session, status: 'open', closed_at: null, closed_by_profile_id: null };
+        localDb.attendance_sessions = (localDb.attendance_sessions || []).map((item: any) => item.id === session.id ? updatedSession : item);
+        localDb.audit_logs = [
+          ...(localDb.audit_logs || []),
+          {
+            id: createMockUuid(),
+            actor_profile_id: actor.id,
+            action: p_action === 'close_session' ? 'attendance.session_closed' : 'attendance.session_reopened',
+            entity_type: 'attendance_session',
+            entity_id: session.id,
+            branch_id: session.branch_id,
+            details: { title: session.title, session_date: session.session_date, notes },
+            created_at: now
+          }
+        ];
+        saveLocalDatabase(localDb);
+        return { data: updatedSession, error: null };
+      }
+
+      if (p_action === 'record' || p_action === 'correct') {
+        const session = (localDb.attendance_sessions || []).find((item: any) => item.id === p_session_id);
+        if (!session) return { data: null, error: { code: 'P0002', message: 'The attendance session could not be found.' } };
+        if (!canManageAttendanceBranch(session.branch_id)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to record attendance for this branch.' } };
+        }
+        if (p_action === 'record' && (session.status || 'open') === 'closed') {
+          return { data: null, error: { code: '22023', message: 'This attendance session is closed. Submit an audited correction or reopen the session.' } };
+        }
+        if (p_action === 'correct' && !notes) {
+          return { data: null, error: { code: '22023', message: 'Provide a clear reason when correcting an attendance record.' } };
+        }
+
+        const member = (localDb.profiles || []).find((item: any) =>
+          item.id === p_member_id &&
+          item.record_status !== 'archived' &&
+          item.record_status !== 'inactive' &&
+          item.membership_status === 'active'
+        );
+        if (!member || member.branch_id !== session.branch_id) {
+          return { data: null, error: { code: '42501', message: 'The selected member is not active in this attendance branch.' } };
+        }
+        if (!['present', 'absent', 'late', 'excused'].includes(p_attendance_status)) {
+          return { data: null, error: { code: '22023', message: 'Invalid attendance status.' } };
+        }
+
         const existing = (localDb.attendance_records || []).find((item: any) => item.session_id === p_session_id && item.member_id === p_member_id);
-        const record = { ...(existing || {}), id: existing?.id || createMockUuid(), session_id: p_session_id, member_id: p_member_id, attendance_status: p_attendance_status, check_in_time: ['present', 'late'].includes(p_attendance_status) ? new Date().toISOString() : null, recorded_by_profile_id: actor.id, notes: p_notes || null };
+        if (p_action === 'record' && existing &&
+            existing.attendance_status === p_attendance_status &&
+            String(existing.notes || '') === String(notes || '')) {
+          return { data: existing, error: null };
+        }
+        if (p_action === 'correct' && existing &&
+            existing.attendance_status === p_attendance_status &&
+            String(existing.correction_reason || '') === String(notes || '')) {
+          return { data: null, error: { code: '22023', message: 'Select a different status or reason to apply an attendance correction.' } };
+        }
+
+        const now = new Date().toISOString();
+        const previousStatus = existing?.attendance_status ?? null;
+        const checkInTime = ['present', 'late'].includes(p_attendance_status)
+          ? (existing?.check_in_time || now)
+          : null;
+        const record = {
+          ...(existing || {}),
+          id: existing?.id || createMockUuid(),
+          session_id: p_session_id,
+          member_id: p_member_id,
+          attendance_status: p_attendance_status,
+          check_in_time: checkInTime,
+          recorded_by_profile_id: actor.id,
+          notes: notes ?? existing?.notes ?? null,
+          correction_reason: p_action === 'correct' ? notes : (existing?.correction_reason ?? null),
+          updated_at: now,
+          created_at: existing?.created_at || now
+        };
         localDb.attendance_records = existing
           ? (localDb.attendance_records || []).map((item: any) => item.id === existing.id ? record : item)
           : [...(localDb.attendance_records || []), record];
+
+        localDb.audit_logs = [
+          ...(localDb.audit_logs || []),
+          {
+            id: createMockUuid(),
+            actor_profile_id: actor.id,
+            action: p_action === 'correct' ? 'attendance.corrected' : (previousStatus ? 'attendance.updated' : 'attendance.recorded'),
+            entity_type: 'attendance_record',
+            entity_id: record.id,
+            branch_id: session.branch_id,
+            details: {
+              session_id: session.id,
+              session_title: session.title,
+              session_date: session.session_date,
+              session_status: session.status || 'open',
+              member_id: p_member_id,
+              member_name: `${member.first_name || ''} ${member.last_name || ''}`.trim(),
+              previous_status: previousStatus,
+              new_status: p_attendance_status,
+              reason: notes
+            },
+            created_at: now
+          }
+        ];
         saveLocalDatabase(localDb);
         return { data: record, error: null };
       }
+
       return { data: null, error: { code: '22023', message: 'Unsupported attendance operation.' } };
+    }
+
+    if (functionName === 'create_event_attendance_session') {
+      const { p_branch_id, p_event_id, p_title, p_session_date, p_session_type, p_notes } = args;
+      if (!actor?.id) return { data: null, error: { code: '42501', message: 'An authenticated session is required.' } };
+      if (actor.record_status === 'inactive' || actor.record_status === 'archived' || ['suspended', 'archived'].includes(actor.portal_access_status || 'active')) {
+        return { data: null, error: { code: '42501', message: 'An active church portal profile is required.' } };
+      }
+      if (!p_branch_id) return { data: null, error: { code: '22023', message: 'A branch is required to create an attendance session.' } };
+      const branch = (localDb.church_branches || []).find((b: any) => b.id === p_branch_id);
+      if (!branch) return { data: null, error: { code: '23503', message: 'The selected attendance branch does not exist.' } };
+
+      const attendanceAssignments = getActorAssignmentsForPermission('manage_attendance');
+      const canManageAttendanceBranch = isSuperAdminActor() || attendanceAssignments.some((item: any) =>
+        item.scope_type === 'church' ||
+        (item.scope_type === 'branch' && item.branch_id === p_branch_id) ||
+        (item.scope_type === 'district' && Boolean(branch?.district_id) && item.district_id === branch.district_id)
+      );
+      if (!canManageAttendanceBranch) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to create attendance sessions for this branch.' } };
+      }
+
+      const notes = p_notes !== undefined && p_notes !== null ? String(p_notes).trim() || null : null;
+      if (notes && notes.length > 500) {
+        return { data: null, error: { code: '22023', message: 'Notes cannot exceed 500 characters.' } };
+      }
+
+      let title = String(p_title || '').trim();
+      let sessionDate = p_session_date || new Date().toISOString().slice(0, 10);
+      let sessionType = String(p_session_type || '').trim() || (p_event_id ? 'event' : 'service');
+
+      if (p_event_id) {
+        const event = (localDb.events || []).find((item: any) => item.id === p_event_id && item.status !== 'cancelled');
+        if (!event) return { data: null, error: { code: '23503', message: 'The linked event could not be found or is cancelled.' } };
+        if (event.branch_id && event.branch_id !== p_branch_id) {
+          return { data: null, error: { code: '42501', message: 'The selected branch must match the linked branch event.' } };
+        }
+        if (!event.branch_id && event.district_id && branch.district_id !== event.district_id) {
+          return { data: null, error: { code: '42501', message: 'The selected branch is outside the linked district event.' } };
+        }
+        title = title || event.title;
+        sessionDate = p_session_date || String(event.start_time).slice(0, 10);
+        const existing = (localDb.attendance_sessions || []).find((item: any) =>
+          item.event_id === p_event_id && item.session_date === sessionDate && item.branch_id === p_branch_id
+        );
+        if (existing) return { data: existing, error: null };
+      }
+
+      if (!title || title.length > 160) {
+        return { data: null, error: { code: '22023', message: 'Attendance session title is required and cannot exceed 160 characters.' } };
+      }
+      const validSessionTypes = ['service', 'event', 'midweek', 'prayer', 'cell', 'ministry', 'outreach', 'conference', 'other'];
+      if (!validSessionTypes.includes(sessionType)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported attendance session type.' } };
+      }
+
+      const now = new Date().toISOString();
+      const session = {
+        id: createMockUuid(),
+        branch_id: p_branch_id,
+        event_id: p_event_id || null,
+        title,
+        session_date: sessionDate,
+        session_type: sessionType,
+        status: 'open',
+        notes,
+        closed_at: null,
+        closed_by_profile_id: null,
+        created_by_profile_id: actor.id,
+        created_at: now
+      };
+      localDb.attendance_sessions = [...(localDb.attendance_sessions || []), session];
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor.id,
+          action: 'attendance.session_created',
+          entity_type: 'attendance_session',
+          entity_id: session.id,
+          branch_id: session.branch_id,
+          details: { title: session.title, event_id: session.event_id, session_date: session.session_date, session_type: session.session_type, notes: session.notes },
+          created_at: now
+        }
+      ];
+      saveLocalDatabase(localDb);
+      return { data: session, error: null };
+    }
+
+    if (functionName === 'get_attendance_audit_history') {
+      const { p_branch_id, p_session_id, p_limit } = args;
+      if (!actor?.id) return { data: null, error: { code: '42501', message: 'An authenticated session is required.' } };
+      if (actor.record_status === 'inactive' || actor.record_status === 'archived' || ['suspended', 'archived'].includes(actor.portal_access_status || 'active')) {
+        return { data: null, error: { code: '42501', message: 'An active church portal profile is required.' } };
+      }
+
+      let targetBranchId = p_branch_id || null;
+      if (p_session_id) {
+        const session = (localDb.attendance_sessions || []).find((item: any) => item.id === p_session_id);
+        if (!session) return { data: null, error: { code: 'P0002', message: 'The attendance session could not be found.' } };
+        targetBranchId = session.branch_id;
+      }
+
+      const combinedAssignments = [
+        ...getActorAssignmentsForPermission('manage_attendance'),
+        ...getActorAssignmentsForPermission('view_attendance'),
+        ...getActorAssignmentsForPermission('view_audit_logs')
+      ];
+      const canViewBranch = (branchId: string | null | undefined) => {
+        if (isSuperAdminActor()) return true;
+        if (!branchId) return combinedAssignments.some((item: any) => item.scope_type === 'church');
+        const branch = (localDb.church_branches || []).find((item: any) => item.id === branchId);
+        return combinedAssignments.some((item: any) =>
+          item.scope_type === 'church' ||
+          (item.scope_type === 'branch' && item.branch_id === branchId) ||
+          (item.scope_type === 'district' && Boolean(branch?.district_id) && item.district_id === branch.district_id)
+        );
+      };
+
+      if (targetBranchId) {
+        if (!canViewBranch(targetBranchId)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to view attendance audit history for this scope.' } };
+        }
+      } else if (!isSuperAdminActor() && combinedAssignments.length === 0) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to view attendance audit history.' } };
+      }
+
+      const profilesById = new Map<string, any>((localDb.profiles || []).map((p: any) => [p.id, p]));
+      const limit = Math.min(200, Math.max(1, Number(p_limit || 50)));
+      const logs = (localDb.audit_logs || [])
+        .filter((al: any) => {
+          const isAttendanceEvent =
+            al.entity_type === 'attendance_session' ||
+            al.entity_type === 'attendance_record' ||
+            al.action === 'event.self_check_in';
+          if (!isAttendanceEvent) return false;
+          if (targetBranchId && al.branch_id !== targetBranchId) return false;
+          if (p_session_id) {
+            const matchesSession =
+              (al.entity_type === 'attendance_session' && al.entity_id === p_session_id) ||
+              al.details?.session_id === p_session_id;
+            if (!matchesSession) return false;
+          }
+          return canViewBranch(al.branch_id);
+        })
+        .sort((a: any, b: any) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+        .slice(0, limit)
+        .map((al: any) => {
+          const actorProfile = al.actor_profile_id ? profilesById.get(al.actor_profile_id) : null;
+          return {
+            id: al.id,
+            actor_profile_id: al.actor_profile_id ?? null,
+            actor_name: actorProfile
+              ? `${actorProfile.first_name || ''} ${actorProfile.last_name || ''}`.trim() || 'System'
+              : 'System',
+            action: al.action,
+            entity_type: al.entity_type,
+            entity_id: al.entity_id ?? null,
+            branch_id: al.branch_id ?? null,
+            details: al.details || {},
+            created_at: al.created_at
+          };
+        });
+
+      return { data: logs, error: null };
     }
 
     if (functionName === 'get_member_transfer_directory') {

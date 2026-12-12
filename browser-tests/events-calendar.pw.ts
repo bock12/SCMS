@@ -1,7 +1,12 @@
 import { expect, test } from '@playwright/test';
 
+const pad = (n: number) => String(n).padStart(2, '0');
+
+const formatLocalDate = (date: Date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
 test.describe('SCMS Events & Calendar browser acceptance', () => {
-  test('signed-in member can open and navigate the Events calendar', async ({ page }) => {
+  test('signed-in member can open, navigate Calendar, reserve/cancel RSVP, and inspect Event Details', async ({ page }) => {
     await page.goto('/#/auth');
 
     await expect(page.getByText('Quick 1-Click Demo Accounts')).toBeVisible();
@@ -15,8 +20,6 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
     await expect(page.getByRole('button', { name: 'Previous month' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible();
 
-    // Exercise the visible calendar navigation rather than only asserting that
-    // the route rendered. The month label is expected to change after navigation.
     const monthLabel = page.locator('[data-testid="calendar-month-label"]');
     if (await monthLabel.count()) {
       const before = await monthLabel.innerText();
@@ -29,7 +32,133 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
       await page.getByRole('button', { name: 'Previous month' }).click();
     }
 
-    await expect(page.getByRole('tablist', { name: 'Calendar view mode' })).toBeVisible();
+    // Reserve and cancel an upcoming program RSVP, and confirm Event Details modal opens cleanly.
+    const reserveBtn = page.getByRole('button', { name: 'Reserve Seat' }).first();
+    await expect(reserveBtn).toBeVisible();
+    await reserveBtn.click();
+
+    const reservedBtn = page.getByRole('button', { name: 'Reserved' }).first();
+    await expect(reservedBtn).toBeVisible();
+    await reservedBtn.click();
+    await expect(page.getByRole('button', { name: 'Reserve Seat' }).first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Details' }).first().click();
+    await expect(page.getByRole('button', { name: 'Close event details' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close event details' }).click();
+  });
+
+  test('authenticated member GPS self-check-in enforces geofence bounds, accuracy, and persists attendance', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation']);
+
+    // Load auth route first to establish same-origin storage, then sign in as Sarah Johnson (branch-1: 40.7128, -74.006).
+    await page.goto('/#/auth');
+    await page.getByRole('button', { name: /Sarah Johnson/ }).click();
+    await expect(page).toHaveURL(/\/portal(?:\/|$)/);
+
+    // Seed an active service scheduled today in branch-1 and a valid active venue QR challenge digest.
+    const { todayStr, challengeToken } = await page.evaluate(async () => {
+      const raw = window.localStorage.getItem('faithconnect_db_v2');
+      const db = raw ? JSON.parse(raw) : {};
+      const now = new Date();
+      const start = new Date(now.getTime() - 15 * 60 * 1000);
+      const end = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const token = (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', '').toLowerCase();
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+      const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+
+      const events = Array.isArray(db.events) ? db.events : [];
+      db.events = [
+        {
+          id: 'evt-gps-e2e-today',
+          event_level: 'branch',
+          district_id: 'dist-1',
+          branch_id: 'branch-1',
+          title: 'Today Sanctuary GPS Check-In Service',
+          description: 'End-to-end GPS self check-in verification gathering.',
+          category: 'Worship Service',
+          start_time: start.toISOString(),
+          end_time: end.toISOString(),
+          location: 'Grace Cathedral Main Sanctuary',
+          latitude: 40.7128,
+          longitude: -74.006,
+          is_virtual: false,
+          organizer_name: 'Pastoral Team',
+          target_audience: 'All Congregation',
+          registration_required: false,
+          max_attendees: 250,
+          registered_count: 10,
+          status: 'ongoing',
+          recurrence: 'one_time',
+          excluded_months: [],
+          recurrence_config: {}
+        },
+        ...events.filter((item: any) => item.id !== 'evt-gps-e2e-today')
+      ];
+      db.event_check_in_challenges = [
+        ...(Array.isArray(db.event_check_in_challenges) ? db.event_check_in_challenges : []).filter(
+          (c: any) => c.event_id !== 'evt-gps-e2e-today'
+        ),
+        {
+          id: 'chg-gps-e2e-today',
+          event_id: 'evt-gps-e2e-today',
+          occurrence_date: todayKey,
+          branch_id: 'branch-1',
+          token_hash: tokenHash,
+          expires_at: new Date(Date.now() + 90_000).toISOString(),
+          created_by_profile_id: 'usr-admin-1',
+          created_at: now.toISOString(),
+          revoked_at: null
+        }
+      ];
+      window.localStorage.setItem('faithconnect_db_v2', JSON.stringify(db));
+      return { todayStr: todayKey, challengeToken: token };
+    });
+
+    await page.goto(`/#/portal/calendar?event=evt-gps-e2e-today&date=${todayStr}&checkin_token=${challengeToken}`);
+
+    // 1. Outside geofence (~1.9 km north of Grace Cathedral) must be blocked cleanly.
+    await context.setGeolocation({ latitude: 40.73, longitude: -74.006, accuracy: 8 });
+    await page.getByRole('button', { name: 'GPS Check-In', exact: true }).click();
+    await expect(page.getByText('Check-In Blocked — Outside Church Premises')).toBeVisible();
+
+    // 2. Poor GPS accuracy (> 100m) must fail closed on retry.
+    await context.setGeolocation({ latitude: 40.7128, longitude: -74.006, accuracy: 180 });
+    await page.getByRole('button', { name: 'Retry GPS Check' }).click();
+    await expect(page.getByText('Device GPS Required for Check-In')).toBeVisible();
+
+    // 3. Inside configured perimeter with high accuracy succeeds and records registration + attendance + audit log.
+    await context.setGeolocation({ latitude: 40.7128, longitude: -74.006, accuracy: 6 });
+    await page.getByRole('button', { name: 'Retry GPS Check' }).click();
+    await expect(page.getByText('Presence Confirmed — Checked In')).toBeVisible();
+    await page.getByRole('button', { name: 'Done' }).click();
+
+    await page.getByRole('button', { name: 'Close event details' }).click();
+    const eventCard = page.locator('article', { hasText: 'Today Sanctuary GPS Check-In Service' });
+    await expect(eventCard.getByRole('button', { name: 'Checked In' })).toBeVisible();
+
+    // Verify persistence across full page reload and verify mock DB attendance & audit entry.
+    await page.reload();
+    await expect(
+      page.locator('article', { hasText: 'Today Sanctuary GPS Check-In Service' }).getByRole('button', { name: 'Checked In' })
+    ).toBeVisible();
+
+    const persistenceState = await page.evaluate(() => {
+      const db = JSON.parse(window.localStorage.getItem('faithconnect_db_v2') || '{}');
+      const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
+      const reg = (db.event_registrations || []).find((r: any) => r.event_id === 'evt-gps-e2e-today');
+      const session = (db.attendance_sessions || []).find((s: any) => s.event_id === 'evt-gps-e2e-today' && s.session_date === todayStr);
+      const record = session
+        ? (db.attendance_records || []).find((a: any) => a.session_id === session.id && a.attendance_status === 'present')
+        : null;
+      const audit = (db.audit_logs || []).find((l: any) => l.action === 'event.self_check_in' && l.entity_id === reg?.id);
+      return { regStatus: reg?.status, hasRecord: Boolean(record), auditVerification: audit?.details?.location_verification };
+    });
+
+    expect(persistenceState.regStatus).toBe('checked_in');
+    expect(persistenceState.hasRecord).toBe(true);
+    expect(persistenceState.auditVerification).toBe('client_reported_gps');
+    void formatLocalDate;
   });
 
   test('authorized staff QR deep link enables member GPS check-in', async ({ page, context }) => {

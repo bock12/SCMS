@@ -80,12 +80,18 @@ on:
       - "supabase/migrations/20261204000100_mem_02_directory_self_service_and_pagination.sql"
       - "supabase/migrations/20261205000100_mem_03_membership_lifecycle_and_audit.sql"
       - "supabase/migrations/20261205000200_mem_04_portal_access_hardening.sql"
+      - "supabase/migrations/20261206000100_branch_gps_locations.sql"
+      - "supabase/migrations/20261212000400_harden_event_self_check_in_and_recurrence.sql"
+      - "supabase/migrations/20261212000500_complete_attendance_workflow_and_audit.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
       - "supabase/tests/ministry_roster_lifecycle.sql"
       - "supabase/tests/member_transfer_lifecycle.sql"
       - "supabase/tests/branch_district_membership_alignment.sql"
+      - "supabase/tests/branch_gps_locations.sql"
+      - "supabase/tests/event_authoring_lifecycle.sql"
       - "supabase/tests/event_registration_attendance_lifecycle.sql"
+      - "supabase/tests/attendance_workflow_lifecycle.sql"
       - "supabase/tests/welfare_case_campaign_lifecycle.sql"
       - "supabase/tests/department_requisition_payment_integration.sql"
       - "supabase/tests/department_requisition_approval_lifecycle.sql"
@@ -1334,23 +1340,8 @@ jobs:
       - name: Apply secure event registration and attendance APIs
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261124031237_secure_event_registration_and_attendance_api.sql
 
-      - name: Apply permission-checked event authoring API
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261211000100_secure_event_authoring_api.sql
-
-      - name: Verify permission-checked event authoring lifecycle
-        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_authoring_lifecycle.sql
-
       - name: Scope event attendance sessions by branch
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261124031522_scope_event_attendance_sessions_by_branch.sql
-
-      - name: Apply secure member event self-check-in API
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000100_secure_member_event_self_check_in.sql
-
-      - name: Apply database-backed event geofence enforcement
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000200_enforce_database_event_geofence.sql
-
-      - name: Apply rotating event check-in QR challenge
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000300_add_rotating_event_check_in_qr.sql
 
 
       - name: Apply secure welfare case, campaign and finance-link APIs
@@ -1394,6 +1385,27 @@ jobs:
 
       - name: Apply MEM-04 portal access lifecycle and resend hardening
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205000200_mem_04_portal_access_hardening.sql
+
+      - name: Apply branch GPS locations schema and RPC updates
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206000100_branch_gps_locations.sql
+
+      - name: Apply permission-checked event authoring API
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261211000100_secure_event_authoring_api.sql
+
+      - name: Apply secure member event self-check-in API
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000100_secure_member_event_self_check_in.sql
+
+      - name: Apply database-backed event geofence enforcement
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000200_enforce_database_event_geofence.sql
+
+      - name: Apply rotating event check-in QR challenge
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000300_add_rotating_event_check_in_qr.sql
+
+      - name: Harden event self-check-in scope, recurrence bounds, and audit logs
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000400_harden_event_self_check_in_and_recurrence.sql
+
+      - name: Apply complete attendance workflow, event session linkage, and audit history API
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000500_complete_attendance_workflow_and_audit.sql
 
       - name: Prepare authenticated member directory test fixture
         run: |
@@ -1461,9 +1473,14 @@ jobs:
           WHERE r.name = 'super_admin';
           SQL
 
+      - name: Verify branch GPS location constraints and RPC authorization
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/branch_gps_locations.sql
+
+      - name: Verify permission-checked event authoring lifecycle
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_authoring_lifecycle.sql
+
       - name: Verify secure member event self-check-in lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_member_self_check_in.sql
-
 
       - name: Verify secure member directory write API
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/member-directory-write-api.sql
@@ -1482,6 +1499,9 @@ jobs:
 
       - name: Verify event registration and attendance integration
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_registration_attendance_lifecycle.sql
+
+      - name: Verify CORE-ATT-001 attendance workflow, corrections, and audit history
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/attendance_workflow_lifecycle.sql
 
 
       - name: Verify welfare case and campaign lifecycle

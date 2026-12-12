@@ -497,8 +497,12 @@ export const disburseFromEventAccount = (
 
 export const getRecurrenceBadge = (recurrence?: EventRecurrence): { label: string; badgeColor: string; icon: string } => {
   switch (recurrence) {
+    case 'daily':
+      return { label: 'Daily Program', badgeColor: 'bg-sky-100 text-sky-900 border-sky-200', icon: '☀️' };
     case 'weekly':
       return { label: 'Weekly Program', badgeColor: 'bg-purple-100 text-purple-900 border-purple-200', icon: '📅' };
+    case 'biweekly':
+      return { label: 'Bi-Weekly Program', badgeColor: 'bg-violet-100 text-violet-900 border-violet-200', icon: '🗓️' };
     case 'monthly':
       return { label: 'Monthly Program', badgeColor: 'bg-indigo-100 text-indigo-900 border-indigo-200', icon: '🔄' };
     case 'nth_weekday_monthly':
@@ -617,8 +621,20 @@ export const calculateNextRecurrenceDate = (
 
   let nextStart = new Date(isNaN(startDate.getTime()) ? now.getTime() : startDate.getTime());
 
+  const anchorDayOfMonth = isNaN(startDate.getTime()) ? now.getDate() : startDate.getDate();
+
+  const addMonthsClamped = (d: Date, monthsToAdd: number): Date => {
+    const targetMonthIndex = d.getMonth() + monthsToAdd;
+    const targetYear = d.getFullYear() + Math.floor(targetMonthIndex / 12);
+    const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+    const maxDayInTargetMonth = new Date(targetYear, normalizedMonth + 1, 0).getDate();
+    d.setFullYear(targetYear, normalizedMonth, Math.min(anchorDayOfMonth, maxDayInTargetMonth));
+    return d;
+  };
+
   // Determine recurrence rules
   const { nth, weekday, excludedMonths } = parseRecurrenceRules(eventObj?.recurrence_pattern, eventObj);
+  const allMonthsExcluded = new Set(excludedMonths).size >= 12;
 
   // Only treat as monthly nth-weekday rule when recurrence itself is monthly/nth_weekday_monthly
   const patternLower = (eventObj?.recurrence_pattern || '').toLowerCase();
@@ -629,81 +645,89 @@ export const calculateNextRecurrenceDate = (
       (eventObj?.recurrence_nth !== undefined ||
         /\b(1st|first|2nd|second|3rd|third|4th|fourth|last)\b/.test(patternLower)));
 
-  if (isNthWeekdayRule) {
-    let year = nextStart.getFullYear();
-    let month = nextStart.getMonth();
+  if (!allMonthsExcluded) {
+    if (isNthWeekdayRule) {
+      let year = nextStart.getFullYear();
+      let month = nextStart.getMonth();
 
-    // Advance to next month candidate
-    month++;
-    if (month > 11) {
-      month = 0;
-      year++;
-    }
-
-    // Skip any excluded months (e.g. January = 0) with safety guard
-    let exclGuard = 0;
-    while (excludedMonths.includes(month) && exclGuard < 12) {
-      exclGuard++;
+      // Advance to next month candidate
       month++;
       if (month > 11) {
         month = 0;
         year++;
       }
-    }
 
-    nextStart = getNthWeekdayDate(year, month, nth, weekday, hours, minutes);
-
-    // If candidate nextStart is still in the past, advance to subsequent non-excluded months
-    let futureGuard = 0;
-    while (nextStart.getTime() <= now.getTime() && futureGuard < 120) {
-      futureGuard++;
-      month++;
-      if (month > 11) {
-        month = 0;
-        year++;
-      }
-      let innerGuard = 0;
-      while (excludedMonths.includes(month) && innerGuard < 12) {
-        innerGuard++;
+      // Skip any excluded months (e.g. January = 0) with safety guard
+      let exclGuard = 0;
+      while (excludedMonths.includes(month) && exclGuard < 12) {
+        exclGuard++;
         month++;
         if (month > 11) {
           month = 0;
           year++;
         }
       }
+
       nextStart = getNthWeekdayDate(year, month, nth, weekday, hours, minutes);
-    }
-  } else {
-    // Standard weekly / monthly / quarterly / yearly advance
-    const advanceDate = (d: Date, rec: EventRecurrence) => {
-      switch (rec) {
-        case 'weekly':
-          d.setDate(d.getDate() + 7);
-          break;
-        case 'monthly':
-          d.setMonth(d.getMonth() + 1);
-          break;
-        case 'quarterly':
-          d.setMonth(d.getMonth() + 3);
-          break;
-        case 'yearly':
-          d.setFullYear(d.getFullYear() + 1);
-          break;
-        default:
-          break;
+
+      // If candidate nextStart is still in the past, advance to subsequent non-excluded months
+      let futureGuard = 0;
+      while (nextStart.getTime() <= now.getTime() && futureGuard < 120) {
+        futureGuard++;
+        month++;
+        if (month > 11) {
+          month = 0;
+          year++;
+        }
+        let innerGuard = 0;
+        while (excludedMonths.includes(month) && innerGuard < 12) {
+          innerGuard++;
+          month++;
+          if (month > 11) {
+            month = 0;
+            year++;
+          }
+        }
+        nextStart = getNthWeekdayDate(year, month, nth, weekday, hours, minutes);
       }
-    };
+    } else {
+      // Standard daily / weekly / biweekly / monthly / quarterly / yearly advance
+      const advanceDate = (d: Date, rec: EventRecurrence) => {
+        switch (rec) {
+          case 'daily':
+            d.setDate(d.getDate() + 1);
+            break;
+          case 'weekly':
+            d.setDate(d.getDate() + 7);
+            break;
+          case 'biweekly':
+            d.setDate(d.getDate() + 14);
+            break;
+          case 'monthly':
+            addMonthsClamped(d, 1);
+            break;
+          case 'quarterly':
+            addMonthsClamped(d, 3);
+            break;
+          case 'yearly':
+            addMonthsClamped(d, 12);
+            break;
+          default:
+            break;
+        }
+      };
 
-    advanceDate(nextStart, recurrence);
-
-    // Skip excluded months if specified (for standard monthly/quarterly/yearly)
-    let stdGuard = 0;
-    while (
-      (excludedMonths.includes(nextStart.getMonth()) || nextStart.getTime() <= now.getTime()) &&
-      stdGuard < 520
-    ) {
-      stdGuard++;
       advanceDate(nextStart, recurrence);
+
+      // Skip excluded months if specified
+      let stdGuard = 0;
+      while (
+        (excludedMonths.includes(nextStart.getMonth()) || nextStart.getTime() <= now.getTime()) &&
+        stdGuard < 1096
+      ) {
+        stdGuard++;
+        advanceDate(nextStart, recurrence);
+      }
     }
   }
 
@@ -725,10 +749,12 @@ export const calculateNextRecurrenceDate = (
 
   const patternNote = isNthWeekdayRule 
     ? `${nthLabel} ${weekdayNames[weekday]} of month${excludedLabels ? ` (Except ${excludedLabels})` : ''}`
-    : recurrence === 'weekly' ? 'Weekly (+7 days)' :
+    : recurrence === 'daily' ? `Daily${excludedLabels ? ` (Except ${excludedLabels})` : ''} (+1 day)` :
+      recurrence === 'weekly' ? `Weekly${excludedLabels ? ` (Except ${excludedLabels})` : ''} (+7 days)` :
+      recurrence === 'biweekly' ? `Bi-Weekly${excludedLabels ? ` (Except ${excludedLabels})` : ''} (+14 days)` :
       recurrence === 'monthly' ? `Monthly${excludedLabels ? ` (Except ${excludedLabels})` : ''}` :
-      recurrence === 'quarterly' ? 'Quarterly (+3 months)' :
-      recurrence === 'yearly' ? 'Yearly (+1 year)' : '';
+      recurrence === 'quarterly' ? `Quarterly${excludedLabels ? ` (Except ${excludedLabels})` : ''} (+3 months)` :
+      recurrence === 'yearly' ? `Yearly${excludedLabels ? ` (Except ${excludedLabels})` : ''} (+1 year)` : '';
 
   return {
     nextStartISO: nextStart.toISOString(),
@@ -758,6 +784,11 @@ export const projectEventToNextUpcomingCycle = (
   }
 
   if (event.recurrence && event.recurrence !== 'one_time') {
+    const { excludedMonths } = parseRecurrenceRules(event.recurrence_pattern, event);
+    if (new Set(excludedMonths).size >= 12) {
+      return null;
+    }
+
     const projected = calculateNextRecurrenceDate(
       event.start_time,
       event.end_time,
@@ -765,6 +796,15 @@ export const projectEventToNextUpcomingCycle = (
       event,
       nowMs
     );
+
+    const projectedDateKey = formatLocalDateKey(new Date(projected.nextStartISO));
+    if (event.recurrence_end_date && projectedDateKey > event.recurrence_end_date) {
+      return null;
+    }
+    if (new Date(projected.nextStartISO).getTime() <= nowMs) {
+      return null;
+    }
+
     return {
       ...event,
       start_time: projected.nextStartISO,
@@ -996,8 +1036,10 @@ export const generateEventOccurrences = (
 
   const recurrenceType = event.recurrence || 'one_time';
   const config = event.recurrence_config;
+  const parsedRules = parseRecurrenceRules(event.recurrence_pattern, event);
+  const excludedSet = new Set(parsedRules.excludedMonths);
 
-  if (recurrenceType === 'one_time' && !config) {
+  if (recurrenceType === 'one_time' && !config?.frequency) {
     const occDateStr = isNaN(startTimeObj.getTime()) ? '' : formatLocalDateKey(startTimeObj);
     if (!occDateStr) return occurrences;
     const occId = `${event.id}_${occDateStr}`;
@@ -1027,6 +1069,89 @@ export const generateEventOccurrences = (
     return occurrences;
   }
 
+  if (excludedSet.size >= 12) {
+    return occurrences;
+  }
+
+  let effectiveRangeEnd = rangeEnd;
+  if (event.recurrence_end_date) {
+    const [ey, em, ed] = String(event.recurrence_end_date).split('-').map(Number);
+    if (ey && em && ed) {
+      const recurrenceEndLimit = new Date(ey, em - 1, ed, 23, 59, 59, 999);
+      if (recurrenceEndLimit.getTime() < effectiveRangeEnd.getTime()) {
+        effectiveRangeEnd = recurrenceEndLimit;
+      }
+    }
+  }
+  if (effectiveRangeEnd.getTime() < rangeStart.getTime()) {
+    return occurrences;
+  }
+
+  const buildOccurrence = (occStart: Date, fallbackAttendance: number = 0): EventOccurrence => {
+    const occDateStr = formatLocalDateKey(occStart);
+    const occId = `${event.id}_${occDateStr}`;
+    const override = overrides[occId];
+    const occEnd = new Date(occStart.getTime() + durationMs);
+    return {
+      id: occId,
+      event_id: event.id,
+      event_title: event.title,
+      event_level: resolveEventLevel(event),
+      district_id: event.district_id ?? null,
+      branch_id: event.branch_id ?? null,
+      occurrence_date: occDateStr,
+      start_time: override?.new_start_time || occStart.toISOString(),
+      end_time: override?.new_end_time || occEnd.toISOString(),
+      status: event.status === 'cancelled' ? 'cancelled' : override?.action === 'cancel' ? 'cancelled' : override?.action === 'reschedule' ? 'rescheduled' : 'scheduled',
+      is_modified: Boolean(override),
+      modified_notes: override?.notes,
+      override_location: override?.new_location || event.location,
+      attendance_count: attendanceMap[occId] ?? fallbackAttendance,
+      category: event.category,
+      location: override?.new_location || event.location,
+      organizer_name: event.organizer_name,
+      is_combined_service: event.is_combined_service,
+      account_number: event.account_number
+    };
+  };
+
+  // --- DAILY RECURRENCE ---
+  if (recurrenceType === 'daily' || config?.frequency === 'DAILY') {
+    const curr = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate(), hours, minutes, 0, 0);
+    while (curr.getTime() <= effectiveRangeEnd.getTime()) {
+      if (!excludedSet.has(curr.getMonth()) && curr.getTime() >= rangeStart.getTime()) {
+        occurrences.push(buildOccurrence(curr));
+      }
+      curr.setDate(curr.getDate() + 1);
+    }
+    return occurrences;
+  }
+
+  // --- BI-WEEKLY RECURRENCE ---
+  if (recurrenceType === 'biweekly') {
+    const anchor = isNaN(startTimeObj.getTime())
+      ? new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate(), hours, minutes, 0, 0)
+      : new Date(startTimeObj.getFullYear(), startTimeObj.getMonth(), startTimeObj.getDate(), hours, minutes, 0, 0);
+
+    const curr = new Date(anchor.getTime());
+    if (curr.getTime() < rangeStart.getTime()) {
+      const twoWeeksMs = 14 * 86400000;
+      const diffSteps = Math.floor((rangeStart.getTime() - curr.getTime()) / twoWeeksMs);
+      curr.setDate(curr.getDate() + diffSteps * 14);
+      while (curr.getTime() < rangeStart.getTime()) {
+        curr.setDate(curr.getDate() + 14);
+      }
+    }
+
+    while (curr.getTime() <= effectiveRangeEnd.getTime()) {
+      if (!excludedSet.has(curr.getMonth())) {
+        occurrences.push(buildOccurrence(curr));
+      }
+      curr.setDate(curr.getDate() + 14);
+    }
+    return occurrences;
+  }
+
   // --- WEEKLY RECURRENCE ---
   if (recurrenceType === 'weekly' || config?.frequency === 'WEEKLY') {
     const targetDays = config?.days_of_week && config.days_of_week.length > 0
@@ -1035,36 +1160,9 @@ export const generateEventOccurrences = (
 
     const curr = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate(), hours, minutes, 0, 0);
 
-    while (curr.getTime() <= rangeEnd.getTime()) {
-      if (targetDays.includes(curr.getDay())) {
-        const occDateStr = formatLocalDateKey(curr);
-        const occId = `${event.id}_${occDateStr}`;
-        const override = overrides[occId];
-
-        const occStart = new Date(curr);
-        const occEnd = new Date(occStart.getTime() + durationMs);
-
-        occurrences.push({
-          id: occId,
-          event_id: event.id,
-          event_title: event.title,
-          event_level: resolveEventLevel(event),
-          district_id: event.district_id ?? null,
-          branch_id: event.branch_id ?? null,
-          occurrence_date: occDateStr,
-          start_time: override?.new_start_time || occStart.toISOString(),
-          end_time: override?.new_end_time || occEnd.toISOString(),
-          status: event.status === 'cancelled' ? 'cancelled' : override?.action === 'cancel' ? 'cancelled' : override?.action === 'reschedule' ? 'rescheduled' : 'scheduled',
-          is_modified: Boolean(override),
-          modified_notes: override?.notes,
-          override_location: override?.new_location || event.location,
-          attendance_count: attendanceMap[occId] ?? 0,
-          category: event.category,
-          location: override?.new_location || event.location,
-          organizer_name: event.organizer_name,
-          is_combined_service: event.is_combined_service,
-          account_number: event.account_number
-        });
+    while (curr.getTime() <= effectiveRangeEnd.getTime()) {
+      if (targetDays.includes(curr.getDay()) && !excludedSet.has(curr.getMonth()) && curr.getTime() >= rangeStart.getTime()) {
+        occurrences.push(buildOccurrence(curr));
       }
       curr.setDate(curr.getDate() + 1);
     }
@@ -1073,63 +1171,60 @@ export const generateEventOccurrences = (
 
   // --- MONTHLY RECURRENCE (WITH MONTH OVERRIDES) ---
   if (recurrenceType === 'monthly' || recurrenceType === 'nth_weekday_monthly' || config?.frequency === 'MONTHLY') {
-    const defaultNth = event.recurrence_nth || config?.week_number || 2;
-    const defaultWeekday = event.recurrence_weekday ?? config?.weekday ?? (isNaN(startTimeObj.getTime()) ? 0 : startTimeObj.getDay());
-    const monthOverrides = config?.month_overrides || [];
-
-    // Also check pattern string for January override if not in array
     const patternLower = (event.recurrence_pattern || '').toLowerCase();
-    const hasJanOverridePattern = patternLower.includes('january') && (patternLower.includes('1st') || patternLower.includes('first'));
+    const isExplicitNth =
+      recurrenceType === 'nth_weekday_monthly' ||
+      event.recurrence_nth !== undefined ||
+      config?.week_number !== undefined ||
+      /\b(1st|first|2nd|second|3rd|third|4th|fourth|last)\b/.test(patternLower) ||
+      (config?.month_overrides && config.month_overrides.length > 0);
 
     let y = rangeStart.getFullYear();
     let m = rangeStart.getMonth();
-    const endY = rangeEnd.getFullYear();
-    const endM = rangeEnd.getMonth();
+    const endY = effectiveRangeEnd.getFullYear();
+    const endM = effectiveRangeEnd.getMonth();
+
+    if (!isExplicitNth && !isNaN(startTimeObj.getTime())) {
+      const anchorDay = startTimeObj.getDate();
+      while (y < endY || (y === endY && m <= endM)) {
+        if (!excludedSet.has(m)) {
+          const maxDay = new Date(y, m + 1, 0).getDate();
+          const occStart = new Date(y, m, Math.min(anchorDay, maxDay), hours, minutes, 0, 0);
+          if (occStart.getTime() >= rangeStart.getTime() && occStart.getTime() <= effectiveRangeEnd.getTime()) {
+            occurrences.push(buildOccurrence(occStart));
+          }
+        }
+        m++;
+        if (m > 11) {
+          m = 0;
+          y++;
+        }
+      }
+      return occurrences;
+    }
+
+    const defaultNth = parsedRules.nth || config?.week_number || 2;
+    const defaultWeekday = event.recurrence_weekday ?? config?.weekday ?? (isNaN(startTimeObj.getTime()) ? 0 : startTimeObj.getDay());
+    const monthOverrides = config?.month_overrides || [];
+    const hasJanOverridePattern = patternLower.includes('january') && (patternLower.includes('1st') || patternLower.includes('first'));
 
     while (y < endY || (y === endY && m <= endM)) {
-      // Check if month is excluded completely
-      if (!(event.excluded_months || []).includes(m)) {
+      if (!excludedSet.has(m)) {
         let nthForMonth = defaultNth;
         let weekdayForMonth = defaultWeekday;
 
-        // Check for explicit month override
         const overrideRule = monthOverrides.find(o => o.month === m);
         if (overrideRule) {
           nthForMonth = overrideRule.week_number;
           if (overrideRule.weekday !== undefined) weekdayForMonth = overrideRule.weekday;
         } else if (m === 0 && hasJanOverridePattern) {
-          nthForMonth = 1; // January First Sunday exception!
+          nthForMonth = 1;
         }
 
         const occStart = getNthWeekdayDate(y, m, nthForMonth, weekdayForMonth, hours, minutes);
 
-        if (occStart.getTime() >= rangeStart.getTime() && occStart.getTime() <= rangeEnd.getTime()) {
-          const occDateStr = formatLocalDateKey(occStart);
-          const occId = `${event.id}_${occDateStr}`;
-          const override = overrides[occId];
-          const occEnd = new Date(occStart.getTime() + durationMs);
-
-          occurrences.push({
-            id: occId,
-            event_id: event.id,
-            event_title: event.title,
-            event_level: resolveEventLevel(event),
-            district_id: event.district_id ?? null,
-            branch_id: event.branch_id ?? null,
-            occurrence_date: occDateStr,
-            start_time: override?.new_start_time || occStart.toISOString(),
-            end_time: override?.new_end_time || occEnd.toISOString(),
-            status: event.status === 'cancelled' ? 'cancelled' : override?.action === 'cancel' ? 'cancelled' : override?.action === 'reschedule' ? 'rescheduled' : 'scheduled',
-            is_modified: Boolean(override),
-            modified_notes: override?.notes,
-            override_location: override?.new_location || event.location,
-            attendance_count: attendanceMap[occId] ?? 0,
-            category: event.category,
-            location: override?.new_location || event.location,
-            organizer_name: event.organizer_name,
-            is_combined_service: event.is_combined_service,
-            account_number: event.account_number
-          });
+        if (occStart.getTime() >= rangeStart.getTime() && occStart.getTime() <= effectiveRangeEnd.getTime()) {
+          occurrences.push(buildOccurrence(occStart));
         }
       }
 
@@ -1144,47 +1239,21 @@ export const generateEventOccurrences = (
 
   // --- QUARTERLY RECURRENCE (ANCHORED MONTHS) ---
   if (recurrenceType === 'quarterly' || config?.frequency === 'QUARTERLY') {
-    // Default quarterly anchor months e.g. [2, 5, 8, 11] for Mar, Jun, Sep, Dec (or starting Dec: [11, 2, 5, 8])
     const anchorMonths = config?.anchor_months || [2, 5, 8, 11];
     const nthForQuarter = event.recurrence_nth || config?.week_number || 1;
-    const weekdayForQuarter = event.recurrence_weekday ?? config?.weekday ?? 0; // Sunday
+    const weekdayForQuarter = event.recurrence_weekday ?? config?.weekday ?? 0;
 
     let y = rangeStart.getFullYear();
     let m = rangeStart.getMonth();
-    const endY = rangeEnd.getFullYear();
-    const endM = rangeEnd.getMonth();
+    const endY = effectiveRangeEnd.getFullYear();
+    const endM = effectiveRangeEnd.getMonth();
 
     while (y < endY || (y === endY && m <= endM)) {
-      if (anchorMonths.includes(m)) {
+      if (anchorMonths.includes(m) && !excludedSet.has(m)) {
         const occStart = getNthWeekdayDate(y, m, nthForQuarter, weekdayForQuarter, hours, minutes);
 
-        if (occStart.getTime() >= rangeStart.getTime() && occStart.getTime() <= rangeEnd.getTime()) {
-          const occDateStr = formatLocalDateKey(occStart);
-          const occId = `${event.id}_${occDateStr}`;
-          const override = overrides[occId];
-          const occEnd = new Date(occStart.getTime() + durationMs);
-
-          occurrences.push({
-            id: occId,
-            event_id: event.id,
-            event_title: event.title,
-            event_level: resolveEventLevel(event),
-            district_id: event.district_id ?? null,
-            branch_id: event.branch_id ?? null,
-            occurrence_date: occDateStr,
-            start_time: override?.new_start_time || occStart.toISOString(),
-            end_time: override?.new_end_time || occEnd.toISOString(),
-            status: event.status === 'cancelled' ? 'cancelled' : override?.action === 'cancel' ? 'cancelled' : override?.action === 'reschedule' ? 'rescheduled' : 'scheduled',
-            is_modified: Boolean(override),
-            modified_notes: override?.notes,
-            override_location: override?.new_location || event.location,
-            attendance_count: attendanceMap[occId] ?? 0,
-            category: event.category,
-            location: override?.new_location || event.location,
-            organizer_name: event.organizer_name,
-            is_combined_service: event.is_combined_service,
-            account_number: event.account_number
-          });
+        if (occStart.getTime() >= rangeStart.getTime() && occStart.getTime() <= effectiveRangeEnd.getTime()) {
+          occurrences.push(buildOccurrence(occStart));
         }
       }
 
@@ -1202,38 +1271,16 @@ export const generateEventOccurrences = (
     if (!isNaN(startTimeObj.getTime())) {
       const startMonth = startTimeObj.getMonth();
       const startDay = startTimeObj.getDate();
-      for (let y = rangeStart.getFullYear(); y <= rangeEnd.getFullYear(); y++) {
-        const occStart = new Date(y, startMonth, startDay, hours, minutes, 0, 0);
-        if (occStart.getTime() >= rangeStart.getTime() && occStart.getTime() <= rangeEnd.getTime()) {
-          const occDateStr = formatLocalDateKey(occStart);
-          const occId = `${event.id}_${occDateStr}`;
-          const override = overrides[occId];
-          const occEnd = new Date(occStart.getTime() + durationMs);
-
-          occurrences.push({
-            id: occId,
-            event_id: event.id,
-            event_title: event.title,
-            event_level: resolveEventLevel(event),
-            district_id: event.district_id ?? null,
-            branch_id: event.branch_id ?? null,
-            occurrence_date: occDateStr,
-            start_time: override?.new_start_time || occStart.toISOString(),
-            end_time: override?.new_end_time || occEnd.toISOString(),
-            status: event.status === 'cancelled' ? 'cancelled' : override?.action === 'cancel' ? 'cancelled' : override?.action === 'reschedule' ? 'rescheduled' : 'scheduled',
-            is_modified: Boolean(override),
-            modified_notes: override?.notes,
-            override_location: override?.new_location || event.location,
-            attendance_count: attendanceMap[occId] ?? (event.registered_count || 0),
-            category: event.category,
-            location: override?.new_location || event.location,
-            organizer_name: event.organizer_name,
-            is_combined_service: event.is_combined_service,
-            account_number: event.account_number
-          });
+      if (!excludedSet.has(startMonth)) {
+        for (let y = rangeStart.getFullYear(); y <= effectiveRangeEnd.getFullYear(); y++) {
+          const maxDay = new Date(y, startMonth + 1, 0).getDate();
+          const occStart = new Date(y, startMonth, Math.min(startDay, maxDay), hours, minutes, 0, 0);
+          if (occStart.getTime() >= rangeStart.getTime() && occStart.getTime() <= effectiveRangeEnd.getTime()) {
+            occurrences.push(buildOccurrence(occStart, event.registered_count || 0));
+          }
         }
       }
-      if (occurrences.length > 0) return occurrences;
+      return occurrences;
     }
   }
 
