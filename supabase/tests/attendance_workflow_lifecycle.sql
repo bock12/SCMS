@@ -33,7 +33,7 @@ INSERT INTO public.roles (id, name, description, is_system, is_active) VALUES
 INSERT INTO public.role_permissions (role_id, permission_id)
 SELECT 'c5000000-0000-4000-8000-000000000001', p.id
 FROM public.permissions p
-WHERE p.key = 'view_attendance';
+WHERE p.key IN ('view_attendance', 'view_audit_logs');
 
 INSERT INTO public.profile_role_assignments (
   profile_id, role_id, scope_type, branch_id, district_id, assigned_at, is_active
