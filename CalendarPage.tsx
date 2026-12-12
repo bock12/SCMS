@@ -225,6 +225,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   const [showQRPass, setShowQRPass] = useState<{ event: ChurchEvent; reg: EventRegistration; occurrence?: EventOccurrence } | null>(null);
   const [staffCheckInQr, setStaffCheckInQr] = useState<{ eventId: string; occurrenceDate: string; token: string; expiresAt: string } | null>(null);
   const [staffQrBusy, setStaffQrBusy] = useState(false);
+  const [pendingCheckInToken, setPendingCheckInToken] = useState<string | null>(null);
   const [selectedEventDetail, setSelectedEventDetail] = useState<{ event: ChurchEvent; occurrence?: EventOccurrence } | null>(null);
   const [selectedMapLocation, setSelectedMapLocation] = useState<{
     event: ChurchEvent;
@@ -441,7 +442,9 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   useEffect(() => {
     const paramEventId = searchParams.get('event');
     const paramDate = searchParams.get('date');
-    const token = `${paramEventId || ''}|${paramDate || ''}`;
+    const checkInToken = searchParams.get('checkin_token');
+    if (checkInToken) setPendingCheckInToken(checkInToken);
+    const token = `${paramEventId || ''}|${paramDate || ''}|${checkInToken || ''}`;
     if (!paramEventId || loading || appliedDeepLinkRef.current === token) return;
 
     const targetEvent = activeEvents.find(e => e.id === paramEventId);
@@ -609,12 +612,13 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
         latitude: geoRes.userLat,
         longitude: geoRes.userLng,
         accuracyMeters: geoRes.accuracy,
-        challengeToken: searchParams.get('checkin_token') || ''
+        challengeToken: pendingCheckInToken || ''
       });
       const checkedInAt = checkedIn.checked_in_at || new Date().toISOString();
       const cleanParams = new URLSearchParams(searchParams);
       cleanParams.delete('checkin_token');
       setSearchParams(cleanParams, { replace: true });
+      setPendingCheckInToken(null);
 
       await fetchEvents(true);
       setCheckInModal({
@@ -660,7 +664,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   );
 
   const startGeofenceCheckIn = (evt: ChurchEvent, occurrence?: EventOccurrence) => {
-    if (!searchParams.get('checkin_token')) {
+    if (!pendingCheckInToken) {
       showToast('Scan the current venue check-in QR before using GPS check-in.', 'error');
       return;
     }
