@@ -50,7 +50,7 @@ BEGIN
     RAISE EXCEPTION 'The event is not available for check-in.' USING ERRCODE = '23503';
   END IF;
 
-  IF NOT private.has_permission('register_for_events', v_event.branch_id) THEN
+  IF NOT private.has_permission('register_for_events', COALESCE(v_event.branch_id, v_member.branch_id)) THEN
     RAISE EXCEPTION 'You do not have permission to check in for this event.' USING ERRCODE = '42501';
   END IF;
 
@@ -112,11 +112,11 @@ BEGIN
   ) VALUES (
     v_session_branch_id, v_event.id, v_event.title, v_session_date, 'event', v_actor_id
   )
-  ON CONFLICT (event_id, session_date) WHERE event_id IS NOT NULL DO NOTHING;
+  ON CONFLICT (event_id, session_date, branch_id) WHERE event_id IS NOT NULL DO NOTHING;
 
   SELECT id INTO v_session_id
   FROM public.attendance_sessions
-  WHERE event_id = v_event.id AND session_date = v_session_date;
+  WHERE event_id = v_event.id AND session_date = v_session_date AND branch_id = v_session_branch_id;
 
   INSERT INTO public.attendance_records (
     session_id, member_id, attendance_status, check_in_time, recorded_by_profile_id
