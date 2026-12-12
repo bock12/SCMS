@@ -1,34 +1,23 @@
 -- CORE-EVT-001 member self-check-in API security and lifecycle regression.
 BEGIN;
-SELECT set_config('scms.evt_self_auth_id', (
-  SELECT p.auth_user_id::text
-  FROM public.profiles p
-  JOIN public.profile_role_assignments a ON a.profile_id=p.id AND a.is_active
-  JOIN public.roles r ON r.id=a.role_id AND r.is_active
-  JOIN public.role_permissions rp ON rp.role_id=r.id
-  JOIN public.permissions perm ON perm.id=rp.permission_id AND perm.key='register_for_events'
-  WHERE p.auth_user_id IS NOT NULL AND p.portal_access_status='active'
-    AND p.record_status='active' AND p.membership_status='active'
-    AND a.scope_type='church'
-  ORDER BY CASE r.name WHEN 'super_admin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END
-  LIMIT 1
-), true);
-SELECT set_config('scms.evt_self_profile_id', (
-  SELECT id::text FROM public.profiles
-  WHERE auth_user_id=current_setting('scms.evt_self_auth_id')::uuid
-  LIMIT 1
-), true);
+SELECT set_config('scms.evt_self_auth_id', 'a9000000-0000-4000-8000-000000000001', true);
+SELECT set_config('scms.evt_self_profile_id', 'a9000000-0000-4000-8000-000000000002', true);
 SELECT set_config('scms.evt_self_branch_id', (
   SELECT branch_id::text FROM public.profiles
-  WHERE id=current_setting('scms.evt_self_profile_id')::uuid
+  WHERE id='a9000000-0000-4000-8000-000000000002'
 ), true);
 
 DO $preflight$
 BEGIN
-  IF NULLIF(current_setting('scms.evt_self_auth_id', true), '') IS NULL
-    OR NULLIF(current_setting('scms.evt_self_profile_id', true), '') IS NULL
-    OR NULLIF(current_setting('scms.evt_self_branch_id', true), '') IS NULL THEN
-    RAISE EXCEPTION 'Member self-check-in test requires an active church-scoped member with register_for_events.';
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id=current_setting('scms.evt_self_profile_id')::uuid
+      AND auth_user_id=current_setting('scms.evt_self_auth_id')::uuid
+      AND portal_access_status='active'
+      AND record_status='active'
+      AND membership_status='active'
+  ) OR NULLIF(current_setting('scms.evt_self_branch_id', true), '') IS NULL THEN
+    RAISE EXCEPTION 'Self-check-in fixture must be an active linked member in a branch.';
   END IF;
 END;
 $preflight$;
