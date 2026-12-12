@@ -4636,6 +4636,27 @@ export const supabase = {
       return { data: created, error: null };
     }
 
+    if (functionName === 'set_branch_geofence_radius') {
+      const { p_branch_id, p_radius_meters } = args;
+      if (!actor?.id) return { data: null, error: { code: '42501', message: 'An authenticated active church profile is required.' } };
+      if (!Number.isInteger(p_radius_meters) || p_radius_meters < 50 || p_radius_meters > 500) {
+        return { data: null, error: { code: '22023', message: 'Geofence radius must be between 50 and 500 metres.' } };
+      }
+      const branch = (localDb.church_branches || []).find((item: any) => item.id === p_branch_id);
+      if (!branch) return { data: null, error: { code: '23503', message: 'The selected branch does not exist.' } };
+      const assignments = getActorAssignmentsForPermission('manage_branches');
+      const allowed = assignments.some((item: any) =>
+        item.scope_type === 'church' ||
+        (item.scope_type === 'branch' && item.branch_id === p_branch_id) ||
+        (item.scope_type === 'district' && Boolean(branch.district_id) && item.district_id === branch.district_id)
+      );
+      if (!allowed) return { data: null, error: { code: '42501', message: 'You do not have permission to manage this branch geofence.' } };
+      const updated = { ...branch, geofence_radius_meters: p_radius_meters, updated_at: new Date().toISOString() };
+      localDb.church_branches = (localDb.church_branches || []).map((item: any) => item.id === p_branch_id ? updated : item);
+      saveLocalDatabase(localDb);
+      return { data: updated, error: null };
+    }
+
     if (functionName === 'self_check_in_event') {
       const { p_event_id, p_occurrence_date, p_latitude, p_longitude, p_accuracy_meters } = args;
       if (!actor?.id) return { data: null, error: { code: '42501', message: 'An authenticated session is required.' } };
