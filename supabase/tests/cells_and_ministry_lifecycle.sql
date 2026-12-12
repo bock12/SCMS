@@ -411,18 +411,33 @@ BEGIN
     RAISE EXCEPTION 'Expected ministry member_count to decrement to 1 after self-departure; got %.', v_count;
   END IF;
 
+END;
+$member_self_leave$;
+
+-- Audit logs are intentionally not readable by ordinary members. Verify the
+-- immutable audit row as the privileged test role after the member RPC commits.
+RESET ROLE;
+DO $member_self_leave_audit$
+DECLARE
+  v_ministry_id uuid := current_setting('scms.min001_ministry_id')::uuid;
+  v_member_id uuid := current_setting('scms.min001_member_profile_id')::uuid;
+  v_assignment_id uuid;
+BEGIN
+  SELECT id INTO v_assignment_id
+  FROM public.ministry_members
+  WHERE ministry_id = v_ministry_id AND member_id = v_member_id;
+
   IF NOT EXISTS (
     SELECT 1 FROM public.audit_logs
     WHERE action = 'ministry.member_left'
-      AND entity_id = v_left.id
+      AND entity_id = v_assignment_id
       AND actor_profile_id = v_member_id
   ) THEN
     RAISE EXCEPTION 'Ministry self-departure did not record audit log.';
   END IF;
 END;
-$member_self_leave$;
+$member_self_leave_audit$;
 
-RESET ROLE;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', current_setting('scms.min001_leader_auth_id'), true);
 
