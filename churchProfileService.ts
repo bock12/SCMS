@@ -830,7 +830,9 @@ export async function verifyGeofencePresence(
   );
   // Match the database's conservative rule: the reported uncertainty circle must
   // fit wholly inside the configured radius (distance + reported accuracy <= radius).
-  const accuracyMeters = Number.isFinite(deviceLoc.accuracy) ? Number(deviceLoc.accuracy) : Number.POSITIVE_INFINITY;
+  const accuracyMeters = typeof deviceLoc.accuracy === 'number' && Number.isFinite(deviceLoc.accuracy)
+    ? deviceLoc.accuracy
+    : Number.POSITIVE_INFINITY;
   const effectiveAllowanceMeters = Math.max(0, normalizedRadius - accuracyMeters);
   const allowed = distanceMeters <= effectiveAllowanceMeters;
 
