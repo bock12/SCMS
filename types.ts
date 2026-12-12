@@ -74,6 +74,7 @@ export interface ChurchBranch {
   district_name?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  geofence_radius_meters?: number;
 }
 
 export interface BranchServiceSchedule {
