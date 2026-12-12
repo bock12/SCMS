@@ -2979,7 +2979,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                           ? 'GPS Check-In unavailable — coordinates not configured for this event or its hosting branch'
                           : canCheckInSessionToday(evt, occ)
                           ? `GPS Check-In active today within ${detailLocInfo.hostingBranch?.geofence_radius_meters ?? 250} m of premises`
-                          : `GPS Check-In opens on event day (${configuredRadiusMeters} m perimeter)`}
+                          : `GPS Check-In opens on event day (${detailLocInfo.hostingBranch?.geofence_radius_meters ?? 250} m perimeter)`}
                       </span>
                     </div>
                   )}
@@ -3022,10 +3022,12 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                       <button
                         type="button"
                         onClick={() => startGeofenceCheckIn(evt, occ)}
-                        className="min-h-[44px] sm:min-h-[40px] px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        disabled={!pendingCheckInToken}
+                        title={pendingCheckInToken ? 'Verify your device GPS and check in' : 'Scan the current venue QR first'}
+                        className="min-h-[44px] sm:min-h-[40px] px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-xl text-xs font-bold cursor-pointer disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                       >
                         <LocateFixed size={15} />
-                        <span>GPS Check-In</span>
+                        <span>{pendingCheckInToken ? 'GPS Check-In' : 'Scan Venue QR First'}</span>
                       </button>
                     )}
                 </div>
