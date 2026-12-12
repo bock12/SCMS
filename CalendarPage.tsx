@@ -49,7 +49,6 @@ import {
 } from './eventAccountService';
 import {
   formatDistanceLabel,
-  getConfiguredGeofenceRadius,
   GpsAccessError,
   verifyGeofencePresence,
   type GeofenceVerificationResult
@@ -220,10 +219,6 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
   const [onlyMyRsvps, setOnlyMyRsvps] = useState<boolean>(false);
   const [showPastEvents, setShowPastEvents] = useState<boolean>(false);
   const [search, setSearch] = useState('');
-  const [configuredRadiusMeters, setConfiguredRadiusMeters] = useState<number>(() =>
-    getConfiguredGeofenceRadius()
-  );
-
   const [toastMessage, setToastMessage] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
   const [showQRPass, setShowQRPass] = useState<{ event: ChurchEvent; reg: EventRegistration; occurrence?: EventOccurrence } | null>(null);
@@ -296,16 +291,6 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
     const timer = setTimeout(() => setToastMessage(null), 4000);
     return () => clearTimeout(timer);
   }, [toastMessage]);
-
-  useEffect(() => {
-    const syncRadius = () => setConfiguredRadiusMeters(getConfiguredGeofenceRadius());
-    window.addEventListener('church-profile-updated', syncRadius);
-    window.addEventListener('storage', syncRadius);
-    return () => {
-      window.removeEventListener('church-profile-updated', syncRadius);
-      window.removeEventListener('storage', syncRadius);
-    };
-  }, []);
 
   useEffect(() => {
     if (selectedEventDetail) {
@@ -540,7 +525,6 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
     occurrence?: EventOccurrence
   ) => {
     const activeRadius = resolveCalendarLocation(evt, occurrence).hostingBranch?.geofence_radius_meters ?? 250;
-    setConfiguredRadiusMeters(activeRadius);
 
     setCheckInModal({
       event: evt,
@@ -2905,7 +2889,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                         {!detailLocInfo.hasCoordinates
                           ? 'GPS Check-In unavailable — coordinates not configured for this event or its hosting branch'
                           : canCheckInSessionToday(evt, occ)
-                          ? `GPS Check-In active today within ${configuredRadiusMeters} m of premises`
+                          ? `GPS Check-In active today within ${detailLocInfo.hostingBranch?.geofence_radius_meters ?? 250} m of premises`
                           : `GPS Check-In opens on event day (${configuredRadiusMeters} m perimeter)`}
                       </span>
                     </div>
