@@ -83,6 +83,7 @@ on:
       - "supabase/migrations/20261206000100_branch_gps_locations.sql"
       - "supabase/migrations/20261212000400_harden_event_self_check_in_and_recurrence.sql"
       - "supabase/migrations/20261212000500_complete_attendance_workflow_and_audit.sql"
+      - "supabase/migrations/20261212000600_require_explicit_attendance_audit_permission.sql"
       - "supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
@@ -1513,6 +1514,9 @@ jobs:
 
       - name: Verify event registration and attendance integration
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_registration_attendance_lifecycle.sql
+
+      - name: Apply explicit attendance audit permission hardening
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000600_require_explicit_attendance_audit_permission.sql
 
       - name: Verify CORE-ATT-001 attendance workflow, corrections, and audit history
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/attendance_workflow_lifecycle.sql
