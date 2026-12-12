@@ -74,6 +74,25 @@ DECLARE
   v_attendance_count integer;
   v_registered_count integer;
 BEGIN
+  PERFORM public.set_branch_geofence_radius(
+    current_setting('scms.evt_self_branch_id')::uuid, 100
+  );
+  IF NOT EXISTS (
+    SELECT 1 FROM public.church_branches
+    WHERE id = current_setting('scms.evt_self_branch_id')::uuid
+      AND geofence_radius_meters = 100
+  ) THEN
+    RAISE EXCEPTION 'Database-backed branch geofence radius was not persisted.';
+  END IF;
+
+  BEGIN
+    PERFORM public.set_branch_geofence_radius(
+      current_setting('scms.evt_self_branch_id')::uuid, 49
+    );
+    RAISE EXCEPTION 'Out-of-range geofence radius unexpectedly succeeded.';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
   BEGIN
     PERFORM public.self_check_in_event(
       current_setting('scms.evt_self_event_id')::uuid,
@@ -148,6 +167,11 @@ $self_check_in$;
 
 DO $api_security$
 BEGIN
+  IF NOT has_function_privilege('authenticated', 'public.set_branch_geofence_radius(uuid,integer)', 'EXECUTE')
+    OR has_function_privilege('anon', 'public.set_branch_geofence_radius(uuid,integer)', 'EXECUTE')
+    OR has_function_privilege('service_role', 'public.set_branch_geofence_radius(uuid,integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Branch geofence configuration RPC grants are not least-privilege.';
+  END IF;
   IF NOT has_function_privilege('authenticated', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE')
     OR has_function_privilege('anon', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE')
     OR has_function_privilege('service_role', 'public.self_check_in_event(uuid,date,double precision,double precision,double precision)', 'EXECUTE') THEN
