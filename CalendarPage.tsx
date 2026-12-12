@@ -3215,7 +3215,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                 {showQRPass.event.title}
               </h4>
               <p className="text-xs text-slate-500 mt-0.5">
-                Show this QR code at sanctuary doors to check in
+                Your personal event entry pass. This code does not replace the venue check-in QR.
               </p>
             </div>
 
@@ -3265,10 +3265,11 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                     setShowQRPass(null);
                     startGeofenceCheckIn(evt, occ);
                   }}
-                  className="w-full min-h-[44px] py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  disabled={!pendingCheckInToken}
+                  className="w-full min-h-[44px] py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                 >
                   <LocateFixed size={15} />
-                  <span>Check In with Device GPS</span>
+                  <span>{pendingCheckInToken ? 'Check In with GPS' : 'Scan Venue QR First'}</span>
                 </button>
               )}
 
