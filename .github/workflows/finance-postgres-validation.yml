@@ -124,15 +124,15 @@ jobs:
 
           INSERT INTO auth.users (id, email)
           VALUES (
-            'a9000000-0000-4000-8000-000000000001',
+            'a9010000-0000-4000-8000-000000000001',
             'event-geofence-test@example.invalid'
           );
 
           INSERT INTO public.profiles (
             id, auth_user_id, branch_id, first_name, last_name, portal_access_status
           ) VALUES (
-            'a9000000-0000-4000-8000-000000000002',
-            'a9000000-0000-4000-8000-000000000001',
+            'a9010000-0000-4000-8000-000000000002',
+            'a9010000-0000-4000-8000-000000000001',
             '91000000-0000-4000-8000-000000000001',
             'Event Geofence',
             'Test Actor',
@@ -143,7 +143,7 @@ jobs:
             profile_id, role_id, scope_type, branch_id, district_id, is_active
           )
           SELECT
-            'a9000000-0000-4000-8000-000000000002',
+            'a9010000-0000-4000-8000-000000000002',
             r.id, 'church', NULL, NULL, true
           FROM public.roles r
           WHERE r.name = 'super_admin';
