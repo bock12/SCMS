@@ -108,6 +108,20 @@ jobs:
       - name: Prepare authenticated member fixture for event GPS check-in
         run: |
           psql "postgresql://postgres:postgres@localhost:5432/scms_finance_lifecycle_test" -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.church_branches (
+            id, name, code, address, city, state_or_region, country,
+            is_main_branch, latitude, longitude, geofence_radius_meters
+          ) VALUES (
+            '91000000-0000-4000-8000-000000000001',
+            'Event Geofence CI Branch', 'EVTGEO-CI-1',
+            '1 Test Road', 'Freetown', 'Western Area', 'Sierra Leone',
+            false, 8.484000, -13.234000, 100
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            latitude = EXCLUDED.latitude,
+            longitude = EXCLUDED.longitude,
+            geofence_radius_meters = EXCLUDED.geofence_radius_meters;
+
           INSERT INTO auth.users (id, email)
           VALUES (
             'a9000000-0000-4000-8000-000000000001',
