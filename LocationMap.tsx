@@ -240,7 +240,7 @@ export const LocationMap: React.FC<LocationMapProps> = ({
               marginWidth={0}
               src={osmEmbedUrl}
               onLoad={() => setIsLoading(false)}
-              className="w-full h-full border-0"
+              className="w-full h-full border-0 pointer-events-none"
               loading="lazy"
             />
 
