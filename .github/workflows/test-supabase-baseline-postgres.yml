@@ -212,6 +212,12 @@ jobs:
           GRANT SELECT, INSERT, DELETE ON storage.objects TO authenticated;
           SQL
 
+      - name: Prepare minimal Supabase Realtime publication
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE PUBLICATION supabase_realtime;
+          SQL
+
       - name: Apply fresh-install baseline
         run: psql -v ON_ERROR_STOP=1 -f supabase/baseline/fresh_install.sql
 
