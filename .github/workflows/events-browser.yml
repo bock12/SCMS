@@ -39,6 +39,17 @@ jobs:
 
       - name: Run Events, Attendance, and Ministries & Cells browser acceptance
         run: npx playwright test browser-tests/events-calendar.pw.ts browser-tests/attendance-workflow.pw.ts browser-tests/ministries-cells.pw.ts
+
+      - name: Upload Playwright diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: events-playwright-diagnostics
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+
         env:
           CI: 'true'
           VITE_SUPABASE_INTEGRATION: 'mock'
