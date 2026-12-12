@@ -1,10 +1,10 @@
 -- CORE-EVT-001 member self-check-in API security and lifecycle regression.
 BEGIN;
-SELECT set_config('scms.evt_self_auth_id', 'a9000000-0000-4000-8000-000000000001', true);
-SELECT set_config('scms.evt_self_profile_id', 'a9000000-0000-4000-8000-000000000002', true);
+SELECT set_config('scms.evt_self_auth_id', 'a9010000-0000-4000-8000-000000000001', true);
+SELECT set_config('scms.evt_self_profile_id', 'a9010000-0000-4000-8000-000000000002', true);
 SELECT set_config('scms.evt_self_branch_id', (
   SELECT branch_id::text FROM public.profiles
-  WHERE id='a9000000-0000-4000-8000-000000000002'
+  WHERE id='a9010000-0000-4000-8000-000000000002'
 ), true);
 
 DO $preflight$
