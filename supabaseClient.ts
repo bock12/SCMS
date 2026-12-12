@@ -4636,6 +4636,99 @@ export const supabase = {
       return { data: created, error: null };
     }
 
+    if (functionName === 'self_check_in_event') {
+      const { p_event_id, p_occurrence_date } = args;
+      if (!actor?.id) return { data: null, error: { code: '42501', message: 'An authenticated session is required.' } };
+      const member = (localDb.profiles || []).find((item: any) =>
+        item.id === actor.id &&
+        item.membership_status === 'active' &&
+        item.record_status !== 'archived' &&
+        item.record_status !== 'inactive'
+      );
+      if (!member) return { data: null, error: { code: '42501', message: 'An active church membership is required to check in.' } };
+      const event = (localDb.events || []).find((item: any) =>
+        item.id === p_event_id && ['upcoming', 'ongoing'].includes(item.status || 'upcoming')
+      );
+      if (!event) return { data: null, error: { code: '23503', message: 'The event is not available for check-in.' } };
+      const assignments = getActorAssignmentsForPermission('register_for_events');
+      const branch = event.branch_id
+        ? (localDb.church_branches || []).find((item: any) => item.id === event.branch_id)
+        : null;
+      const allowed = assignments.some((item: any) =>
+        item.scope_type === 'church' ||
+        (item.scope_type === 'branch' && item.branch_id === event.branch_id) ||
+        (item.scope_type === 'district' && Boolean(branch?.district_id) && item.district_id === branch.district_id)
+      );
+      if (!allowed) return { data: null, error: { code: '42501', message: 'You do not have permission to check in for this event.' } };
+      if (event.branch_id && member.branch_id !== event.branch_id) {
+        return { data: null, error: { code: '42501', message: 'You are not assigned to the event branch.' } };
+      }
+      const sessionDate = p_occurrence_date || String(event.start_time).slice(0, 10);
+      if (sessionDate < String(event.start_time).slice(0, 10)) {
+        return { data: null, error: { code: '22023', message: 'The check-in session date cannot precede the event.' } };
+      }
+      const registrations = localDb.event_registrations || [];
+      const existing = registrations.find((item: any) =>
+        item.event_id === event.id && item.member_id === actor.id && item.status !== 'cancelled'
+      );
+      if (existing && ['checked_in', 'attended'].includes(existing.status)) {
+        return { data: existing, error: null };
+      }
+      const count = registrations.filter((item: any) =>
+        item.event_id === event.id &&
+        ['confirmed', 'checked_in', 'attended'].includes(item.status) &&
+        (!existing || item.id !== existing.id)
+      ).length;
+      if (event.max_attendees && count >= event.max_attendees) {
+        return { data: null, error: { code: '22023', message: 'The event is at capacity; check-in is unavailable.' } };
+      }
+      const now = new Date().toISOString();
+      const registration = existing
+        ? { ...existing, status: 'checked_in', checked_in_at: now }
+        : {
+            id: createMockUuid(), event_id: event.id, member_id: actor.id,
+            member_name: `${member.first_name || ''} ${member.last_name || ''}`.trim(),
+            email: member.email || '', phone: member.phone || '',
+            registered_by_profile_id: actor.id, registered_at: now,
+            checked_in_at: now, status: 'checked_in'
+          };
+      localDb.event_registrations = existing
+        ? registrations.map((item: any) => item.id === existing.id ? registration : item)
+        : [...registrations, registration];
+      if (!existing || existing.status === 'waitlist') {
+        localDb.events = (localDb.events || []).map((item: any) =>
+          item.id === event.id
+            ? { ...item, registered_count: Math.max(0, Number(item.registered_count || 0)) + 1 }
+            : item
+        );
+      }
+      const sessionBranch = event.branch_id || member.branch_id;
+      let session = (localDb.attendance_sessions || []).find((item: any) =>
+        item.event_id === event.id && item.session_date === sessionDate
+      );
+      if (!session) {
+        session = {
+          id: createMockUuid(), branch_id: sessionBranch, event_id: event.id,
+          title: event.title, session_date: sessionDate, session_type: 'event',
+          created_by_profile_id: actor.id, created_at: now
+        };
+        localDb.attendance_sessions = [...(localDb.attendance_sessions || []), session];
+      }
+      const existingRecord = (localDb.attendance_records || []).find((item: any) =>
+        item.session_id === session.id && item.member_id === actor.id
+      );
+      const attendance = {
+        ...(existingRecord || {}), id: existingRecord?.id || createMockUuid(),
+        session_id: session.id, member_id: actor.id, attendance_status: 'present',
+        check_in_time: now, recorded_by_profile_id: actor.id
+      };
+      localDb.attendance_records = existingRecord
+        ? (localDb.attendance_records || []).map((item: any) => item.id === existingRecord.id ? attendance : item)
+        : [...(localDb.attendance_records || []), attendance];
+      saveLocalDatabase(localDb);
+      return { data: registration, error: null };
+    }
+
     if (functionName === 'manage_event_registration') {
       const { p_action, p_event_id, p_registration_id, p_member_id, p_member_name, p_email, p_phone } = args;
       const canManageEventScope = (permissionKey: string, branchId: string | null | undefined) => {
