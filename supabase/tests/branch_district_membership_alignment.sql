@@ -558,7 +558,8 @@ BEGIN
   ) RETURNING id INTO v_expired_assignment;
 
   UPDATE public.profiles
-  SET record_status = 'archived'
+  SET membership_status = 'archived',
+      record_status = 'archived'
   WHERE id = v_archived_profile;
 
   INSERT INTO public.profile_role_assignments (
