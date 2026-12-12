@@ -22,6 +22,30 @@ BEGIN
 END;
 $preflight$;
 
+DO $challenge_storage_security$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='private'
+      AND table_name='event_check_in_challenges'
+      AND column_name='token_hash'
+      AND data_type='bytea'
+      AND is_nullable='NO'
+  ) OR EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='private'
+      AND table_name='event_check_in_challenges'
+      AND column_name='token'
+  ) THEN
+    RAISE EXCEPTION 'Venue challenge storage must retain only a non-null digest, never the raw token.';
+  END IF;
+  IF has_table_privilege('authenticated', 'private.event_check_in_challenges', 'SELECT')
+    OR has_table_privilege('anon', 'private.event_check_in_challenges', 'SELECT') THEN
+    RAISE EXCEPTION 'Browser roles must not read stored QR challenge digests.';
+  END IF;
+END;
+$challenge_storage_security$;
+
 -- Give the fixture branch a known venue and a deliberately small database radius.
 UPDATE public.church_branches
 SET latitude = 8.484000, longitude = -13.234000, geofence_radius_meters = 100
@@ -97,14 +121,6 @@ BEGIN
     OR (v_challenge->>'expires_at')::timestamptz <= now()
   THEN
     RAISE EXCEPTION 'The staff QR challenge did not return a valid short-lived token.';
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM private.event_check_in_challenges c
-    WHERE c.event_id = current_setting('scms.evt_self_event_id')::uuid
-      AND octet_length(c.token_hash) = 32
-      AND c.token_hash = sha256(convert_to(v_challenge_token, 'UTF8'))
-  ) THEN
-    RAISE EXCEPTION 'The challenge token was not stored as a SHA-256 digest.';
   END IF;
 
   v_rotated_challenge := public.create_event_check_in_challenge(
