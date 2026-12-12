@@ -505,6 +505,27 @@ describe('Protected event registration mock RPC', () => {
   });
 });
 
+describe('Protected member event self-check-in mock RPC', () => {
+  test('checks in only the signed-in member and creates one attendance record', async () => {
+    await signInAsChurchAdmin();
+    const { createChurchEvent } = await import('./eventManagementService');
+    const { selfCheckInEvent } = await import('./eventRegistrationService');
+    const event = await createChurchEvent({
+      event_level: 'branch', branch_id: 'branch-1',
+      title: 'Member self-check-in lifecycle',
+      start_time: '2027-03-10T09:00:00.000Z',
+      end_time: '2027-03-10T11:00:00.000Z', max_attendees: 1
+    });
+    const first = await selfCheckInEvent({ eventId: event.id, occurrenceDate: '2027-03-10' });
+    expect(first.member_id).toBe('usr-admin-1');
+    expect(first.status).toBe('checked_in');
+    const second = await selfCheckInEvent({ eventId: event.id, occurrenceDate: '2027-03-10' });
+    expect(second.id).toBe(first.id);
+    const { data: persisted } = await supabase.from('events').select('*').eq('id', event.id).single();
+    expect(persisted.registered_count).toBe(1);
+  });
+});
+
 describe('Protected event authoring mock RPC', () => {
   test('creates, updates, and cancels events while preserving recurrence and history', async () => {
     await signInAsChurchAdmin();
