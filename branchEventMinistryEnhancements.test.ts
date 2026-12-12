@@ -510,7 +510,7 @@ describe('Protected member event self-check-in mock RPC', () => {
   test('checks in only the signed-in member and creates one attendance record', async () => {
     await signInAsChurchAdmin();
     const { createChurchEvent } = await import('./eventManagementService');
-    const { selfCheckInEvent } = await import('./eventRegistrationService');
+    const { selfCheckInEvent, createEventCheckInChallenge } = await import('./eventRegistrationService');
     const branchData = await getBranchGovernanceData();
     const branch = branchData.branches.find(item => item.id === 'branch-1');
     expect(branch).toBeDefined();
@@ -527,17 +527,29 @@ describe('Protected member event self-check-in mock RPC', () => {
       start_time: '2027-03-10T09:00:00.000Z',
       end_time: '2027-03-10T11:00:00.000Z', max_attendees: 1
     });
+    const firstChallenge = await createEventCheckInChallenge(event.id, '2027-03-10');
+    const rotatedChallenge = await createEventCheckInChallenge(event.id, '2027-03-10');
+    expect(rotatedChallenge.token).not.toBe(firstChallenge.token);
+
     await expect(selfCheckInEvent({
       eventId: event.id, occurrenceDate: '2027-03-10',
-      latitude: 8.494, longitude: -13.229, accuracyMeters: 5
+      latitude: 8.484, longitude: -13.229, accuracyMeters: 5,
+      challengeToken: firstChallenge.token
+    })).rejects.toThrow('expired or been replaced');
+
+    await expect(selfCheckInEvent({
+      eventId: event.id, occurrenceDate: '2027-03-10',
+      latitude: 8.494, longitude: -13.229, accuracyMeters: 5,
+      challengeToken: rotatedChallenge.token
     })).rejects.toThrow('outside the configured');
     const first = await selfCheckInEvent({
       eventId: event.id, occurrenceDate: '2027-03-10',
-      latitude: 8.484, longitude: -13.229, accuracyMeters: 5
+      latitude: 8.484, longitude: -13.229, accuracyMeters: 5,
+      challengeToken: rotatedChallenge.token
     });
     expect(first.member_id).toBe('usr-admin-1');
     expect(first.status).toBe('checked_in');
-    const second = await selfCheckInEvent({ eventId: event.id, occurrenceDate: '2027-03-10', latitude: 8.484, longitude: -13.229, accuracyMeters: 5 });
+    const second = await selfCheckInEvent({ eventId: event.id, occurrenceDate: '2027-03-10', latitude: 8.484, longitude: -13.229, accuracyMeters: 5, challengeToken: rotatedChallenge.token });
     expect(second.id).toBe(first.id);
     const { data: persisted } = await supabase.from('events').select('*').eq('id', event.id).single();
     expect(persisted.registered_count).toBe(1);
