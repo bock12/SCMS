@@ -32,6 +32,7 @@ const { supabase } = await import('./supabaseClient');
 const {
   createChurchBranch,
   updateChurchBranch,
+  setBranchGeofenceRadius,
   getBranchGovernanceData,
   normalizeChurchBranch,
   sanitizeBranchImageUrl,
@@ -510,16 +511,33 @@ describe('Protected member event self-check-in mock RPC', () => {
     await signInAsChurchAdmin();
     const { createChurchEvent } = await import('./eventManagementService');
     const { selfCheckInEvent } = await import('./eventRegistrationService');
+    const branchData = await getBranchGovernanceData();
+    const branch = branchData.branches.find(item => item.id === 'branch-1');
+    expect(branch).toBeDefined();
+    if (!branch) return;
+    await updateChurchBranch({
+      id: branch.id, district_id: branch.district_id, name: branch.name,
+      address: branch.address, city: branch.city, state: branch.state,
+      is_main_branch: branch.is_main_branch, latitude: 8.484, longitude: -13.229
+    });
+    await setBranchGeofenceRadius(branch.id, 250);
     const event = await createChurchEvent({
       event_level: 'branch', branch_id: 'branch-1',
       title: 'Member self-check-in lifecycle',
       start_time: '2027-03-10T09:00:00.000Z',
       end_time: '2027-03-10T11:00:00.000Z', max_attendees: 1
     });
-    const first = await selfCheckInEvent({ eventId: event.id, occurrenceDate: '2027-03-10' });
+    await expect(selfCheckInEvent({
+      eventId: event.id, occurrenceDate: '2027-03-10',
+      latitude: 8.494, longitude: -13.229, accuracyMeters: 5
+    })).rejects.toThrow('outside the configured');
+    const first = await selfCheckInEvent({
+      eventId: event.id, occurrenceDate: '2027-03-10',
+      latitude: 8.484, longitude: -13.229, accuracyMeters: 5
+    });
     expect(first.member_id).toBe('usr-admin-1');
     expect(first.status).toBe('checked_in');
-    const second = await selfCheckInEvent({ eventId: event.id, occurrenceDate: '2027-03-10' });
+    const second = await selfCheckInEvent({ eventId: event.id, occurrenceDate: '2027-03-10', latitude: 8.484, longitude: -13.229, accuracyMeters: 5 });
     expect(second.id).toBe(first.id);
     const { data: persisted } = await supabase.from('events').select('*').eq('id', event.id).single();
     expect(persisted.registered_count).toBe(1);
