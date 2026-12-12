@@ -4657,8 +4657,53 @@ export const supabase = {
       return { data: updated, error: null };
     }
 
+    if (functionName === 'create_event_check_in_challenge') {
+      const { p_event_id, p_occurrence_date } = args;
+      if (!actor?.id) return { data: null, error: { code: '42501', message: 'An authenticated session is required.' } };
+      const event = (localDb.events || []).find((item: any) =>
+        item.id === p_event_id && ['upcoming', 'ongoing'].includes(item.status || 'upcoming')
+      );
+      if (!event) return { data: null, error: { code: '23503', message: 'The event is not available for check-in.' } };
+      const branch = event.branch_id
+        ? (localDb.church_branches || []).find((item: any) => item.id === event.branch_id)
+        : null;
+      const assignments = getActorAssignmentsForPermission('manage_events');
+      const allowed = assignments.some((item: any) =>
+        item.scope_type === 'church' ||
+        (event.branch_id && item.scope_type === 'branch' && item.branch_id === event.branch_id) ||
+        (event.branch_id && item.scope_type === 'district' && Boolean(branch?.district_id) && item.district_id === branch.district_id)
+      );
+      if (!allowed) return { data: null, error: { code: '42501', message: 'You do not have permission to create a check-in QR for this event.' } };
+      const occurrenceDate = p_occurrence_date || String(event.start_time).slice(0, 10);
+      if (occurrenceDate < String(event.start_time).slice(0, 10) ||
+          (event.recurrence_end_date && occurrenceDate > event.recurrence_end_date)) {
+        return { data: null, error: { code: '22023', message: 'The requested occurrence date is outside the event schedule.' } };
+      }
+      const token = (createMockUuid() + createMockUuid()).replaceAll('-', '').toLowerCase();
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+      const tokenHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const now = Date.now();
+      const expiresAt = new Date(now + 90_000).toISOString();
+      const challenges = (localDb.event_check_in_challenges || []).map((item: any) =>
+        item.event_id === p_event_id && item.occurrence_date === occurrenceDate && !item.revoked_at
+          ? { ...item, revoked_at: new Date(now).toISOString() }
+          : item
+      );
+      const challenge = {
+        id: createMockUuid(), event_id: p_event_id, occurrence_date: occurrenceDate,
+        branch_id: event.branch_id || null, token_hash: tokenHash, expires_at: expiresAt,
+        created_by_profile_id: actor.id, created_at: new Date(now).toISOString(), revoked_at: null
+      };
+      localDb.event_check_in_challenges = [...challenges, challenge];
+      saveLocalDatabase(localDb);
+      return {
+        data: { event_id: p_event_id, occurrence_date: occurrenceDate, token, expires_at: expiresAt },
+        error: null
+      };
+    }
+
     if (functionName === 'self_check_in_event') {
-      const { p_event_id, p_occurrence_date, p_latitude, p_longitude, p_accuracy_meters } = args;
+      const { p_event_id, p_occurrence_date, p_latitude, p_longitude, p_accuracy_meters, p_challenge_token } = args;
       if (!actor?.id) return { data: null, error: { code: '42501', message: 'An authenticated session is required.' } };
       const member = (localDb.profiles || []).find((item: any) =>
         item.id === actor.id &&
@@ -4684,6 +4729,23 @@ export const supabase = {
       if (event.branch_id && member.branch_id !== event.branch_id) {
         return { data: null, error: { code: '42501', message: 'You are not assigned to the event branch.' } };
       }
+      const occurrenceDate = p_occurrence_date || String(event.start_time).slice(0, 10);
+      if (!/^[a-f0-9]{64}$/.test(String(p_challenge_token || ''))) {
+        return { data: null, error: { code: '22023', message: 'Scan the current venue QR challenge before checking in.' } };
+      }
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(p_challenge_token)));
+      const tokenHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const challenge = (localDb.event_check_in_challenges || []).find((item: any) =>
+        item.event_id === p_event_id &&
+        item.occurrence_date === occurrenceDate &&
+        (item.branch_id || null) === (event.branch_id || null) &&
+        item.token_hash === tokenHash &&
+        !item.revoked_at &&
+        new Date(item.expires_at).getTime() > Date.now()
+      );
+      if (!challenge) {
+        return { data: null, error: { code: '22023', message: 'This venue QR has expired or been replaced. Scan the latest QR and try again.' } };
+      }
       const latitude = Number(p_latitude);
       const longitude = Number(p_longitude);
       const accuracy = Number(p_accuracy_meters);
@@ -4708,7 +4770,7 @@ export const supabase = {
       if (distance + accuracy > radius) {
         return { data: null, error: { code: '22023', message: `Your reported location is outside the configured ${radius} metre check-in radius.` } };
       }
-      const sessionDate = p_occurrence_date || String(event.start_time).slice(0, 10);
+      const sessionDate = occurrenceDate;
       if (sessionDate < String(event.start_time).slice(0, 10)) {
         return { data: null, error: { code: '22023', message: 'The check-in session date cannot precede the event.' } };
       }
