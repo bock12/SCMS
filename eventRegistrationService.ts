@@ -127,10 +127,23 @@ export async function updateEventRegistrationAttendance(
 export async function selfCheckInEvent(input: {
   eventId: string;
   occurrenceDate?: string | null;
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
 }): Promise<EventRegistration> {
+  const coordinates = [input.latitude, input.longitude, input.accuracyMeters];
+  if (!coordinates.every(Number.isFinite) ||
+      input.latitude < -90 || input.latitude > 90 ||
+      input.longitude < -180 || input.longitude > 180 ||
+      input.accuracyMeters <= 0 || input.accuracyMeters > 100) {
+    throw new Error('A valid device GPS location with accuracy of 100 metres or better is required.');
+  }
   const { data, error } = await supabase.rpc('self_check_in_event', {
     p_event_id: input.eventId,
-    p_occurrence_date: input.occurrenceDate || null
+    p_occurrence_date: input.occurrenceDate || null,
+    p_latitude: input.latitude,
+    p_longitude: input.longitude,
+    p_accuracy_meters: input.accuracyMeters
   });
   if (error) throw error;
   if (!data) throw new Error('Your event check-in could not be confirmed.');
