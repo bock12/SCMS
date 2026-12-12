@@ -2,6 +2,30 @@
 -- Browser coordinates remain client-reported and can be spoofed; this is not hardware attestation.
 BEGIN;
 
+-- The geofence API only needs the branch coordinate columns. Keep this migration
+-- independently replayable in the fresh-install test harness without replacing
+-- the separate branch-management RPC signatures from BRANCH-LOC-001.
+ALTER TABLE public.church_branches
+  ADD COLUMN IF NOT EXISTS latitude numeric(9,6),
+  ADD COLUMN IF NOT EXISTS longitude numeric(9,6);
+
+DO $branch_gps_constraints$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.church_branches'::regclass AND conname = 'church_branches_latitude_range') THEN
+    ALTER TABLE public.church_branches ADD CONSTRAINT church_branches_latitude_range
+      CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.church_branches'::regclass AND conname = 'church_branches_longitude_range') THEN
+    ALTER TABLE public.church_branches ADD CONSTRAINT church_branches_longitude_range
+      CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.church_branches'::regclass AND conname = 'church_branches_coordinates_paired') THEN
+    ALTER TABLE public.church_branches ADD CONSTRAINT church_branches_coordinates_paired
+      CHECK ((latitude IS NULL AND longitude IS NULL) OR (latitude IS NOT NULL AND longitude IS NOT NULL));
+  END IF;
+END;
+$branch_gps_constraints$;
+
 ALTER TABLE public.church_branches
   ADD COLUMN IF NOT EXISTS geofence_radius_meters integer NOT NULL DEFAULT 250;
 
