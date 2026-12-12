@@ -119,3 +119,23 @@ export async function updateEventRegistrationAttendance(
   if (!data) throw new Error('The event attendance update was not saved.');
   return data as EventRegistration;
 }
+
+/**
+ * Checks in the authenticated member's own profile. The event ID is the only
+ * identity input; the database resolves the member from the authenticated session.
+ */
+export async function selfCheckInEvent(input: {
+  eventId: string;
+  occurrenceDate?: string | null;
+}): Promise<EventRegistration> {
+  const { data, error } = await supabase.rpc('self_check_in_event', {
+    p_event_id: input.eventId,
+    p_occurrence_date: input.occurrenceDate || null
+  });
+  if (error) throw error;
+  if (!data) throw new Error('Your event check-in could not be confirmed.');
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('church_events_updated'));
+  }
+  return data as EventRegistration;
+}
