@@ -10,7 +10,8 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
 
     await page.goto('/#/portal/calendar');
 
-    await expect(page.getByRole('button', { name: 'Calendar view mode' })).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'Calendar view mode' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Month Grid' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Previous month' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible();
 
@@ -28,6 +29,6 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
       await page.getByRole('button', { name: 'Previous month' }).click();
     }
 
-    await expect(page.getByRole('button', { name: 'Calendar view mode' })).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'Calendar view mode' })).toBeVisible();
   });
 });
