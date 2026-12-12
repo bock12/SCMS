@@ -32,7 +32,7 @@ import {
   X
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
-import { registerEventMember, cancelEventRegistration } from './eventRegistrationService';
+import { registerEventMember, cancelEventRegistration, selfCheckInEvent } from './eventRegistrationService';
 import { resolveMemberDataClient } from './supabaseIntegration';
 import { normalizeChurchBranch } from './branchManagementService';
 import { resolveEventLocation, type ResolvedEventLocation } from './branchLocationService';
@@ -572,41 +572,17 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
         return;
       }
 
-      const nowIso = new Date().toISOString();
-      const existingReg = getEventUserReg(evt);
-      const userEmail = profile?.email || 'member@faithconnect.church';
-      const userName = profile
-        ? `${profile.first_name} ${profile.last_name}`.trim()
-        : 'Grace Cathedral Member';
-
-      if (existingReg) {
-        const { error: updateErr } = await supabase
-          .from('event_registrations')
-          .update({
-            status: 'checked_in',
-            checked_in_at: nowIso
-          })
-          .eq('id', existingReg.id);
-        if (updateErr) throw updateErr;
-      } else {
-        const walkInReg: Omit<EventRegistration, 'id'> = {
-          event_id: evt.id,
-          user_id: profile?.auth_user_id || profile?.id,
-          member_id: profile?.id,
-          member_name: userName,
-          email: userEmail,
-          phone: profile?.phone || '',
-          registered_at: nowIso,
-          checked_in_at: nowIso,
-          status: 'checked_in'
-        };
-        const { error: insertErr } = await supabase
-          .from('event_registrations')
-          .insert(walkInReg);
-        if (insertErr) throw insertErr;
-
-        // The database maintains registered_count from registration lifecycle changes.
+      if (!profile?.id) {
+        throw new Error('Sign in with an active church member account to check in.');
       }
+
+      const checkedIn = await selfCheckInEvent({
+        eventId: evt.id,
+        occurrenceDate: occurrence?.start_time
+          ? new Date(occurrence.start_time).toISOString().slice(0, 10)
+          : null
+      });
+      const checkedInAt = checkedIn.checked_in_at || new Date().toISOString();
 
       await fetchEvents(true);
       setCheckInModal({
@@ -617,7 +593,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
         radiusMeters: geoRes.radiusMeters,
         phase: 'verified',
         result: geoRes,
-        checkedInAt: nowIso
+        checkedInAt
       });
       showToast(`Checked in at ${locationName} (${formatDistanceLabel(geoRes.distanceMeters)} from venue).`);
     } catch (err: any) {
