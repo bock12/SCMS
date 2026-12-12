@@ -743,3 +743,14 @@ export function buildStandaloneBranchSummaries(params: {
       };
     });
 }
+
+
+/** Save the database-authoritative GPS check-in radius for a branch. */
+export async function setBranchGeofenceRadius(branchId: string, radiusMeters: number): Promise<ChurchBranch> {
+  if (!Number.isInteger(radiusMeters) || radiusMeters < 50 || radiusMeters > 500) throw new Error('Geofence radius must be a whole number between 50 and 500 metres.');
+  const { data, error } = await supabase.rpc('set_branch_geofence_radius', { p_branch_id: branchId, p_radius_meters: radiusMeters });
+  if (error) throw error;
+  if (!data) throw new Error('The branch geofence setting could not be confirmed.');
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_branches_updated'));
+  return normalizeChurchBranch(data);
+}
