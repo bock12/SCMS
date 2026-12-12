@@ -26,6 +26,7 @@ const { supabase } = await import('./supabaseClient');
 const {
   createChurchBranch,
   updateChurchBranch,
+  setBranchGeofenceRadius,
   getBranchGovernanceData,
   normalizeChurchBranch
 } = await import('./branchManagementService');
@@ -100,6 +101,25 @@ describe('BRANCH-LOC-001: branch coordinate validation & event location resoluti
 
     expect(getValidCoordinatePair(8.484, -13.229)).toEqual({ lat: 8.484, lng: -13.229 });
     expect(getValidCoordinatePair(8.484, null)).toBeNull();
+  });
+
+  test('branch geofence radius is stored in the mock database and restricted to manageable scope', async () => {
+    await signInAsChurchAdmin();
+    const branches = await getBranchGovernanceData();
+    const branch = branches.branches.find(item => item.id === 'branch-1');
+    expect(branch).toBeDefined();
+    if (!branch) return;
+
+    const updated = await setBranchGeofenceRadius(branch.id, 125);
+    expect(updated.geofence_radius_meters).toBe(125);
+    await expect(setBranchGeofenceRadius(branch.id, 49)).rejects.toThrow('between 50 and 500');
+
+    await signInAsDistrictAdmin('dist-1');
+    await expect(setBranchGeofenceRadius('branch-1', 150)).resolves.toMatchObject({
+      id: 'branch-1',
+      geofence_radius_meters: 150
+    });
+    await expect(setBranchGeofenceRadius('branch-3', 150)).rejects.toThrow();
   });
 
   test('formatBranchAddress formats street, city, and state cleanly', () => {
