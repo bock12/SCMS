@@ -192,13 +192,12 @@ BEGIN
     );
 
   INSERT INTO public.stream_destinations (
-    id, stream_id, label, provider, destination_type, status, external_stream_id, created_by_profile_id
+    id, stream_id, destination_name, provider, status, external_stream_id, created_by_profile_id
   ) VALUES (
     v_dest_obs,
     v_stream_a,
     'Sanctuary OBS Ingress',
     'obs_rtmp',
-    'ingress',
     'live',
     'ing_sanctuary_01',
     v_prof_admin
