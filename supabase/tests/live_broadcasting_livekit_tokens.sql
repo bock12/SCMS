@@ -336,7 +336,8 @@ BEGIN
   -- Simulate approval expiration in DB -> subsequent token renewal must fail.
   RESET ROLE;
   UPDATE public.stream_join_requests
-  SET expires_at = now() - interval '10 seconds'
+  SET reviewed_at = now() - interval '20 seconds',
+      expires_at = now() - interval '10 seconds'
   WHERE id = v_req.id;
 
   SET LOCAL ROLE authenticated;
