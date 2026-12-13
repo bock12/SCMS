@@ -164,7 +164,7 @@ BEGIN
       'youtube',
       'branch',
       'live',
-      'hybrid',
+      'in_app_studio',
       'https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0',
       now() - interval '30 minutes',
       now() - interval '25 minutes',
