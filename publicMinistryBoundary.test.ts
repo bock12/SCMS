@@ -10,6 +10,25 @@ describe('WEB-CMS-003C public ministry directory boundary', () => {
     expect(publicSiteSrc).not.toMatch(/\.from\(\s*['"]ministries['"]\s*\)/);
   });
 
+  test('mock anonymous callers cannot read ministries directly and can use only the public projection RPC', async () => {
+    const { supabase } = await import('./supabaseClient');
+    await supabase.auth.signOut();
+
+    const directRead = await supabase.from('ministries').select('*');
+    expect(directRead.error?.code).toBe('42501');
+    expect(directRead.data).toBeNull();
+
+    const projection = await supabase.rpc('get_public_website_ministries');
+    expect(projection.error).toBeNull();
+    expect(Array.isArray(projection.data)).toBe(true);
+    for (const row of projection.data || []) {
+      expect(row.status).toBeUndefined();
+      expect(row.leader_id).toBeUndefined();
+      expect(row.created_at).toBeUndefined();
+      expect(row.name).toBeTruthy();
+    }
+  });
+
   test('projection helper calls only the public RPC and normalizes approved display fields', async () => {
     const calls: string[] = [];
     const client = {
