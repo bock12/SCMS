@@ -2187,6 +2187,23 @@ class LocalQueryBuilder {
       return;
     }
 
+    if (this.tableName === 'ministries') {
+      const session = getCurrentSession();
+      const hasDirectWrite = this.pendingDelete || this.pendingUpdateData || this.pendingInsertData;
+      if (hasDirectWrite || !session) {
+        resolve({
+          data: null,
+          error: {
+            code: '42501',
+            message: hasDirectWrite
+              ? 'Use create_ministry / update_ministry / archive_ministry RPCs to manage ministries.'
+              : 'Anonymous ministry reads must use get_public_website_ministries.'
+          }
+        });
+        return;
+      }
+    }
+
     if (this.tableName === 'events' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
       const session = getCurrentSession();
       const authId = session?.user?.id || null;
@@ -3450,6 +3467,36 @@ export const supabase = {
       );
       saveLocalDatabase(localDb);
       return { data: nextCount, error: null };
+    }
+
+    if (functionName === 'get_public_website_ministries') {
+      const activeBranches = new Set(
+        (localDb.church_branches || [])
+          .filter((branch: any) => !branch.status || branch.status === 'active')
+          .map((branch: any) => branch.id)
+      );
+      const rows = (localDb.ministries || [])
+        .filter((ministry: any) =>
+          String(ministry.status || 'active') === 'active' &&
+          (!ministry.branch_id || activeBranches.has(ministry.branch_id))
+        )
+        .map((ministry: any) => ({
+          id: ministry.id,
+          branch_id: ministry.branch_id ?? null,
+          name: ministry.name || ministry.title || 'Ministry',
+          description: ministry.description || '',
+          category: ministry.category || '',
+          meeting_time: ministry.meeting_time || '',
+          leader_name: ministry.leader_name || 'TBD',
+          member_count: Math.max(0, Number(ministry.member_count || 0)),
+          entity_type: ministry.entity_type || 'ministry',
+          type: ministry.type || 'service_department',
+          roles_and_responsibilities: Array.isArray(ministry.roles_and_responsibilities)
+            ? ministry.roles_and_responsibilities.filter((item: any) => typeof item === 'string').slice(0, 20)
+            : []
+        }))
+        .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)));
+      return { data: rows, error: null };
     }
 
     if (functionName === 'get_public_website_events') {
