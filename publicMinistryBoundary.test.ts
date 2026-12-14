@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { listPublicWebsiteMinistries } from './publicMinistryService';
 
+// Covers the anonymous RPC projection and the mock client's no-direct-table-read contract.
 describe('WEB-CMS-003C public ministry directory boundary', () => {
   test('public website loads ministry data through the projection helper, not the operational table', () => {
     const publicSiteSrc = readFileSync(join(import.meta.dir, 'PublicChurchWebsite.tsx'), 'utf8');
