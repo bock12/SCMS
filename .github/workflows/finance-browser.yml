@@ -38,12 +38,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run finance browser smoke test
-        run: >-
-          npx playwright test
-          browser-tests/finance-smoke.pw.ts
-          browser-tests/finance-source-payments.pw.ts
-          browser-tests/finance-transfers.pw.ts
-          browser-tests/member-giving.pw.ts
+        run: npx playwright test browser-tests/finance-smoke.pw.ts browser-tests/finance-source-payments.pw.ts browser-tests/finance-transfers.pw.ts browser-tests/member-giving.pw.ts
         env:
           CI: 'true'
           VITE_SUPABASE_INTEGRATION: 'mock'
