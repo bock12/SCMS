@@ -4,6 +4,8 @@
 
 BEGIN;
 
+REVOKE ALL ON TABLE public.ministries FROM PUBLIC, anon;
+
 CREATE OR REPLACE FUNCTION public.get_public_website_ministries()
 RETURNS TABLE (
   id uuid,
