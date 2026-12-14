@@ -13,6 +13,16 @@ BEGIN
     RAISE EXCEPTION 'Anonymous role must not retain direct SELECT on public.ministries.';
   END IF;
 
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'ministries'
+      AND cmd = 'SELECT'
+      AND 'anon' = ANY(roles)
+  ) THEN
+    RAISE EXCEPTION 'Anonymous SELECT policy must not exist on public.ministries.';
+  END IF;
+
   IF NOT has_table_privilege('authenticated', 'public.ministries', 'SELECT') THEN
     RAISE EXCEPTION 'Authenticated operational SELECT privilege on public.ministries must remain intact.';
   END IF;
