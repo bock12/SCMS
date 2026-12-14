@@ -90,6 +90,8 @@ on:
       - "supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql"
       - "supabase/migrations/20261214000100_revoke_anon_direct_streams_read.sql"
       - "supabase/migrations/20261214000200_public_website_events_rpc_boundary.sql"
+      - "supabase/migrations/20261214000300_public_website_ministries_rpc_boundary.sql"
+      - "supabase/tests/public_website_ministries_boundary.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
       - "supabase/tests/ministry_roster_lifecycle.sql"
@@ -1735,6 +1737,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261209000300_stream_chat_prayer_toggles.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214000100_revoke_anon_direct_streams_read.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214000200_public_website_events_rpc_boundary.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214000300_public_website_ministries_rpc_boundary.sql
 
       - name: Verify live broadcasting Phase 1 foundation schema, RLS, permissions, and audit logs
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_phase1_foundation.sql
@@ -1759,3 +1762,6 @@ jobs:
 
       - name: Verify WEB-CMS-003B anonymous events table denial and public event RPC boundary
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_website_events_boundary.sql
+
+      - name: Verify WEB-CMS-003C anonymous ministries table denial and public ministry RPC boundary
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_website_ministries_boundary.sql
