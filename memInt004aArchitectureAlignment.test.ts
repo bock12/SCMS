@@ -32,6 +32,7 @@ const {
   addMinistryMember,
   getMinistryRoster
 } = await import('./ministryMemberService');
+const { createMinistryDefinition } = await import('./ministryDefinitionService');
 const { getProfileRoleData, reactivateProfileRoleAssignment } = await import('./profileRoleAssignmentService');
 
 beforeEach(() => {
@@ -298,19 +299,19 @@ describe('MEM-INT-004A branch, district & congregation membership alignment', ()
     expect(edited.profile.branch_id).toBe('branch-1');
 
     // Appoint as Ministry Leader without portal access -> succeeds without creating RBAC roles
-    await supabase.from('ministries').insert({
-      id: 'min-scen-d-branch1',
+    const branchOneChoir = await createMinistryDefinition({
+      branch_id: 'branch-1',
       name: 'Branch 1 Choir',
       description: 'Branch 1 worship choir',
-      entity_type: 'department',
-      type: 'service_department',
       category: 'Worship',
-      branch_id: 'branch-1',
-      status: 'active'
+      meeting_time: 'Weekly Gathering',
+      type: 'service_department',
+      roles_and_responsibilities: [],
+      leader_id: null
     });
 
     const rosterEntry = await addMinistryMember({
-      ministry_id: 'min-scen-d-branch1',
+      ministry_id: branchOneChoir.id,
       member_id: nonPortalLeader.id,
       role_title: 'Department Leader',
       duty: 'Choir and service oversight',
@@ -336,38 +337,36 @@ describe('MEM-INT-004A branch, district & congregation membership alignment', ()
       enable_portal_access: false
     });
 
-    await supabase.from('ministries').insert([
-      {
-        id: 'min-branch1-scoped',
-        name: 'Branch 1 Ushers',
-        description: 'Branch 1 ushering',
-        entity_type: 'department',
-        type: 'service_department',
-        category: 'Service',
-        branch_id: 'branch-1',
-        status: 'active'
-      },
-      {
-        id: 'min-church-wide',
-        name: 'National Missions Network',
-        description: 'Church-wide missions',
-        entity_type: 'ministry',
-        type: 'service_department',
-        category: 'Missions',
-        branch_id: null,
-        status: 'active'
-      }
-    ]);
+    const branchOneUshers = await createMinistryDefinition({
+      branch_id: 'branch-1',
+      name: 'Branch 1 Ushers',
+      description: 'Branch 1 ushering',
+      category: 'Service',
+      meeting_time: 'Weekly Gathering',
+      type: 'service_department',
+      roles_and_responsibilities: [],
+      leader_id: null
+    });
+    const churchWideMissions = await createMinistryDefinition({
+      branch_id: null,
+      name: 'National Missions Network',
+      description: 'Church-wide missions',
+      category: 'Missions',
+      meeting_time: 'Monthly',
+      type: 'service_department',
+      roles_and_responsibilities: [],
+      leader_id: null
+    });
 
     await addMinistryMember({
-      ministry_id: 'min-branch1-scoped',
+      ministry_id: branchOneUshers.id,
       member_id: mover.id,
       role_title: 'Head Usher',
       duty: 'Branch 1 door stewardship',
       status: 'active'
     });
     await addMinistryMember({
-      ministry_id: 'min-church-wide',
+      ministry_id: churchWideMissions.id,
       member_id: mover.id,
       role_title: 'Mission Coordinator',
       duty: 'Cross-church outreach',
@@ -410,12 +409,12 @@ describe('MEM-INT-004A branch, district & congregation membership alignment', ()
     expect(destBranch?.district_name).toBe('Metropolitan Central District');
 
     // Source-branch ministry roster row preserved as 'inactive'; church-wide team remains 'active'
-    const branch1Roster = await getMinistryRoster('min-branch1-scoped');
+    const branch1Roster = await getMinistryRoster(branchOneUshers.id);
     const oldAssignment = branch1Roster.find(r => r.member_id === mover.id);
     expect(oldAssignment).toBeDefined();
     expect(oldAssignment?.status).toBe('inactive');
 
-    const churchRoster = await getMinistryRoster('min-church-wide');
+    const churchRoster = await getMinistryRoster(churchWideMissions.id);
     const churchAssignment = churchRoster.find(r => r.member_id === mover.id);
     expect(churchAssignment).toBeDefined();
     expect(churchAssignment?.status).toBe('active');
