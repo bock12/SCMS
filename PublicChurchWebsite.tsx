@@ -105,6 +105,7 @@ import {
   type PublicEventRsvpResult
 } from './eventRegistrationService';
 import { listPublicWebsiteEvents } from './eventManagementService';
+import { listPublicWebsiteMinistries } from './publicMinistryService';
 import {
   CONTACT_INQUIRY_CATEGORIES,
   CONTACT_INQUIRY_CATEGORY_META,
@@ -1070,7 +1071,7 @@ function usePublicChurchData(): PublicChurchData {
           readClient.from('districts').select('*').order('name', { ascending: true }),
           readClient.from('church_branches').select('*').order('name', { ascending: true }),
           listPublicWebsiteEvents(readClient).catch(() => [] as ChurchEvent[]),
-          readClient.from('ministries').select('*').order('name', { ascending: true }),
+          listPublicWebsiteMinistries(readClient),
           readClient
             .from('branch_service_schedules')
             .select('*')
@@ -1082,7 +1083,7 @@ function usePublicChurchData(): PublicChurchData {
           listPublicMediaRecordings(readClient).catch(() => [] as StreamRecording[]),
           loadPublicWebsiteCmsState({ includeUnpublished: false })
         ]);
-        const failed = [districtResult, branchResult, ministryResult, scheduleResult].find(result => result.error);
+        const failed = [districtResult, branchResult, scheduleResult].find(result => result.error);
         if (failed?.error) throw new Error(failed.error.message || 'Unable to load church information.');
         if (!active) return;
         const now = Date.now();
@@ -1098,7 +1099,7 @@ function usePublicChurchData(): PublicChurchData {
             .filter((row): row is ChurchEvent => Boolean(row))
             .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())
         );
-        setMinistries(((ministryResult.data || []) as Ministry[]).filter(row => !row.status || row.status === 'active'));
+        setMinistries(ministryResult);
         setServiceSchedules((scheduleResult.data || []) as BranchServiceSchedule[]);
         setStreams(publicStreams);
         setPublicRecordings(loadedPublicRecordings);
