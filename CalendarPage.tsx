@@ -2834,7 +2834,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                 </div>
               </div>
 
-              <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
+              <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
                 {detailIsPast && (
                   <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs sm:text-[13px] font-medium text-slate-700 flex items-center gap-2">
                     <History size={15} className="text-slate-500 shrink-0" />
@@ -3010,7 +3010,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                 </div>
               </div>
 
-              <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+              <div className="relative z-10 p-4 sm:p-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
                 <div className="flex-1 flex flex-wrap items-center gap-2">
                   <div className="flex-1 min-w-[130px]">
                     {renderEventActionButton(evt, true, occ)}
