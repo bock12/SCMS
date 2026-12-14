@@ -180,10 +180,46 @@ describe('Public Media Centre streaming, recordings, and CMS integration', () =>
       expect(r.metadata).toBeUndefined();
     });
 
+    const directAnonStreamsRes = await supabase.from('streams').select('*');
+    expect(directAnonStreamsRes.error?.code).toBe('42501');
+    expect(directAnonStreamsRes.data).toBeNull();
+
     const broadcasts = await listPublicMediaBroadcasts();
     const recordings = await listPublicMediaRecordings();
     expect(broadcasts.some(b => b.id === mainLive.id)).toBe(true);
     expect(recordings.some(r => r.stream_id === endedReplay.id)).toBe(true);
+  });
+
+  test('listPublicMediaBroadcasts fails closed to [] when RPC fails and never falls back to direct streams table queries', async () => {
+    let directTableReadAttempted = false;
+    const failingRpcClient = {
+      rpc: async () => ({
+        data: null,
+        error: { code: '42501', message: 'permission denied for function get_public_media_broadcasts' }
+      }),
+      from: () => {
+        directTableReadAttempted = true;
+        throw new Error('listPublicMediaBroadcasts must not query streams directly');
+      }
+    };
+
+    const onRpcError = await listPublicMediaBroadcasts(failingRpcClient);
+    expect(onRpcError).toEqual([]);
+    expect(directTableReadAttempted).toBe(false);
+
+    const throwingRpcClient = {
+      rpc: async () => {
+        throw new Error('Network failure');
+      },
+      from: () => {
+        directTableReadAttempted = true;
+        throw new Error('listPublicMediaBroadcasts must not query streams directly');
+      }
+    };
+
+    const onRpcThrow = await listPublicMediaBroadcasts(throwingRpcClient);
+    expect(onRpcThrow).toEqual([]);
+    expect(directTableReadAttempted).toBe(false);
   });
 
   test('partitionAndRankPublicStreams enforces all_branches main-first ranking vs main_branch_only filter', () => {

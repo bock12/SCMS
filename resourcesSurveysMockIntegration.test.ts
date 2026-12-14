@@ -20,8 +20,13 @@ const { saveEventSurvey, getEventSurveys, getEventSurveyResponseReport } = await
 const { getMemberAvailableEventSurveys, submitMemberEventSurvey } = await import('./memberEventSurveyService');
 const { supabase } = await import('./supabaseClient');
 
-beforeEach(() => {
+beforeEach(async () => {
   memoryStorage.clear();
+  const login = await supabase.auth.signInWithPassword({
+    email: 'member@faithconnect.church',
+    password: 'password123'
+  });
+  expect(login.error).toBeNull();
 });
 
 describe('Resources and post-event surveys mock-database integration', () => {

@@ -2187,6 +2187,29 @@ class LocalQueryBuilder {
       return;
     }
 
+    if (this.tableName === 'events' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      if (!authId || !caller || (caller.portal_access_status && caller.portal_access_status !== 'active')) {
+        resolve({
+          data: null,
+          error: { code: '42501', message: 'permission denied for table events' }
+        });
+        return;
+      }
+    }
+
+    if (this.tableName === 'streams' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Use save_church_stream / set_church_stream_status / delete_church_stream RPCs to manage broadcasts.' }
+      });
+      return;
+    }
+
     if (this.tableName === 'stream_destinations' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
       resolve({
         data: null,
@@ -2420,6 +2443,40 @@ class LocalQueryBuilder {
           primary_role: 'member'
         }
       }));
+    } else if (this.tableName === 'streams') {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      if (!authId || !caller || (caller.portal_access_status && caller.portal_access_status !== 'active')) {
+        resolve({
+          data: null,
+          error: {
+            code: '42501',
+            message: 'permission denied for table streams'
+          },
+          count: 0
+        });
+        return;
+      }
+    } else if (this.tableName === 'events') {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      if (!authId || !caller || (caller.portal_access_status && caller.portal_access_status !== 'active')) {
+        resolve({
+          data: null,
+          error: {
+            code: '42501',
+            message: 'permission denied for table events'
+          },
+          count: 0
+        });
+        return;
+      }
     } else if (this.tableName === 'stream_destinations') {
       const session = getCurrentSession();
       const authId = session?.user?.id || null;
@@ -3393,6 +3450,74 @@ export const supabase = {
       );
       saveLocalDatabase(localDb);
       return { data: nextCount, error: null };
+    }
+
+    if (functionName === 'get_public_website_events') {
+      const nowMs = Date.now();
+      const yesterdayDateKey = new Date(nowMs - 86400000).toISOString().slice(0, 10);
+      const rows = (localDb.events || [])
+        .filter((e: any) => {
+          const status = String(e.status || 'upcoming');
+          if (!['upcoming', 'ongoing'].includes(status)) return false;
+          const endMs = Date.parse(String(e.end_time || e.start_time || ''));
+          if (!Number.isNaN(endMs) && endMs >= nowMs) return true;
+          const recurrence = String(e.recurrence || 'one_time').trim() || 'one_time';
+          if (recurrence !== 'one_time') {
+            if (!e.recurrence_end_date) return true;
+            return String(e.recurrence_end_date) >= yesterdayDateKey;
+          }
+          return false;
+        })
+        .map((e: any) => {
+          const rawLink = String(e.virtual_link || '').trim();
+          const safeLink =
+            /^https?:\/\//i.test(rawLink) || (rawLink.startsWith('/') && !rawLink.startsWith('//'))
+              ? rawLink
+              : null;
+          const rawImage = String(e.featured_image || '').trim();
+          const safeImage =
+            /^https?:\/\//i.test(rawImage) ||
+            (rawImage.startsWith('/') && !rawImage.startsWith('//')) ||
+            /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/i.test(rawImage)
+              ? rawImage
+              : null;
+          return {
+            id: e.id,
+            branch_id: e.branch_id ?? null,
+            district_id: e.district_id ?? null,
+            event_level: String(e.event_level || '').trim() || (e.branch_id ? 'branch' : 'church'),
+            title: e.title || 'Untitled Event',
+            description: e.description ?? null,
+            category: e.category ?? null,
+            start_time: e.start_time,
+            end_time: e.end_time,
+            location: e.location ?? null,
+            latitude: e.latitude ?? null,
+            longitude: e.longitude ?? null,
+            is_virtual: Boolean(e.is_virtual),
+            virtual_link: safeLink,
+            featured_image: safeImage,
+            organizer_name: e.organizer_name ?? null,
+            target_audience: e.target_audience ?? null,
+            registration_required: Boolean(e.registration_required),
+            max_attendees: e.max_attendees ?? null,
+            registered_count: Number(e.registered_count || 0),
+            status: e.status || 'upcoming',
+            recurrence: String(e.recurrence || 'one_time').trim() || 'one_time',
+            recurrence_pattern: e.recurrence_pattern ?? null,
+            recurrence_end_date: e.recurrence_end_date ?? null,
+            next_occurrence: e.next_occurrence ?? null,
+            recurrence_nth: e.recurrence_nth ?? null,
+            recurrence_weekday: e.recurrence_weekday ?? null,
+            excluded_months: Array.isArray(e.excluded_months) ? e.excluded_months : [],
+            recurrence_config:
+              e.recurrence_config && typeof e.recurrence_config === 'object' ? e.recurrence_config : {},
+            is_combined_service: Boolean(e.is_combined_service),
+            preempts_regular_service: Boolean(e.preempts_regular_service)
+          };
+        })
+        .sort((a: any, b: any) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+      return { data: rows, error: null };
     }
 
     if (functionName === 'get_public_media_broadcasts') {

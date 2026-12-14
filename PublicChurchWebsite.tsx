@@ -104,6 +104,7 @@ import {
   submitPublicEventRsvp,
   type PublicEventRsvpResult
 } from './eventRegistrationService';
+import { listPublicWebsiteEvents } from './eventManagementService';
 import {
   CONTACT_INQUIRY_CATEGORIES,
   CONTACT_INQUIRY_CATEGORY_META,
@@ -1059,7 +1060,7 @@ function usePublicChurchData(): PublicChurchData {
         const [
           districtResult,
           branchResult,
-          eventResult,
+          publicEvents,
           ministryResult,
           scheduleResult,
           publicStreams,
@@ -1068,7 +1069,7 @@ function usePublicChurchData(): PublicChurchData {
         ] = await Promise.all([
           readClient.from('districts').select('*').order('name', { ascending: true }),
           readClient.from('church_branches').select('*').order('name', { ascending: true }),
-          readClient.from('events').select('*').order('start_time', { ascending: true }),
+          listPublicWebsiteEvents(readClient).catch(() => [] as ChurchEvent[]),
           readClient.from('ministries').select('*').order('name', { ascending: true }),
           readClient
             .from('branch_service_schedules')
@@ -1081,7 +1082,7 @@ function usePublicChurchData(): PublicChurchData {
           listPublicMediaRecordings(readClient).catch(() => [] as StreamRecording[]),
           loadPublicWebsiteCmsState({ includeUnpublished: false })
         ]);
-        const failed = [districtResult, branchResult, eventResult, ministryResult, scheduleResult].find(result => result.error);
+        const failed = [districtResult, branchResult, ministryResult, scheduleResult].find(result => result.error);
         if (failed?.error) throw new Error(failed.error.message || 'Unable to load church information.');
         if (!active) return;
         const now = Date.now();
@@ -1092,7 +1093,7 @@ function usePublicChurchData(): PublicChurchData {
             .map(normalizeChurchBranch)
         );
         setEvents(
-          ((eventResult.data || []) as ChurchEvent[])
+          publicEvents
             .map(row => projectEventToNextUpcomingCycle(row, now))
             .filter((row): row is ChurchEvent => Boolean(row))
             .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())

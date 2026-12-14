@@ -81,10 +81,15 @@ on:
       - "supabase/migrations/20261205000100_mem_03_membership_lifecycle_and_audit.sql"
       - "supabase/migrations/20261205000200_mem_04_portal_access_hardening.sql"
       - "supabase/migrations/20261206000100_branch_gps_locations.sql"
+      - "supabase/migrations/20261208000100_branch_pages_and_event_levels.sql"
+      - "supabase/migrations/20261208000200_public_events_anon_read.sql"
+      - "supabase/migrations/20261210000100_public_event_rsvp_and_branch_pastor.sql"
       - "supabase/migrations/20261212000400_harden_event_self_check_in_and_recurrence.sql"
       - "supabase/migrations/20261212000500_complete_attendance_workflow_and_audit.sql"
       - "supabase/migrations/20261212000600_require_explicit_attendance_audit_permission.sql"
       - "supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql"
+      - "supabase/migrations/20261214000100_revoke_anon_direct_streams_read.sql"
+      - "supabase/migrations/20261214000200_public_website_events_rpc_boundary.sql"
       - "supabase/tests/member-directory-write-api.sql"
       - "supabase/tests/member-portal-lifecycle.sql"
       - "supabase/tests/ministry_roster_lifecycle.sql"
@@ -1398,6 +1403,12 @@ jobs:
       - name: Apply branch GPS locations schema and RPC updates
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206000100_branch_gps_locations.sql
 
+      - name: Apply branch pages, organizational event levels, legacy anon events read, and public RSVP migrations
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261208000100_branch_pages_and_event_levels.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261208000200_public_events_anon_read.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261210000100_public_event_rsvp_and_branch_pastor.sql
+
       - name: Apply permission-checked event authoring API
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261211000100_secure_event_authoring_api.sql
 
@@ -1415,9 +1426,6 @@ jobs:
 
       - name: Apply complete attendance workflow, event session linkage, and audit history API
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000500_complete_attendance_workflow_and_audit.sql
-
-      - name: Apply complete Cells & Home Fellowship Groups APIs and ministry self-departure
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql
 
       - name: Apply complete Cells & Home Fellowship Groups APIs and ministry self-departure
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql
@@ -1505,9 +1513,6 @@ jobs:
 
       - name: Verify secure ministry roster mutation lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/ministry_roster_lifecycle.sql
-
-      - name: Verify CORE-MIN-001 Cells & Home Fellowship Groups and ministry self-departure lifecycle
-        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/cells_and_ministry_lifecycle.sql
 
       - name: Verify CORE-MIN-001 Cells & Home Fellowship Groups and ministry self-departure lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/cells_and_ministry_lifecycle.sql
@@ -1725,6 +1730,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000700_stream_prayer_and_stage_workflows.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202000800_livekit_stage_token_authorization.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261203000100_live_broadcast_reliability_and_history.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261208000300_public_media_centre_broadcasts.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261209000100_public_media_chat_prayer.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261209000300_stream_chat_prayer_toggles.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214000100_revoke_anon_direct_streams_read.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214000200_public_website_events_rpc_boundary.sql
 
       - name: Verify live broadcasting Phase 1 foundation schema, RLS, permissions, and audit logs
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_phase1_foundation.sql
@@ -1743,3 +1753,9 @@ jobs:
 
       - name: Verify broadcast reliability, LiveKit webhooks, disconnect grace recovery, recording CRUD, and termination cleanup
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_reliability_history.sql
+
+      - name: Verify WEB-CMS-003A anonymous streams table denial and public media RPC boundary
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_media_anon_boundary.sql
+
+      - name: Verify WEB-CMS-003B anonymous events table denial and public event RPC boundary
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_website_events_boundary.sql

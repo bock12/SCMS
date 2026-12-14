@@ -526,49 +526,33 @@ export function partitionAndRankPublicStreams(
 }
 
 export async function listPublicMediaBroadcasts(clientOverride?: any): Promise<Stream[]> {
-  const client = clientOverride || getStreamReadClient();
-  const rpcRes = await client.rpc('get_public_media_broadcasts');
-  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-    return rpcRes.data
-      .map(normalizeStreamRow)
-      .filter((s: Stream) => (s.visibility || s.privacy) === 'public' && s.status !== 'cancelled');
+  try {
+    const client = clientOverride || getStreamReadClient();
+    const rpcRes = await client.rpc('get_public_media_broadcasts');
+    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+      return rpcRes.data
+        .map(normalizeStreamRow)
+        .filter((s: Stream) => (s.visibility || s.privacy) === 'public' && s.status !== 'cancelled');
+    }
+    return [];
+  } catch {
+    return [];
   }
-
-  // Fallback to safe non-sensitive public columns if RPC is unavailable in an unmigrated env.
-  const extendedRes = await client
-    .from('streams')
-    .select(
-      'id, branch_id, title, description, platform, visibility, status, broadcast_mode, stream_url, thumbnail_url, scheduled_start, started_at, ended_at, view_count, event_id, event_occurrence_date, chat_enabled, prayer_requests_enabled, recording_status'
-    )
-    .eq('visibility', 'public')
-    .in('status', ['live', 'scheduled', 'ended', 'archived'])
-    .order('scheduled_start', { ascending: true });
-
-  if (!extendedRes.error && Array.isArray(extendedRes.data)) {
-    return extendedRes.data.map(normalizeStreamRow);
-  }
-
-  // Minimal baseline schema fallback (in case extended stream columns aren't migrated yet)
-  const baselineRes = await client
-    .from('streams')
-    .select('id, branch_id, title, description, platform, visibility, status, stream_url, thumbnail_url, scheduled_start, started_at, ended_at')
-    .eq('visibility', 'public')
-    .in('status', ['live', 'scheduled', 'ended'])
-    .order('scheduled_start', { ascending: true });
-
-  if (baselineRes.error || !Array.isArray(baselineRes.data)) return [];
-  return baselineRes.data.map(normalizeStreamRow);
 }
 
 export async function listPublicMediaRecordings(clientOverride?: any): Promise<StreamRecording[]> {
-  const client = clientOverride || getStreamReadClient();
-  const rpcRes = await client.rpc('get_public_media_recordings');
-  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-    return rpcRes.data
-      .filter((row: any) => isSafeHttpUrl(row?.playback_url))
-      .map(normalizeStreamRecordingRow);
+  try {
+    const client = clientOverride || getStreamReadClient();
+    const rpcRes = await client.rpc('get_public_media_recordings');
+    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+      return rpcRes.data
+        .filter((row: any) => isSafeHttpUrl(row?.playback_url))
+        .map(normalizeStreamRecordingRow);
+    }
+    return [];
+  } catch {
+    return [];
   }
-  return [];
 }
 
 export interface PublicStreamChatItem {

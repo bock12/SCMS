@@ -85,6 +85,12 @@ async function assignRoleToProfile(profileId: string, roleName: string) {
 
 describe('System Notification Aggregation per User', () => {
   test('aggregates member-scoped live streams, registered events, and personal reminders without leaking admin approvals', async () => {
+    const memberLogin = await supabase.auth.signInWithPassword({
+      email: 'member@faithconnect.church',
+      password: 'password123'
+    });
+    expect(memberLogin.error).toBeNull();
+
     const { data: member } = await supabase
       .from('profiles')
       .select('*')

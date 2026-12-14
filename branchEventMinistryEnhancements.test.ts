@@ -372,7 +372,9 @@ describe('Public Event RSVP (No Portal Access) & Branch Pastor Profiles', () => 
       })
     ).rejects.toThrow(/already has an active RSVP/i);
 
+    await signInAsChurchAdmin();
     await supabase.from('events').update({ registered_count: 60 }).eq('id', 'evt-3');
+    await supabase.auth.signOut();
     const waitlistRsvp = await submitPublicEventRsvp({
       eventId: 'evt-3',
       fullName: 'Samuel Peters',
@@ -381,7 +383,9 @@ describe('Public Event RSVP (No Portal Access) & Branch Pastor Profiles', () => 
     expect(waitlistRsvp.status).toBe('waitlist');
     expect(waitlistRsvp.registered_count).toBe(61);
 
+    await signInAsChurchAdmin();
     await supabase.from('events').update({ status: 'completed' }).eq('id', 'evt-5');
+    await supabase.auth.signOut();
     await expect(
       submitPublicEventRsvp({
         eventId: 'evt-5',

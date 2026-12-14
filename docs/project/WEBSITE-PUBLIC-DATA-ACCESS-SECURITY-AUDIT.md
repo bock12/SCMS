@@ -96,14 +96,14 @@ The contact inquiry, event RSVP, giving submission, news subscription and public
 
 ## 5. Prioritized implementation sequence
 
-| Work item | Priority | Safe implementation |
-|---|---:|---|
-| WEB-CMS-003A | P1 | Remove anonymous direct `streams` SELECT and client fallback; use the existing public media RPC only. Add PostgreSQL privilege assertions. |
-| WEB-CMS-003B | P1 | Add narrow public event projection RPC and remove anonymous direct `events` table SELECT. Add tests for allowed fields, status visibility and denial of direct anon table reads. |
-| WEB-CMS-003C | P1 | Add narrow public ministry directory RPC; retain authenticated scoped operational read policy. Add anon and authenticated tests. |
-| WEB-CMS-003D | P1 | Verify branch/district baseline grants and policies; then add public projection contract if needed. |
-| WEB-CMS-004 | P1 | Define pastoral inquiry privacy and news consent/unsubscribe lifecycle; add abuse controls and test them. |
-| WEB-CMS-005 | P2 | Add end-to-end anonymous visitor browser tests for locations, ministries, events, media, contact, news and giving. |
+| Work item | Priority | Safe implementation | Status |
+|---|---:|---|---|
+| WEB-CMS-003A | P1 | Remove anonymous direct `streams` SELECT and client fallback; use the existing public media RPC only. Add PostgreSQL privilege assertions. | Implemented locally (`20261214000100_revoke_anon_direct_streams_read.sql`, `liveBroadcastService.ts`, `supabaseClient.ts`, `publicMediaCentre.test.ts`, `supabase/tests/public_media_anon_boundary.sql`); unit tests pass (`381/381`), CI PostgreSQL replay pending push/dispatch |
+| WEB-CMS-003B | P1 | Add narrow public event projection RPC and remove anonymous direct `events` table SELECT. Add tests for allowed fields, status visibility and denial of direct anon table reads. | Implemented locally (`20261214000200_public_website_events_rpc_boundary.sql`, `eventManagementService.ts`, `PublicChurchWebsite.tsx`, `supabaseClient.ts`, `publicEventsBoundary.test.ts`, `supabase/tests/public_website_events_boundary.sql`); unit tests pass (`385/385`), CI PostgreSQL replay pending push/dispatch |
+| WEB-CMS-003C | P1 | Add narrow public ministry directory RPC; retain authenticated scoped operational read policy. Add anon and authenticated tests. | Queued next |
+| WEB-CMS-003D | P1 | Verify branch/district baseline grants and policies; then add public projection contract if needed. | Queued |
+| WEB-CMS-004 | P1 | Define pastoral inquiry privacy and news consent/unsubscribe lifecycle; add abuse controls and test them. | Queued |
+| WEB-CMS-005 | P2 | Add end-to-end anonymous visitor browser tests for locations, ministries, events, media, contact, news and giving. | Queued |
 
 Each schema change must be covered by a disposable PostgreSQL test. Browser and build validation must be reported separately. No live Supabase action is included.
 
