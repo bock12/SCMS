@@ -303,58 +303,47 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
       enable_portal_access: false
     });
 
-    await supabase.from('ministries').insert({
-      id: 'min-branch-1-ushers',
+    const branchOneUshers = await createMinistryDefinition({
       branch_id: 'branch-1',
       name: 'Grace Cathedral Ushers',
       description: 'Branch 1 ushers team',
-      leader_name: 'TBD',
-      meeting_time: 'Sundays 7:30 AM',
-      member_count: 0,
       category: 'Hospitality',
+      meeting_time: 'Sundays 7:30 AM',
       type: 'service_department',
-      status: 'active',
-      roles_and_responsibilities: ['Usher']
+      roles_and_responsibilities: ['Usher'],
+      leader_id: null
     });
-    await supabase.from('ministries').insert({
-      id: 'min-branch-2-choir',
+    const branchTwoChoir = await createMinistryDefinition({
       branch_id: 'branch-2',
       name: 'Bo Campus Choir',
       description: 'Branch 2 choir team',
-      leader_name: 'TBD',
-      meeting_time: 'Fridays 5 PM',
-      member_count: 0,
       category: 'Worship',
+      meeting_time: 'Fridays 5 PM',
       type: 'service_department',
-      status: 'active',
-      roles_and_responsibilities: ['Vocalist']
+      roles_and_responsibilities: ['Vocalist'],
+      leader_id: null
     });
-    await supabase.from('ministries').insert({
-      id: 'min-church-wide-missions',
+    const churchWideMissions = await createMinistryDefinition({
       branch_id: null,
       name: 'Global Missions Network',
       description: 'Church-wide missions ministry',
-      leader_name: 'TBD',
-      meeting_time: 'Monthly',
-      member_count: 0,
       category: 'Outreach',
+      meeting_time: 'Monthly',
       type: 'service_department',
-      status: 'active',
-      roles_and_responsibilities: ['Coordinator']
+      roles_and_responsibilities: ['Coordinator'],
+      leader_id: null
     });
-    await supabase.from('ministries').insert({
-      id: 'min-archived-team',
+    const archivedTeam = await createMinistryDefinition({
       branch_id: 'branch-1',
       name: 'Archived Ministry Team',
       description: 'Inactive team',
-      leader_name: 'TBD',
-      meeting_time: 'N/A',
-      member_count: 0,
       category: 'Outreach',
+      meeting_time: 'N/A',
       type: 'service_department',
-      status: 'inactive',
-      roles_and_responsibilities: []
+      roles_and_responsibilities: [],
+      leader_id: null
     });
+    await archiveMinistryDefinition(archivedTeam.id);
 
     // Branch compatibility helpers match backend rules
     expect(isMemberCompatibleWithMinistryBranch(branch1Member, { branch_id: 'branch-2' })).toBe(false);
@@ -364,7 +353,7 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
     await supabase.auth.signOut();
     await expect(
       addMinistryMember({
-        ministry_id: 'min-branch-1-ushers',
+        ministry_id: branchOneUshers.id,
         member_id: branch1Member.id,
         role_title: 'Member',
         duty: 'Service',
@@ -376,7 +365,7 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
     await signInAsPlainMember();
     await expect(
       addMinistryMember({
-        ministry_id: 'min-branch-1-ushers',
+        ministry_id: branchOneUshers.id,
         member_id: branch1Member.id,
         role_title: 'Member',
         duty: 'Service',
@@ -389,7 +378,7 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
     await signInAsChurchSuperAdmin();
 
     const added = await addMinistryMember({
-      ministry_id: 'min-branch-1-ushers',
+      ministry_id: branchOneUshers.id,
       member_id: branch1Member.id,
       role_title: 'Usher',
       duty: 'Sanctuary Door',
@@ -400,7 +389,7 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
     // Duplicate assignment rejected (23505)
     await expect(
       addMinistryMember({
-        ministry_id: 'min-branch-1-ushers',
+        ministry_id: branchOneUshers.id,
         member_id: branch1Member.id,
         role_title: 'Usher',
         duty: 'Duplicate Check',
@@ -411,7 +400,7 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
     // Branch-1 admin blocked from branch-2 ministry (42501)
     await expect(
       addMinistryMember({
-        ministry_id: 'min-branch-2-choir',
+        ministry_id: branchTwoChoir.id,
         member_id: branch2Member.id,
         role_title: 'Vocalist',
         duty: 'Choir',
@@ -422,7 +411,7 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
     // Branch-1 admin blocked from church-wide (branch_id = null) ministry (42501)
     await expect(
       addMinistryMember({
-        ministry_id: 'min-church-wide-missions',
+        ministry_id: churchWideMissions.id,
         member_id: branch1Member.id,
         role_title: 'Coordinator',
         duty: 'Global Missions',
@@ -434,7 +423,7 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
     await setAdminScope('church', null, null);
     await expect(
       addMinistryMember({
-        ministry_id: 'min-branch-2-choir',
+        ministry_id: branchTwoChoir.id,
         member_id: branch1Member.id,
         role_title: 'Vocalist',
         duty: 'Cross-Branch Attempt',
@@ -445,7 +434,7 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
     // Nonexistent / synthetic member ID rejected (23503)
     await expect(
       addMinistryMember({
-        ministry_id: 'min-branch-1-ushers',
+        ministry_id: branchOneUshers.id,
         member_id: 'synthetic-nonexistent-member',
         role_title: 'Member',
         duty: 'Fake Member Attempt',
@@ -456,7 +445,7 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
     // Inactive/archived ministry rejected (23503)
     await expect(
       addMinistryMember({
-        ministry_id: 'min-archived-team',
+        ministry_id: archivedTeam.id,
         member_id: branch1Member.id,
         role_title: 'Member',
         duty: 'Inactive Ministry Attempt',
@@ -476,7 +465,7 @@ describe('Congregation Roster Integration & Security (MEM-INT-004B)', () => {
     expect(isMemberEligibleForRoster(suspendedMember)).toBe(false);
     await expect(
       addMinistryMember({
-        ministry_id: 'min-branch-1-ushers',
+        ministry_id: branchOneUshers.id,
         member_id: suspendedMember.id,
         role_title: 'Member',
         duty: 'Suspended Member Attempt',
