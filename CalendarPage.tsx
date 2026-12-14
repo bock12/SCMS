@@ -2951,6 +2951,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({ profile }) => {
                         subtitle={effLoc}
                         sourceLabel={detailLocInfo.sourceLabel}
                         height="220px"
+                        className="pointer-events-none"
                       />
                     </div>
                   )}
