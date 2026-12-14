@@ -4,7 +4,7 @@
 **Repository:** [bock12/SCMS](https://github.com/bock12/SCMS) · **Branch:** `main`  
 **Application checkpoint:** `43d3eff3eaebbd00a50fda740da724ee14c8f5d9`  
 **Discovery document:** [Finance Module Discovery and Completion Plan](../finance/FINANCE-MODULE-DISCOVERY-AND-IMPLEMENTATION-PLAN.md)  
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-14
 
 > This queue controls execution order. Do not mark a module Complete without exact commit and validation evidence. Keep application-code validation separate from documentation-only commits and live Supabase state.
 
@@ -46,6 +46,7 @@ No live Supabase connection, migration, seed, production write or deployment has
 | FIN-COMP-006 | P1 | Sign off finance reports and legacy-data boundary | Complete | FIN-COMP-001 | Posted-only reports, base-currency separation, trial balance, consolidation/elimination, scoped exports and legacy archive exclusion are covered by service/UI tests |
 | FIN-COMP-007 | P2 | Decide Finance attachment UI scope | Deferred — excluded from first release | Product scope decision recorded 2026-12-11 | Private invoice/receipt upload and download UI deferred; retain private database/storage foundation and SQL security coverage; no user-facing attachment capability is claimed |
 | FIN-COMP-008 | P1 | Final Finance module acceptance and handoff | Complete | FIN-COMP-001–006 complete; FIN-COMP-007 explicitly deferred | Acceptance matrix passed on application/test checkpoint `474c607`; Build, Finance Browser and Finance PostgreSQL workflows passed; attachment UI and live services remain explicit deferrals |
+| WEB-CMS-001 | P2 | Establish Full Church Digital Platform public website architecture and delivery backlog | Architecture baseline documented — implementation not started | CMS foundation; canonical branch, ministry, event, broadcast, giving and communications workflows | `docs/project/WEBSITE-CMS-ARCHITECTURE-AND-IMPLEMENTATION-PLAN.md` at `6d650dd`; next: map public reads/RPCs to RLS, grants, publication predicates and abuse controls; no live Supabase changes |
 | SCMS-OPS-BASELINE-001 | P1 | Resolve global PostgreSQL 17 baseline membership/branch test failures | In progress — workflow ordering updated (`20261206000100` & `branch_gps_locations.sql` wired chronologically); pending CI verification | Membership/branch API and SQL test alignment | Chronological migration & SQL test steps updated in `.github/workflows/test-supabase-baseline-postgres.yml`; verify remaining `branch_district_membership_alignment.sql` assertion in CI |
 | CORE-EVT-001 | P2 | Complete Events & Calendar authoring and recurrence mutation contract | Implemented — reconciled hardening migration `20261212000400` and rotating QR browser/unit/SQL parity; CI replay pending for reconciled suite | Membership, role permissions, branch scope | Protected authoring, RSVP/cancellation, geofence, rotating QR challenge (`20261212000300`), and `20261212000400` hardening; local `bun test` passes (`17/17` in `branchEventMinistryEnhancements.test.ts`); pending CI browser/PostgreSQL replay and stronger anti-sharing/location attestation |
 | CORE-ATT-001 | P2 | Complete Attendance session and record workflows | Implemented — validation pending CI | CORE-EVT-001; membership; permissions | `20261212000500_complete_attendance_workflow_and_audit.sql`, `attendanceService.ts`, mock RPC parity, `AttendanceAdminTab.tsx`, `attendanceWorkflow.test.ts` (passing locally), `supabase/tests/attendance_workflow_lifecycle.sql` & `browser-tests/attendance-workflow.pw.ts` (wired into CI workflows; awaiting CI replay) |
@@ -60,6 +61,10 @@ No live Supabase connection, migration, seed, production write or deployment has
 | BIBLE-001 | P3 | Define Bible School product requirements and MVP | Planned | Product-owner requirements | Agree roles, learner journeys, course/class scope, attendance, content, assessment and reporting before implementation |
 | BRANCH-001 | P3 | Activate multi-branch capability within one church | Deferred | Core modules; BRANCH-API-001; CORE-REPORT-001 | Branch isolation, scoped administration, inter-branch workflows and consolidated reporting pass |
 | PROD-001 | P4 | Pre-production authentication and security readiness | Deferred | Prior phases; explicit authorization | Real auth, secrets, secure DB access, backup/recovery, observability and security review; no live connection/deployment without approval |
+
+## Website and CMS workstream
+
+**WEB-CMS-001** is now active at the architecture/discovery stage. Product direction is Option B (Full Church Digital Platform). The architecture plan records the existing public routes and CMS, canonical module integrations, privacy boundaries, phased roadmap and acceptance criteria. No website application code or database schema was changed in this documentation step. First implementation work is a read-only inventory of public website queries/RPCs and their database visibility/security contracts; introduce schema changes only after a concrete gap is demonstrated.
 
 ## Module sequencing decision
 
