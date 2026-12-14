@@ -30,6 +30,14 @@ The data loader in `PublicChurchWebsite.tsx` issues these direct reads:
 
 The same public loader calls `listPublicMediaBroadcasts` and `listPublicMediaRecordings`. The primary paths use dedicated RPCs; the broadcast service also has direct-table fallbacks.
 
+## Remediation status — 2026-12-14
+
+- **WEB-CMS-003A (Streams):** listPublicMediaBroadcasts() is RPC-only; anonymous direct public.streams SELECT is revoked by 20261214000100_revoke_anon_direct_streams_read.sql; mock behavior and public_media_anon_boundary.sql cover the boundary.
+- **WEB-CMS-003B (Events):** public event reads use get_public_website_events() and a fixed projection; anonymous direct public.events SELECT is revoked by 20261214000200_public_website_events_rpc_boundary.sql; mock behavior and public_website_events_boundary.sql cover the boundary.
+- **WEB-CMS-003C (Ministries):** public directory reads use get_public_website_ministries() and an explicit display-field projection; PUBLIC/anon direct table privileges are revoked by 20261214000300_public_website_ministries_rpc_boundary.sql; the operational table retains authenticated scope-aware reads. The public website service fails closed on RPC errors; mock behavior and public_website_ministries_boundary.sql cover the boundary.
+
+These are repository implementations, not proof of hosted database state. WEB-CMS-003C application and SQL tests have been committed and wired into the disposable PostgreSQL 17 workflow; CI validation is pending. No hosted Supabase query, migration, or deployment was performed as part of this remediation.
+
 ## 2. Confirmed findings
 
 ### WEB-SEC-01 — Ministry directory is not anonymously readable (High functional priority)
