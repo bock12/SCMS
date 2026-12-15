@@ -142,7 +142,7 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
         events.push(`${event.type}:${target?.tagName || 'unknown'}:${target?.textContent?.trim().slice(0, 40) || ''}`);
         console.log('GPS_POINTER_EVENT', events[events.length - 1]);
       };
-      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      for (const type of ['pointermove', 'mousemove', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
         document.addEventListener(type, record, true);
         document.addEventListener(type, record, false);
       }
