@@ -148,7 +148,27 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
       }
       (window as any).__gpsPointerEvents = events;
     });
-    await gpsButton.click({ timeout: 5000 });
+    await gpsButton.scrollIntoViewIfNeeded();
+    const gpsClickSurface = await gpsButton.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const points = [
+        [rect.left + 12, rect.top + rect.height / 2],
+        [rect.left + rect.width / 2, rect.top + rect.height / 2],
+        [rect.right - 12, rect.top + rect.height / 2]
+      ];
+      return points.map(([x, y]) => {
+        const hit = document.elementFromPoint(x, y);
+        return {
+          x,
+          y,
+          hitTag: hit?.tagName,
+          hitText: hit?.textContent?.trim().slice(0, 40),
+          isButtonContent: Boolean(hit && (hit === button || button.contains(hit)))
+        };
+      });
+    });
+    console.log('GPS_CLICK_SURFACE', JSON.stringify(gpsClickSurface));
+    await gpsButton.click({ position: { x: 18, y: 20 }, timeout: 5000 });
     await expect(page.getByText('Check-In Blocked — Outside Church Premises')).toBeVisible();
 
     // 2. Poor GPS accuracy (> 100m) must fail closed on retry.
