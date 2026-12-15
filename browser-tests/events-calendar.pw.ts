@@ -119,68 +119,7 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
 
     // 1. Outside geofence (~1.9 km north of Grace Cathedral) must be blocked cleanly.
     await context.setGeolocation({ latitude: 40.73, longitude: -74.006, accuracy: 8 });
-    const gpsButton = page.getByRole('button', { name: 'GPS Check-In', exact: true });
-    const gpsHitTest = await gpsButton.evaluate((button) => {
-      const rect = button.getBoundingClientRect();
-      const x = rect.left + rect.width / 2;
-      const y = rect.top + rect.height / 2;
-      const hit = document.elementFromPoint(x, y);
-      return {
-        buttonRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-        hitTag: hit?.tagName,
-        hitId: hit?.id,
-        hitClass: typeof hit?.className === 'string' ? hit.className : '',
-        hitText: hit?.textContent?.trim().slice(0, 120),
-        hitIsButtonOrChild: Boolean(hit && (hit === button || button.contains(hit)))
-      };
-    });
-    console.log('GPS_CHECK_IN_HIT_TEST', JSON.stringify(gpsHitTest));
-    await gpsButton.evaluate((button) => {
-      const events: string[] = [];
-      const record = (event: Event) => {
-        const target = event.target as HTMLElement | null;
-        events.push(`${event.type}:${target?.tagName || 'unknown'}:${target?.textContent?.trim().slice(0, 40) || ''}`);
-        console.log('GPS_POINTER_EVENT', events[events.length - 1]);
-      };
-      for (const type of ['pointermove', 'mousemove', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
-        document.addEventListener(type, record, true);
-        document.addEventListener(type, record, false);
-      }
-      (window as any).__gpsPointerEvents = events;
-    });
-    await gpsButton.scrollIntoViewIfNeeded();
-    const gpsClickSurface = await gpsButton.evaluate((button) => {
-      const rect = button.getBoundingClientRect();
-      const points = [
-        [rect.left + 12, rect.top + rect.height / 2],
-        [rect.left + rect.width / 2, rect.top + rect.height / 2],
-        [rect.right - 12, rect.top + rect.height / 2]
-      ];
-      return points.map(([x, y]) => {
-        const hit = document.elementFromPoint(x, y);
-        return {
-          x,
-          y,
-          hitTag: hit?.tagName,
-          hitText: hit?.textContent?.trim().slice(0, 40),
-          isButtonContent: Boolean(hit && (hit === button || button.contains(hit)))
-        };
-      });
-    });
-    console.log('GPS_CLICK_SURFACE', JSON.stringify(gpsClickSurface));
-    const gpsBox = await gpsButton.boundingBox();
-    const gpsViewport = await page.evaluate(() => ({
-      innerWidth: window.innerWidth,
-      innerHeight: window.innerHeight,
-      devicePixelRatio: window.devicePixelRatio,
-      visualViewport: window.visualViewport
-        ? { width: window.visualViewport.width, height: window.visualViewport.height, scale: window.visualViewport.scale, offsetTop: window.visualViewport.offsetTop }
-        : null,
-      scrollY: window.scrollY
-    }));
-    console.log('GPS_VIEWPORT_DIAGNOSTIC', JSON.stringify({ gpsBox, gpsViewport }));
-    if (!gpsBox) throw new Error('GPS Check-In button has no browser bounding box.');
-    await page.mouse.click(gpsBox.x + gpsBox.width / 2, gpsBox.y + gpsBox.height / 2);
+    await page.getByRole('button', { name: 'GPS Check-In', exact: true }).click();
     await expect(page.getByText('Check-In Blocked — Outside Church Premises')).toBeVisible();
 
     // 2. Poor GPS accuracy (> 100m) must fail closed on retry.
