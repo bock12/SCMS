@@ -119,7 +119,23 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
 
     // 1. Outside geofence (~1.9 km north of Grace Cathedral) must be blocked cleanly.
     await context.setGeolocation({ latitude: 40.73, longitude: -74.006, accuracy: 8 });
-    await page.getByRole('button', { name: 'GPS Check-In', exact: true }).click();
+    const gpsButton = page.getByRole('button', { name: 'GPS Check-In', exact: true });
+    const gpsHitTest = await gpsButton.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return {
+        buttonRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        hitTag: hit?.tagName,
+        hitId: hit?.id,
+        hitClass: typeof hit?.className === 'string' ? hit.className : '',
+        hitText: hit?.textContent?.trim().slice(0, 120),
+        hitIsButtonOrChild: Boolean(hit && (hit === button || button.contains(hit)))
+      };
+    });
+    console.log('GPS_CHECK_IN_HIT_TEST', JSON.stringify(gpsHitTest));
+    await gpsButton.click();
     await expect(page.getByText('Check-In Blocked — Outside Church Premises')).toBeVisible();
 
     // 2. Poor GPS accuracy (> 100m) must fail closed on retry.
