@@ -168,7 +168,19 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
       });
     });
     console.log('GPS_CLICK_SURFACE', JSON.stringify(gpsClickSurface));
-    await gpsButton.click({ position: { x: 18, y: 20 }, timeout: 5000 });
+    const gpsBox = await gpsButton.boundingBox();
+    const gpsViewport = await page.evaluate(() => ({
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      devicePixelRatio: window.devicePixelRatio,
+      visualViewport: window.visualViewport
+        ? { width: window.visualViewport.width, height: window.visualViewport.height, scale: window.visualViewport.scale, offsetTop: window.visualViewport.offsetTop }
+        : null,
+      scrollY: window.scrollY
+    }));
+    console.log('GPS_VIEWPORT_DIAGNOSTIC', JSON.stringify({ gpsBox, gpsViewport }));
+    if (!gpsBox) throw new Error('GPS Check-In button has no browser bounding box.');
+    await page.mouse.click(gpsBox.x + gpsBox.width / 2, gpsBox.y + gpsBox.height / 2);
     await expect(page.getByText('Check-In Blocked — Outside Church Premises')).toBeVisible();
 
     // 2. Poor GPS accuracy (> 100m) must fail closed on retry.
