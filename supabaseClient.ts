@@ -2204,6 +2204,29 @@ class LocalQueryBuilder {
       }
     }
 
+    if (
+      (this.tableName === 'districts' ||
+        (this.tableName === 'church_branches' &&
+          (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)))
+    ) {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      if (!authId || !caller || (caller.portal_access_status && caller.portal_access_status !== 'active')) {
+        resolve({
+          data: null,
+          error: {
+            code: '42501',
+            message: `Anonymous ${this.tableName} access is denied; public visitors must use public location projection RPCs.`
+          },
+          count: 0
+        });
+        return;
+      }
+    }
+
     if (this.tableName === 'events' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
       const session = getCurrentSession();
       const authId = session?.user?.id || null;
@@ -3467,6 +3490,84 @@ export const supabase = {
       );
       saveLocalDatabase(localDb);
       return { data: nextCount, error: null };
+    }
+
+    if (functionName === 'get_public_website_districts') {
+      const rows = (localDb.districts || [])
+        .filter((district: any) => String(district.status || 'active') === 'active')
+        .map((district: any) => ({
+          id: district.id,
+          name: district.name || '',
+          region: district.region ?? null,
+          country: district.country ?? null,
+          description: district.description ?? null
+        }))
+        .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)));
+      return { data: rows, error: null };
+    }
+
+    if (functionName === 'get_public_website_branches') {
+      const sanitizePublicMediaUrl = (rawValue: unknown): string | null => {
+        const trimmed = typeof rawValue === 'string' ? rawValue.trim() : '';
+        if (!trimmed) return null;
+        if (
+          /^https?:\/\//i.test(trimmed) ||
+          (trimmed.startsWith('/') && !trimmed.startsWith('//')) ||
+          /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/i.test(trimmed)
+        ) {
+          return trimmed;
+        }
+        return null;
+      };
+
+      const activeDistricts = new Set(
+        (localDb.districts || [])
+          .filter((district: any) => String(district.status || 'active') === 'active')
+          .map((district: any) => district.id)
+      );
+
+      const rows = (localDb.church_branches || [])
+        .filter((branch: any) =>
+          String(branch.status || 'active') === 'active' &&
+          (!branch.district_id || activeDistricts.has(branch.district_id))
+        )
+        .map((branch: any) => {
+          const lat = typeof branch.latitude === 'number' && Number.isFinite(branch.latitude) ? branch.latitude : null;
+          const lng = typeof branch.longitude === 'number' && Number.isFinite(branch.longitude) ? branch.longitude : null;
+          const hasValidPair =
+            lat !== null && lng !== null && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+          const gallery = Array.isArray(branch.gallery_images)
+            ? branch.gallery_images
+                .map((item: unknown) => sanitizePublicMediaUrl(item))
+                .filter((item: string | null): item is string => Boolean(item))
+                .slice(0, 12)
+            : [];
+          return {
+            id: branch.id,
+            district_id: branch.district_id ?? null,
+            name: branch.name || '',
+            address: branch.address ?? null,
+            city: branch.city ?? null,
+            state_or_region: branch.state_or_region ?? branch.state ?? null,
+            country: branch.country ?? null,
+            phone: branch.phone ?? null,
+            email: branch.email ?? null,
+            description: branch.description ?? null,
+            image_url: sanitizePublicMediaUrl(branch.image_url),
+            gallery_images: gallery,
+            pastor_name: branch.pastor_name ?? null,
+            pastor_title: branch.pastor_title ?? null,
+            pastor_bio: branch.pastor_bio ?? null,
+            pastor_photo_url: sanitizePublicMediaUrl(branch.pastor_photo_url),
+            pastor_phone: branch.pastor_phone ?? null,
+            pastor_email: branch.pastor_email ?? null,
+            latitude: hasValidPair ? lat : null,
+            longitude: hasValidPair ? lng : null,
+            is_main_branch: Boolean(branch.is_main_branch)
+          };
+        })
+        .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)));
+      return { data: rows, error: null };
     }
 
     if (functionName === 'get_public_website_ministries') {

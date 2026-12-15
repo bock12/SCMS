@@ -91,7 +91,7 @@ import {
   sanitizeCmsMediaUrl
 } from './websiteCmsService';
 import { DEFAULT_CHURCH_PROFILE, getChurchProfile } from './churchProfileService';
-import { normalizeChurchBranch, sanitizeBranchImageUrl } from './branchManagementService';
+import { sanitizeBranchImageUrl } from './branchManagementService';
 import {
   formatEventRecurrenceSummary,
   generateEventOccurrences,
@@ -106,6 +106,7 @@ import {
 } from './eventRegistrationService';
 import { listPublicWebsiteEvents } from './eventManagementService';
 import { listPublicWebsiteMinistries } from './publicMinistryService';
+import { listPublicWebsiteBranches, listPublicWebsiteDistricts } from './publicLocationsService';
 import {
   CONTACT_INQUIRY_CATEGORIES,
   CONTACT_INQUIRY_CATEGORY_META,
@@ -1059,8 +1060,8 @@ function usePublicChurchData(): PublicChurchData {
       try {
         const readClient = getPublicReadClient();
         const [
-          districtResult,
-          branchResult,
+          publicDistricts,
+          publicBranches,
           publicEvents,
           ministryResult,
           scheduleResult,
@@ -1068,8 +1069,8 @@ function usePublicChurchData(): PublicChurchData {
           loadedPublicRecordings,
           cmsState
         ] = await Promise.all([
-          readClient.from('districts').select('*').order('name', { ascending: true }),
-          readClient.from('church_branches').select('*').order('name', { ascending: true }),
+          listPublicWebsiteDistricts(readClient),
+          listPublicWebsiteBranches(readClient),
           listPublicWebsiteEvents(readClient).catch(() => [] as ChurchEvent[]),
           listPublicWebsiteMinistries(readClient),
           readClient
@@ -1083,16 +1084,11 @@ function usePublicChurchData(): PublicChurchData {
           listPublicMediaRecordings(readClient).catch(() => [] as StreamRecording[]),
           loadPublicWebsiteCmsState({ includeUnpublished: false })
         ]);
-        const failed = [districtResult, branchResult, scheduleResult].find(result => result.error);
-        if (failed?.error) throw new Error(failed.error.message || 'Unable to load church information.');
+        if (scheduleResult?.error) throw new Error(scheduleResult.error.message || 'Unable to load church information.');
         if (!active) return;
         const now = Date.now();
-        setDistricts(((districtResult.data || []) as District[]).filter(row => !row.status || row.status === 'active'));
-        setBranches(
-          ((branchResult.data || []) as ChurchBranch[])
-            .filter(row => !row.status || row.status === 'active')
-            .map(normalizeChurchBranch)
-        );
+        setDistricts(publicDistricts);
+        setBranches(publicBranches);
         setEvents(
           publicEvents
             .map(row => projectEventToNextUpcomingCycle(row, now))
