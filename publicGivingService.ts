@@ -35,6 +35,7 @@ export interface SubmitPublicDonationInput {
   branchId?: string | null;
   isPublicRecognition?: boolean;
   note?: string | null;
+  idempotencyKey?: string | null;
 }
 
 export interface PublicDonationReceipt {
@@ -43,6 +44,7 @@ export interface PublicDonationReceipt {
   donor_name: string;
   donor_email_masked?: string;
   email_receipt_status?: GivingEmailReceiptStatus;
+  is_public_recognition?: boolean;
   initials: string;
   amount: number;
   currency_code: string;
@@ -150,8 +152,9 @@ export async function submitPublicDonation(
   const paymentMethod = input.paymentMethod;
   const paymentReference = input.paymentReference ? String(input.paymentReference).trim() : '';
   const branchId = input.branchId ? String(input.branchId).trim() : null;
-  const isPublicRecognition = input.isPublicRecognition !== false;
+  const isPublicRecognition = input.isPublicRecognition === true;
   const note = input.note ? String(input.note).trim() : '';
+  const idempotencyKey = input.idempotencyKey ? String(input.idempotencyKey).trim() : '';
 
   if (donorName.length < 2 || donorName.length > 120) {
     throw new Error('Please enter your full name (2 to 120 characters).');
@@ -174,6 +177,9 @@ export async function submitPublicDonation(
   if (note.length > 500) {
     throw new Error('Note cannot exceed 500 characters.');
   }
+  if (idempotencyKey && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
+    throw new Error('Invalid submission reference key.');
+  }
 
   const client = resolveGivingClient();
   const { data, error } = await client.rpc('submit_public_giving_donation', {
@@ -187,7 +193,8 @@ export async function submitPublicDonation(
     p_branch_id: branchId || null,
     p_donor_phone: donorPhone || null,
     p_is_public_recognition: isPublicRecognition,
-    p_note: note || null
+    p_note: note || null,
+    p_idempotency_key: idempotencyKey || null
   });
 
   if (error) {

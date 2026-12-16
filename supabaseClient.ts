@@ -1077,6 +1077,7 @@ const initialContactInquiries: PublicContactInquiry[] = [
     email: 'miriam.sesay@example.com',
     phone: '+1 (212) 555-0191',
     category: 'first_visit',
+    confidentiality_tier: 'standard',
     branch_id: 'branch-1',
     branch_name: 'Grace Cathedral (Main Campus)',
     subject: 'Planning our Sunday family visit',
@@ -1099,6 +1100,7 @@ const initialContactInquiries: PublicContactInquiry[] = [
     email: 'b.koroma@example.com',
     phone: '+1 (215) 555-0163',
     category: 'prayer',
+    confidentiality_tier: 'pastoral_confidential',
     branch_id: 'branch-2',
     branch_name: 'Living Waters Sanctuary',
     subject: 'Prayer support for upcoming surgery',
@@ -1121,6 +1123,7 @@ const initialContactInquiries: PublicContactInquiry[] = [
     email: 'rebecca.boateng@example.com',
     phone: null,
     category: 'membership',
+    confidentiality_tier: 'standard',
     branch_id: null,
     branch_name: null,
     subject: 'Water baptism and new members class',
@@ -1728,6 +1731,12 @@ function loadLocalDatabase() {
         seededPublicDonations = true;
       }
       if (!Array.isArray(parsed.public_news_subscribers)) parsed.public_news_subscribers = [];
+      if (!parsed.public_rate_limit_buckets || typeof parsed.public_rate_limit_buckets !== 'object') {
+        parsed.public_rate_limit_buckets = {};
+      }
+      if (!parsed.public_idempotency_keys || typeof parsed.public_idempotency_keys !== 'object') {
+        parsed.public_idempotency_keys = {};
+      }
       let seededNewsViews = false;
       if (!Array.isArray(parsed.public_news_views)) parsed.public_news_views = [];
       if (!parsed.public_news_views_seeded_v1 && parsed.public_news_views.length === 0) {
@@ -1871,6 +1880,8 @@ function loadLocalDatabase() {
     public_news_subscribers: [],
     public_news_views: initialNewsViews,
     public_news_views_seeded_v1: true,
+    public_rate_limit_buckets: {},
+    public_idempotency_keys: {},
     audit_logs: []
   };
 
@@ -3841,6 +3852,120 @@ export const supabase = {
       return { data: rows, error: null };
     }
 
+    const hashMockValue = (raw: string): string => {
+      let h1 = 0x811c9dc5;
+      let h2 = 0x9e3779b9;
+      for (let i = 0; i < raw.length; i += 1) {
+        const ch = raw.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b) >>> 0;
+      }
+      return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+    };
+
+    const resolveMockSourceKey = (explicitFingerprint?: string | null) => {
+      const cleanFp = explicitFingerprint ? String(explicitFingerprint).trim() : '';
+      if (actor?.id) return hashMockValue(`uid:${actor.id}`);
+      if (cleanFp) return hashMockValue(`fp:${cleanFp.slice(0, 128)}`);
+      return hashMockValue('anon-direct');
+    };
+
+    const checkMockIdempotency = (
+      action: string,
+      rawKey: unknown,
+      payload: Record<string, any>
+    ): { hit: boolean; data?: any; error?: any } => {
+      const cleanKey = rawKey ? String(rawKey).trim() : '';
+      if (!cleanKey) return { hit: false };
+      if (cleanKey.length < 8 || cleanKey.length > 128) {
+        return { hit: false, error: { code: '22023', message: 'Invalid submission reference key.' } };
+      }
+      const cache = (localDb.public_idempotency_keys && typeof localDb.public_idempotency_keys === 'object')
+        ? localDb.public_idempotency_keys
+        : {};
+      const entryKey = `${action}:${hashMockValue(cleanKey)}`;
+      const existing = cache[entryKey];
+      if (!existing || (existing.expiresAt && existing.expiresAt <= Date.now())) {
+        return { hit: false };
+      }
+      const payloadHash = hashMockValue(JSON.stringify(payload));
+      if (existing.payloadHash !== payloadHash) {
+        return {
+          hit: false,
+          error: { code: '22023', message: 'This submission reference was already used for different details.' }
+        };
+      }
+      return { hit: true, data: existing.response };
+    };
+
+    const saveMockIdempotency = (
+      action: string,
+      rawKey: unknown,
+      payload: Record<string, any>,
+      response: any
+    ) => {
+      const cleanKey = rawKey ? String(rawKey).trim() : '';
+      if (!cleanKey || !response) return;
+      const cache = (localDb.public_idempotency_keys && typeof localDb.public_idempotency_keys === 'object')
+        ? { ...localDb.public_idempotency_keys }
+        : {};
+      const entryKey = `${action}:${hashMockValue(cleanKey)}`;
+      cache[entryKey] = {
+        payloadHash: hashMockValue(JSON.stringify(payload)),
+        response,
+        expiresAt: Date.now() + 24 * 60 * 60 * 1000
+      };
+      localDb.public_idempotency_keys = cache;
+    };
+
+    const enforceMockRateLimit = (
+      action: string,
+      subject: string,
+      maxCount: number,
+      windowMs: number
+    ) => {
+      const buckets = (localDb.public_rate_limit_buckets && typeof localDb.public_rate_limit_buckets === 'object')
+        ? { ...localDb.public_rate_limit_buckets }
+        : {};
+      const bucketKey = `${action}:${hashMockValue(`${action}:${subject}`)}`;
+      const nowMs = Date.now();
+      const existing = buckets[bucketKey];
+      const nextCount =
+        !existing || existing.windowStartedAt + windowMs <= nowMs
+          ? 1
+          : Number(existing.count || 0) + 1;
+      const nextWindowStart =
+        !existing || existing.windowStartedAt + windowMs <= nowMs
+          ? nowMs
+          : existing.windowStartedAt;
+      buckets[bucketKey] = { count: nextCount, windowStartedAt: nextWindowStart };
+      localDb.public_rate_limit_buckets = buckets;
+      saveLocalDatabase(localDb);
+      if (nextCount > maxCount) {
+        return { code: 'P0001', message: 'Too many requests. Please wait a few minutes and try again.' };
+      }
+      return null;
+    };
+
+    const tryMockCooldownGate = (action: string, subject: string, cooldownMs: number): boolean => {
+      const buckets = (localDb.public_rate_limit_buckets && typeof localDb.public_rate_limit_buckets === 'object')
+        ? { ...localDb.public_rate_limit_buckets }
+        : {};
+      const bucketKey = `${action}:${hashMockValue(`${action}:${subject}`)}`;
+      const nowMs = Date.now();
+      const existing = buckets[bucketKey];
+      if (existing && existing.windowStartedAt + cooldownMs > nowMs) {
+        return false;
+      }
+      buckets[bucketKey] = {
+        count: (Number(existing?.count || 0)) + 1,
+        windowStartedAt: nowMs
+      };
+      localDb.public_rate_limit_buckets = buckets;
+      saveLocalDatabase(localDb);
+      return true;
+    };
+
     if (functionName === 'submit_public_event_rsvp') {
       const eventId = String(args?.p_event_id || '').trim();
       const fullName = String(args?.p_full_name || '').trim();
@@ -3859,6 +3984,16 @@ export const supabase = {
       if (phone.length > 40) {
         return { data: null, error: { code: '22023', message: 'Phone number cannot exceed 40 characters.' } };
       }
+
+      const payloadFingerprint = { event_id: eventId, full_name: fullName, email, phone: phone || null };
+      const idem = checkMockIdempotency('event_rsvp', args?.p_idempotency_key, payloadFingerprint);
+      if (idem.error) return { data: null, error: idem.error };
+      if (idem.hit) return { data: idem.data, error: null };
+
+      const targetRateErr = enforceMockRateLimit('event_rsvp_target', `${eventId}:${email}`, 5, 15 * 60 * 1000);
+      if (targetRateErr) return { data: null, error: targetRateErr };
+      const sourceRateErr = enforceMockRateLimit('event_rsvp_source', resolveMockSourceKey(), 15, 15 * 60 * 1000);
+      if (sourceRateErr) return { data: null, error: sourceRateErr };
 
       const event = (localDb.events || []).find((item: any) => item.id === eventId);
       if (!event) {
@@ -3904,21 +4039,20 @@ export const supabase = {
       localDb.events = (localDb.events || []).map((item: any) =>
         item.id === eventId ? { ...item, registered_count: nextRegisteredCount } : item
       );
+      const result = {
+        registration_id: saved.id,
+        event_id: eventId,
+        status,
+        attendee_name: saved.member_name,
+        registered_count: nextRegisteredCount,
+        max_attendees: event.max_attendees ?? null,
+        registered_at: now
+      };
+      saveMockIdempotency('event_rsvp', args?.p_idempotency_key, payloadFingerprint, result);
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_events_updated'));
 
-      return {
-        data: {
-          registration_id: saved.id,
-          event_id: eventId,
-          status,
-          attendee_name: saved.member_name,
-          registered_count: nextRegisteredCount,
-          max_attendees: event.max_attendees ?? null,
-          registered_at: now
-        },
-        error: null
-      };
+      return { data: result, error: null };
     }
 
     if (functionName === 'submit_public_giving_donation') {
@@ -3931,7 +4065,7 @@ export const supabase = {
       const paymentMethod = String(args?.p_payment_method || 'card').trim().toLowerCase();
       const paymentReference = args?.p_payment_reference ? String(args.p_payment_reference).trim() : '';
       const branchId = args?.p_branch_id ? String(args.p_branch_id).trim() : null;
-      const isPublicRecognition = args?.p_is_public_recognition !== false;
+      const isPublicRecognition = args?.p_is_public_recognition === true;
       const note = args?.p_note ? String(args.p_note).trim() : '';
 
       if (donorName.length < 2 || donorName.length > 120) {
@@ -3959,6 +4093,29 @@ export const supabase = {
         return { data: null, error: { code: '22023', message: 'Note cannot exceed 500 characters.' } };
       }
 
+      const roundedAmount = Math.round(amount * 100) / 100;
+      const payloadFingerprint = {
+        donor_name: donorName,
+        donor_email: donorEmail,
+        amount: roundedAmount,
+        currency_code: currencyCode,
+        fund_name: fundName.slice(0, 100),
+        payment_method: paymentMethod,
+        payment_reference: paymentReference || null,
+        branch_id: branchId || null,
+        donor_phone: donorPhone || null,
+        is_public_recognition: isPublicRecognition,
+        note: note || null
+      };
+      const idem = checkMockIdempotency('public_giving', args?.p_idempotency_key, payloadFingerprint);
+      if (idem.error) return { data: null, error: idem.error };
+      if (idem.hit) return { data: idem.data, error: null };
+
+      const emailRateErr = enforceMockRateLimit('giving_email', donorEmail, 8, 15 * 60 * 1000);
+      if (emailRateErr) return { data: null, error: emailRateErr };
+      const sourceRateErr = enforceMockRateLimit('giving_source', resolveMockSourceKey(), 15, 15 * 60 * 1000);
+      if (sourceRateErr) return { data: null, error: sourceRateErr };
+
       let branchName: string | null = null;
       if (branchId) {
         const branch = (localDb.church_branches || []).find((item: any) => item.id === branchId);
@@ -3971,7 +4128,6 @@ export const supabase = {
       const id = createMockUuid();
       const receiptCode = `FHBC-GIV-${id.replace(/-/g, '').slice(0, 6).toUpperCase()}`;
       const now = new Date().toISOString();
-      const roundedAmount = Math.round(amount * 100) / 100;
       const parts = donorName.split(/\s+/).filter(Boolean);
       const initials =
         parts.length >= 2
@@ -4007,29 +4163,30 @@ export const supabase = {
         created_at: now
       };
 
+      const result = {
+        donation_id: saved.id,
+        receipt_code: saved.receipt_code,
+        donor_name: saved.donor_name,
+        donor_email_masked: maskedEmail,
+        email_receipt_status: saved.email_receipt_status,
+        is_public_recognition: saved.is_public_recognition,
+        initials,
+        amount: saved.amount,
+        currency_code: saved.currency_code,
+        fund_name: saved.fund_name,
+        payment_method: saved.payment_method,
+        branch_id: saved.branch_id,
+        branch_name: branchName,
+        status: saved.status,
+        submitted_at: saved.created_at
+      };
+
       localDb.public_giving_donations = [saved, ...(localDb.public_giving_donations || [])];
+      saveMockIdempotency('public_giving', args?.p_idempotency_key, payloadFingerprint, result);
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_public_giving_updated'));
 
-      return {
-        data: {
-          donation_id: saved.id,
-          receipt_code: saved.receipt_code,
-          donor_name: saved.donor_name,
-          donor_email_masked: maskedEmail,
-          email_receipt_status: saved.email_receipt_status,
-          initials,
-          amount: saved.amount,
-          currency_code: saved.currency_code,
-          fund_name: saved.fund_name,
-          payment_method: saved.payment_method,
-          branch_id: saved.branch_id,
-          branch_name: branchName,
-          status: saved.status,
-          submitted_at: saved.created_at
-        },
-        error: null
-      };
+      return { data: result, error: null };
     }
 
     if (functionName === 'get_public_recent_donors') {
@@ -4059,9 +4216,13 @@ export const supabase = {
     }
 
     if (functionName === 'subscribe_to_church_news') {
+      const consentConfirmed = args?.p_consent_confirmed === true;
       const cleanEmail = String(args?.p_email || '').trim().toLowerCase();
       const cleanName = args?.p_name ? String(args.p_name).trim() : null;
 
+      if (!consentConfirmed) {
+        return { data: null, error: { code: '22023', message: 'Please confirm consent to receive church news and updates by email.' } };
+      }
       if (cleanEmail.length < 5 || cleanEmail.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         return { data: null, error: { code: '22023', message: 'Please enter a valid email address.' } };
       }
@@ -4069,34 +4230,67 @@ export const supabase = {
         return { data: null, error: { code: '22023', message: 'Subscriber name cannot exceed 120 characters.' } };
       }
 
+      const payloadFingerprint = { email: cleanEmail, name: cleanName, consent_confirmed: true };
+      const idem = checkMockIdempotency('news_subscribe', args?.p_idempotency_key, payloadFingerprint);
+      if (idem.error) return { data: null, error: idem.error };
+      if (idem.hit) return { data: idem.data, error: null };
+
+      const emailRateErr = enforceMockRateLimit('news_subscribe_email', cleanEmail, 5, 15 * 60 * 1000);
+      if (emailRateErr) return { data: null, error: emailRateErr };
+      const sourceRateErr = enforceMockRateLimit('news_subscribe_source', resolveMockSourceKey(), 12, 15 * 60 * 1000);
+      if (sourceRateErr) return { data: null, error: sourceRateErr };
+
       const subscribers = Array.isArray(localDb.public_news_subscribers) ? [...localDb.public_news_subscribers] : [];
       const existingIdx = subscribers.findIndex((s: any) => String(s.email || '').toLowerCase() === cleanEmail);
       const now = new Date().toISOString();
       let alreadySubscribed = false;
       let subscribedAt = now;
+      let consentedAt = now;
+      let unsubscribeToken: string | null = null;
 
       if (existingIdx >= 0) {
         alreadySubscribed = subscribers[existingIdx].status === 'subscribed';
         subscribedAt = subscribers[existingIdx].subscribed_at || now;
-        subscribers[existingIdx] = {
-          ...subscribers[existingIdx],
-          status: 'subscribed',
-          subscriber_name: cleanName || subscribers[existingIdx].subscriber_name || null,
-          updated_at: now
-        };
+        if (alreadySubscribed) {
+          consentedAt = subscribers[existingIdx].consented_at || now;
+          subscribers[existingIdx] = {
+            ...subscribers[existingIdx],
+            subscriber_name: cleanName || subscribers[existingIdx].subscriber_name || null,
+            consent_confirmed: true,
+            consent_text_version: subscribers[existingIdx].consent_text_version || 'web-news-v1',
+            consented_at: consentedAt,
+            updated_at: now
+          };
+        } else {
+          unsubscribeToken = `${createMockUuid()}${createMockUuid()}`.replace(/-/g, '').toLowerCase();
+          subscribers[existingIdx] = {
+            ...subscribers[existingIdx],
+            status: 'subscribed',
+            subscriber_name: cleanName || subscribers[existingIdx].subscriber_name || null,
+            consent_confirmed: true,
+            consent_text_version: 'web-news-v1',
+            consented_at: now,
+            unsubscribed_at: null,
+            unsubscribe_token_hash: hashMockValue(unsubscribeToken),
+            updated_at: now
+          };
+        }
       } else {
+        unsubscribeToken = `${createMockUuid()}${createMockUuid()}`.replace(/-/g, '').toLowerCase();
         subscribers.unshift({
           id: createMockUuid(),
           email: cleanEmail,
           subscriber_name: cleanName,
           status: 'subscribed',
+          consent_confirmed: true,
+          consent_text_version: 'web-news-v1',
+          consented_at: now,
+          unsubscribed_at: null,
+          unsubscribe_token_hash: hashMockValue(unsubscribeToken),
           subscribed_at: now,
           updated_at: now
         });
       }
-
-      localDb.public_news_subscribers = subscribers;
-      saveLocalDatabase(localDb);
 
       const atIdx = cleanEmail.indexOf('@');
       const local = atIdx > 0 ? cleanEmail.slice(0, atIdx) : cleanEmail;
@@ -4104,12 +4298,105 @@ export const supabase = {
       const maskedEmail =
         local.length <= 2 ? `${local[0] || '*'}***@${domain}` : `${local[0]}***${local[local.length - 1]}@${domain}`;
 
+      const result = {
+        subscribed: true,
+        already_subscribed: alreadySubscribed,
+        masked_email: maskedEmail,
+        subscribed_at: subscribedAt,
+        consent_confirmed: true,
+        consented_at: consentedAt,
+        unsubscribe_token: unsubscribeToken
+      };
+
+      localDb.public_news_subscribers = subscribers;
+      saveMockIdempotency('news_subscribe', args?.p_idempotency_key, payloadFingerprint, result);
+      saveLocalDatabase(localDb);
+
+      return { data: result, error: null };
+    }
+
+    if (functionName === 'unsubscribe_from_church_news') {
+      const cleanEmail = args?.p_email ? String(args.p_email).trim().toLowerCase() : '';
+      const cleanToken = args?.p_unsubscribe_token ? String(args.p_unsubscribe_token).trim() : '';
+
+      if (!cleanEmail && !cleanToken) {
+        return { data: null, error: { code: '22023', message: 'Provide an email address or unsubscribe token.' } };
+      }
+      if (cleanEmail && (cleanEmail.length < 5 || cleanEmail.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))) {
+        return { data: null, error: { code: '22023', message: 'Please enter a valid email address.' } };
+      }
+
+      const sourceRateErr = enforceMockRateLimit('news_unsubscribe_source', resolveMockSourceKey(), 12, 15 * 60 * 1000);
+      if (sourceRateErr) return { data: null, error: sourceRateErr };
+
+      const subscribers = Array.isArray(localDb.public_news_subscribers) ? [...localDb.public_news_subscribers] : [];
+      const now = new Date().toISOString();
+
+      if (cleanToken) {
+        if (cleanToken.length < 16 || cleanToken.length > 128) {
+          return { data: null, error: { code: '22023', message: 'This unsubscribe link is invalid or has already been used.' } };
+        }
+        const tokenHash = hashMockValue(cleanToken);
+        const tokenRateErr = enforceMockRateLimit('news_unsubscribe_token', tokenHash, 5, 15 * 60 * 1000);
+        if (tokenRateErr) return { data: null, error: tokenRateErr };
+
+        const matchIdx = subscribers.findIndex((s: any) => s.unsubscribe_token_hash === tokenHash);
+        if (matchIdx < 0) {
+          return { data: null, error: { code: '22023', message: 'This unsubscribe link is invalid or has already been used.' } };
+        }
+
+        const matchedEmail = String(subscribers[matchIdx].email || '').toLowerCase();
+        subscribers[matchIdx] = {
+          ...subscribers[matchIdx],
+          status: 'unsubscribed',
+          unsubscribed_at: subscribers[matchIdx].unsubscribed_at || now,
+          unsubscribe_token_hash: null,
+          updated_at: now
+        };
+        localDb.public_news_subscribers = subscribers;
+        saveLocalDatabase(localDb);
+
+        const atIdx = matchedEmail.indexOf('@');
+        const local = atIdx > 0 ? matchedEmail.slice(0, atIdx) : matchedEmail;
+        const domain = atIdx > 0 ? matchedEmail.slice(atIdx + 1) : '';
+        const maskedEmail =
+          local.length <= 2 ? `${local[0] || '*'}***@${domain}` : `${local[0]}***${local[local.length - 1]}@${domain}`;
+
+        return {
+          data: {
+            unsubscribed: true,
+            masked_email: maskedEmail,
+            unsubscribed_at: subscribers[matchIdx].unsubscribed_at,
+            message: 'You have been unsubscribed from church updates.'
+          },
+          error: null
+        };
+      }
+
+      const emailRateErr = enforceMockRateLimit('news_unsubscribe_email', cleanEmail, 5, 15 * 60 * 1000);
+      if (emailRateErr) return { data: null, error: emailRateErr };
+
+      const emailIdx = subscribers.findIndex(
+        (s: any) => String(s.email || '').toLowerCase() === cleanEmail && s.status === 'subscribed'
+      );
+      if (emailIdx >= 0) {
+        subscribers[emailIdx] = {
+          ...subscribers[emailIdx],
+          status: 'unsubscribed',
+          unsubscribed_at: subscribers[emailIdx].unsubscribed_at || now,
+          unsubscribe_token_hash: null,
+          updated_at: now
+        };
+        localDb.public_news_subscribers = subscribers;
+        saveLocalDatabase(localDb);
+      }
+
       return {
         data: {
-          subscribed: true,
-          already_subscribed: alreadySubscribed,
-          masked_email: maskedEmail,
-          subscribed_at: subscribedAt
+          unsubscribed: true,
+          masked_email: null,
+          unsubscribed_at: now,
+          message: 'If that email address was subscribed, it has been unsubscribed from church updates.'
         },
         error: null
       };
@@ -4128,8 +4415,18 @@ export const supabase = {
       if (!newsId || newsId.length > 120) {
         return { data: null, error: { code: '22023', message: 'Invalid news item identifier.' } };
       }
+      const sourceKey = resolveMockSourceKey(args?.p_client_fingerprint);
+      const rateErr = enforceMockRateLimit('news_view_source', sourceKey, 60, 15 * 60 * 1000);
+      if (rateErr) return { data: null, error: rateErr };
+
       const views = Array.isArray(localDb.public_news_views) ? [...localDb.public_news_views] : [];
       const existingIdx = views.findIndex((item: any) => item.news_id === newsId);
+      const allowed = tryMockCooldownGate('news_view_article', `${newsId}:${sourceKey}`, 10 * 60 * 1000);
+      if (!allowed) {
+        const existingCount = existingIdx >= 0 ? Number(views[existingIdx].views_count || 0) : 0;
+        return { data: existingCount, error: null };
+      }
+
       const now = new Date().toISOString();
       let nextCount = 1;
       if (existingIdx >= 0) {
@@ -4172,6 +4469,24 @@ export const supabase = {
         return { data: null, error: { code: '22023', message: 'Please enter a message between 5 and 3000 characters.' } };
       }
 
+      const payloadFingerprint = {
+        full_name: fullName,
+        email,
+        phone: phone || null,
+        category,
+        branch_id: branchId || null,
+        subject: subject || null,
+        message
+      };
+      const idem = checkMockIdempotency('contact_inquiry', args?.p_idempotency_key, payloadFingerprint);
+      if (idem.error) return { data: null, error: idem.error };
+      if (idem.hit) return { data: idem.data, error: null };
+
+      const emailRateErr = enforceMockRateLimit('contact_inquiry_email', email, 5, 15 * 60 * 1000);
+      if (emailRateErr) return { data: null, error: emailRateErr };
+      const sourceRateErr = enforceMockRateLimit('contact_inquiry_source', resolveMockSourceKey(), 12, 15 * 60 * 1000);
+      if (sourceRateErr) return { data: null, error: sourceRateErr };
+
       let branchName: string | null = null;
       if (branchId) {
         const branch = (localDb.church_branches || []).find((item: any) => item.id === branchId);
@@ -4184,6 +4499,9 @@ export const supabase = {
       const id = createMockUuid();
       const refCode = `FHBC-${id.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
       const now = new Date().toISOString();
+      const confidentialityTier =
+        category === 'prayer' || category === 'pastoral_care' ? 'pastoral_confidential' : 'standard';
+
       const record: PublicContactInquiry = {
         id,
         reference_code: refCode,
@@ -4191,6 +4509,7 @@ export const supabase = {
         email,
         phone: phone || null,
         category: category as PublicContactInquiry['category'],
+        confidentiality_tier: confidentialityTier,
         branch_id: branchId || null,
         branch_name: branchName,
         subject: subject || null,
@@ -4207,22 +4526,23 @@ export const supabase = {
         updated_at: now
       };
 
+      const receipt = {
+        inquiry_id: record.id,
+        reference_code: record.reference_code,
+        status: record.status,
+        category: record.category,
+        confidentiality_tier: record.confidentiality_tier,
+        branch_id: record.branch_id,
+        branch_name: record.branch_name,
+        submitted_at: record.created_at
+      };
+
       localDb.public_contact_inquiries = [record, ...(localDb.public_contact_inquiries || [])];
+      saveMockIdempotency('contact_inquiry', args?.p_idempotency_key, payloadFingerprint, receipt);
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_contact_inquiries_updated'));
 
-      return {
-        data: {
-          inquiry_id: record.id,
-          reference_code: record.reference_code,
-          status: record.status,
-          category: record.category,
-          branch_id: record.branch_id,
-          branch_name: record.branch_name,
-          submitted_at: record.created_at
-        },
-        error: null
-      };
+      return { data: receipt, error: null };
     }
 
     if (
@@ -10871,11 +11191,49 @@ export const supabase = {
       return { data: true, error: null };
     }
 
+    const targetHasScopedContactPermission = (
+      profileId: string,
+      permissionKeys: string[],
+      branchId: string | null
+    ) => {
+      const target = (localDb.profiles || []).find((p: any) => p.id === profileId);
+      if (
+        !target ||
+        (target.portal_access_status && target.portal_access_status !== 'active') ||
+        target.record_status === 'archived' ||
+        target.membership_status === 'archived'
+      ) {
+        return false;
+      }
+      const nowTs = Date.now();
+      const branch = branchId ? (localDb.church_branches || []).find((b: any) => b.id === branchId) : null;
+      return (localDb.profile_role_assignments || []).some((a: any) => {
+        if (a.profile_id !== profileId || !a.is_active) return false;
+        if (a.assigned_at && new Date(a.assigned_at).getTime() > nowTs) return false;
+        if (a.expires_at && new Date(a.expires_at).getTime() <= nowTs) return false;
+        const role = (localDb.roles || []).find((r: any) => r.id === a.role_id && r.is_active);
+        if (!role) return false;
+        if (role.name === 'super_admin' && a.scope_type === 'church') return true;
+        const hasPerm = (localDb.role_permissions || []).some(
+          (rp: any) =>
+            rp.role_id === role.id &&
+            (localDb.permissions || []).some((p: any) => p.id === rp.permission_id && permissionKeys.includes(p.key))
+        );
+        if (!hasPerm) return false;
+        if (a.scope_type === 'church') return true;
+        if (branchId && a.scope_type === 'branch' && a.branch_id === branchId) return true;
+        if (branch?.district_id && a.scope_type === 'district' && a.district_id === branch.district_id) return true;
+        return false;
+      });
+    };
+
     if (functionName === 'list_public_contact_inquiries') {
+      const pastoralAssignments = getActorAssignmentsForPermission('view_private_prayer_requests');
       const readAssignments = [
         ...getActorAssignmentsForPermission('manage_branches'),
         ...getActorAssignmentsForPermission('manage_members'),
-        ...getActorAssignmentsForPermission('view_members')
+        ...getActorAssignmentsForPermission('view_members'),
+        ...pastoralAssignments
       ];
       if (!isSuperAdminActor() && readAssignments.length === 0) {
         return { data: null, error: { code: '42501', message: 'You do not have permission to view church contact enquiries.' } };
@@ -10897,11 +11255,17 @@ export const supabase = {
 
       const canViewInquiry = (item: PublicContactInquiry) => {
         if (isSuperAdminActor()) return true;
+        if (item.assigned_to_profile_id === actor.id) return true;
+        const isConfidential =
+          item.confidentiality_tier === 'pastoral_confidential' ||
+          item.category === 'prayer' ||
+          item.category === 'pastoral_care';
+        const effectiveAssignments = isConfidential ? pastoralAssignments : readAssignments;
         if (!item.branch_id) {
-          return readAssignments.some((a: any) => a.scope_type === 'church');
+          return effectiveAssignments.some((a: any) => a.scope_type === 'church');
         }
         const branch = branchesById.get(item.branch_id);
-        return actorCanManageScopeWith(readAssignments, 'branch', item.branch_id, branch?.district_id ?? null);
+        return actorCanManageScopeWith(effectiveAssignments, 'branch', item.branch_id, branch?.district_id ?? null);
       };
 
       const rows = (localDb.public_contact_inquiries || [])
@@ -10916,8 +11280,12 @@ export const supabase = {
           const branch = item.branch_id ? branchesById.get(item.branch_id) : null;
           const assignee = item.assigned_to_profile_id ? profilesById.get(item.assigned_to_profile_id) : null;
           const responder = item.responded_by_profile_id ? profilesById.get(item.responded_by_profile_id) : null;
+          const confidentialityTier =
+            item.confidentiality_tier ||
+            (item.category === 'prayer' || item.category === 'pastoral_care' ? 'pastoral_confidential' : 'standard');
           return {
             ...item,
+            confidentiality_tier: confidentialityTier,
             branch_name: branch?.name || item.branch_name || null,
             assigned_to_name: assignee
               ? `${assignee.first_name || ''} ${assignee.last_name || ''}`.trim() || item.assigned_to_name || null
@@ -10947,20 +11315,43 @@ export const supabase = {
       }
 
       const existing = inquiries[existingIdx];
+      const isConfidential =
+        existing.confidentiality_tier === 'pastoral_confidential' ||
+        existing.category === 'prayer' ||
+        existing.category === 'pastoral_care';
+      const pastoralAssignments = getActorAssignmentsForPermission('view_private_prayer_requests');
       const manageAssignments = [
+        ...pastoralAssignments,
         ...getActorAssignmentsForPermission('manage_branches'),
         ...getActorAssignmentsForPermission('manage_members')
       ];
       const branch = existing.branch_id
         ? (localDb.church_branches || []).find((b: any) => b.id === existing.branch_id)
         : null;
-      const authorized =
+
+      const canManagePastoral =
         isSuperAdminActor() ||
+        (!existing.branch_id
+          ? pastoralAssignments.some((a: any) => a.scope_type === 'church')
+          : actorCanManageScopeWith(pastoralAssignments, 'branch', existing.branch_id, branch?.district_id ?? null));
+
+      const canManageStandard =
+        canManagePastoral ||
         (!existing.branch_id
           ? manageAssignments.some((a: any) => a.scope_type === 'church')
           : actorCanManageScopeWith(manageAssignments, 'branch', existing.branch_id, branch?.district_id ?? null));
 
-      if (!authorized) {
+      if (isConfidential) {
+        if (!canManagePastoral && existing.assigned_to_profile_id !== actor.id) {
+          return {
+            data: null,
+            error: {
+              code: '42501',
+              message: 'Confidential pastoral and prayer enquiries can only be stewarded by authorized pastoral leaders.'
+            }
+          };
+        }
+      } else if (!canManageStandard && existing.assigned_to_profile_id !== actor.id) {
         return { data: null, error: { code: '42501', message: 'You do not have permission to update this contact enquiry.' } };
       }
 
@@ -10988,15 +11379,52 @@ export const supabase = {
 
       let assigneeId = existing.assigned_to_profile_id ?? null;
       if (args?.p_clear_assignee) {
+        if (isConfidential && !canManagePastoral) {
+          return {
+            data: null,
+            error: { code: '42501', message: 'Only authorized pastoral leaders can reassign confidential pastoral enquiries.' }
+          };
+        }
+        if (!isConfidential && !canManageStandard) {
+          return {
+            data: null,
+            error: { code: '42501', message: 'You do not have permission to reassign this contact enquiry.' }
+          };
+        }
         assigneeId = null;
       } else if (args?.p_assigned_to_profile_id) {
-        const targetProfile = (localDb.profiles || []).find(
-          (p: any) => p.id === args.p_assigned_to_profile_id && p.record_status !== 'archived'
-        );
-        if (!targetProfile) {
-          return { data: null, error: { code: '23503', message: 'Selected assignee profile does not exist.' } };
+        if (isConfidential && !canManagePastoral) {
+          return {
+            data: null,
+            error: { code: '42501', message: 'Only authorized pastoral leaders can assign confidential pastoral enquiries.' }
+          };
         }
-        assigneeId = targetProfile.id;
+        if (!isConfidential && !canManageStandard) {
+          return {
+            data: null,
+            error: { code: '42501', message: 'You do not have permission to assign this contact enquiry.' }
+          };
+        }
+        const targetId = String(args.p_assigned_to_profile_id).trim();
+        const eligible = isConfidential
+          ? targetHasScopedContactPermission(targetId, ['view_private_prayer_requests'], existing.branch_id ?? null)
+          : targetHasScopedContactPermission(
+              targetId,
+              ['manage_branches', 'manage_members', 'view_members', 'view_private_prayer_requests'],
+              existing.branch_id ?? null
+            );
+        if (!eligible) {
+          return {
+            data: null,
+            error: {
+              code: '22023',
+              message: isConfidential
+                ? 'Confidential pastoral enquiries can only be assigned to an active pastor or Super Admin within scope.'
+                : 'Selected assignee must have an active authorized church staff or pastoral role for this campus.'
+            }
+          };
+        }
+        assigneeId = targetId;
       }
 
       const effectiveStatus = (nextStatus || existing.status) as PublicContactInquiry['status'];
@@ -11008,6 +11436,7 @@ export const supabase = {
 
       const updated: PublicContactInquiry = {
         ...existing,
+        confidentiality_tier: isConfidential ? 'pastoral_confidential' : 'standard',
         status: effectiveStatus,
         branch_name: branch?.name || existing.branch_name || null,
         assigned_to_profile_id: assigneeId,
@@ -11032,12 +11461,17 @@ export const supabase = {
     }
 
     if (functionName === 'delete_public_contact_inquiry') {
+      const pastoralAssignments = getActorAssignmentsForPermission('view_private_prayer_requests');
+      const canPastoralDelete =
+        isSuperAdminActor() || pastoralAssignments.some((a: any) => a.scope_type === 'church');
       const manageAssignments = [
+        ...pastoralAssignments,
         ...getActorAssignmentsForPermission('manage_branches'),
         ...getActorAssignmentsForPermission('manage_members')
       ];
-      const authorized = isSuperAdminActor() || manageAssignments.some((a: any) => a.scope_type === 'church');
-      if (!authorized) {
+      const canStandardDelete =
+        canPastoralDelete || manageAssignments.some((a: any) => a.scope_type === 'church');
+      if (!canStandardDelete) {
         return {
           data: null,
           error: { code: '42501', message: 'Church-wide administrative permission is required to delete contact enquiries.' }
@@ -11046,14 +11480,25 @@ export const supabase = {
 
       const inquiryId = String(args?.p_inquiry_id || '').trim();
       const inquiries = Array.isArray(localDb.public_contact_inquiries) ? localDb.public_contact_inquiries : [];
-      const nextList = inquiries.filter((item: any) => item.id !== inquiryId);
-      const deleted = nextList.length !== inquiries.length;
-      if (deleted) {
-        localDb.public_contact_inquiries = nextList;
-        saveLocalDatabase(localDb);
-        if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_contact_inquiries_updated'));
+      const target = inquiries.find((item: any) => item.id === inquiryId);
+      if (!target) {
+        return { data: false, error: null };
       }
-      return { data: deleted, error: null };
+      const isConfidential =
+        target.confidentiality_tier === 'pastoral_confidential' ||
+        target.category === 'prayer' ||
+        target.category === 'pastoral_care';
+      if (isConfidential && !canPastoralDelete) {
+        return {
+          data: null,
+          error: { code: '42501', message: 'Pastoral or Super Admin authorization is required to delete confidential pastoral enquiries.' }
+        };
+      }
+      const nextList = inquiries.filter((item: any) => item.id !== inquiryId);
+      localDb.public_contact_inquiries = nextList;
+      saveLocalDatabase(localDb);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('church_contact_inquiries_updated'));
+      return { data: true, error: null };
     }
 
     return { data: null, error: { message: `Mock RPC function not implemented: ${functionName}` } };

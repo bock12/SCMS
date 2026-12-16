@@ -136,6 +136,14 @@ describe('Public Giving & Donations Service', () => {
     expect(directInsert.error).not.toBeNull();
     expect(directInsert.error?.code).toBe('42501');
 
+    const defaultPrivateReceipt = await submitPublicDonation({
+      donorName: 'Private By Default Donor',
+      donorEmail: 'private-default@example.org',
+      amount: 120,
+      paymentMethod: 'card'
+    });
+    expect(defaultPrivateReceipt.is_public_recognition).toBe(false);
+
     await submitPublicDonation({
       donorName: 'Private Supporter',
       donorEmail: 'private@example.org',
@@ -157,6 +165,7 @@ describe('Public Giving & Donations Service', () => {
     expect(recent.length).toBeGreaterThanOrEqual(5);
     expect(recent.some(d => d.display_name === 'Grace Conteh')).toBe(true);
     expect(recent.some(d => d.display_name === 'Private Supporter')).toBe(false);
+    expect(recent.some(d => d.display_name === 'Private By Default Donor')).toBe(false);
 
     for (const donor of recent) {
       expect((donor as any).donor_email).toBeUndefined();

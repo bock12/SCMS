@@ -1349,6 +1349,16 @@ export interface PublicNewsSubscriptionResult {
   already_subscribed: boolean;
   masked_email: string;
   subscribed_at: string;
+  consent_confirmed?: boolean;
+  consented_at?: string | null;
+  unsubscribe_token?: string | null;
+}
+
+export interface PublicNewsUnsubscribeResult {
+  unsubscribed: boolean;
+  masked_email?: string | null;
+  unsubscribed_at: string;
+  message: string;
 }
 
 export interface PublicWebsiteGivingChannel {
@@ -1475,6 +1485,8 @@ export type ContactInquiryCategory =
   | 'membership'
   | 'media_events';
 
+export type ContactInquiryConfidentialityTier = 'standard' | 'pastoral_confidential';
+
 export type ContactInquiryStatus = 'new' | 'in_progress' | 'responded' | 'archived';
 
 export interface PublicContactInquiry {
@@ -1484,6 +1496,7 @@ export interface PublicContactInquiry {
   email: string;
   phone?: string | null;
   category: ContactInquiryCategory;
+  confidentiality_tier?: ContactInquiryConfidentialityTier;
   branch_id?: string | null;
   branch_name?: string | null;
   subject?: string | null;
@@ -1508,6 +1521,7 @@ export interface SubmitPublicContactInquiryInput {
   branchId?: string | null;
   subject?: string | null;
   message: string;
+  idempotencyKey?: string | null;
 }
 
 export interface PublicContactInquiryReceipt {
@@ -1515,6 +1529,7 @@ export interface PublicContactInquiryReceipt {
   reference_code: string;
   status: ContactInquiryStatus;
   category: ContactInquiryCategory;
+  confidentiality_tier?: ContactInquiryConfidentialityTier;
   branch_id?: string | null;
   branch_name?: string | null;
   submitted_at: string;

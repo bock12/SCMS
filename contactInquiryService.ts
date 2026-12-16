@@ -30,7 +30,7 @@ export const CONTACT_INQUIRY_CATEGORY_META: Record<
   },
   pastoral_care: {
     label: 'Pastoral Care',
-    description: 'Counsel, hospital visitation, dedication, or bereavement'
+    description: 'Confidential counsel, hospital visitation, dedication, or bereavement'
   },
   membership: {
     label: 'Membership & Fellowship',
@@ -41,6 +41,12 @@ export const CONTACT_INQUIRY_CATEGORY_META: Record<
     description: 'Programmes, choir, livestreaming, or venue questions'
   }
 };
+
+export function isConfidentialPastoralCategory(
+  category: ContactInquiryCategory | string | null | undefined
+): boolean {
+  return category === 'prayer' || category === 'pastoral_care';
+}
 
 export const CONTACT_INQUIRY_STATUS_META: Record<
   ContactInquiryStatus,
@@ -92,6 +98,7 @@ export async function submitPublicContactInquiry(
   const branchId = input.branchId ? String(input.branchId).trim() : null;
   const subject = input.subject ? String(input.subject).trim() : '';
   const message = String(input.message || '').trim();
+  const idempotencyKey = input.idempotencyKey ? String(input.idempotencyKey).trim() : '';
 
   if (fullName.length < 2 || fullName.length > 120) {
     throw new Error('Please enter your full name (2 to 120 characters).');
@@ -111,6 +118,9 @@ export async function submitPublicContactInquiry(
   if (message.length < 5 || message.length > 3000) {
     throw new Error('Please enter a message between 5 and 3000 characters.');
   }
+  if (idempotencyKey && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
+    throw new Error('Invalid submission reference key.');
+  }
 
   const client = resolveInquiryClient();
   const { data, error } = await client.rpc('submit_public_contact_inquiry', {
@@ -120,7 +130,8 @@ export async function submitPublicContactInquiry(
     p_category: category,
     p_branch_id: branchId || null,
     p_subject: subject || null,
-    p_message: message
+    p_message: message,
+    p_idempotency_key: idempotencyKey || null
   });
 
   if (error) {

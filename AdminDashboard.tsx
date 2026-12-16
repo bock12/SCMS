@@ -249,7 +249,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
     { id: 'financials', label: 'Tithes & Giving', icon: DollarSign, shortLabel: 'Giving', permission: 'manage_finances' },
     { id: 'streaming', label: 'Live Broadcasts', icon: Video, shortLabel: 'Streams', permission: 'manage_streams' },
     { id: 'multitenant', label: 'Branches & Districts', icon: Layers, shortLabel: 'Branches', permission: 'manage_branches' },
-    { id: 'inquiries', label: 'Contact Enquiries', icon: Mail, shortLabel: 'Enquiries', permissions: ['manage_members', 'manage_branches', 'view_members'] },
+    { id: 'inquiries', label: 'Contact Enquiries', icon: Mail, shortLabel: 'Enquiries', permissions: ['manage_members', 'manage_branches', 'view_members', 'view_private_prayer_requests'] },
     { id: 'audit', label: 'Governance Audit Logs', icon: ClipboardList, shortLabel: 'Audit', permission: 'view_audit_logs' },
     { id: 'cms', label: 'Website CMS', icon: Globe, shortLabel: 'CMS', permission: null, superAdminOnly: true },
     { id: 'settings', label: 'Church Settings', icon: Settings, shortLabel: 'Settings', permission: 'manage_branches' }
@@ -440,12 +440,13 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
               : <PermissionRestrictedCard requiredPermission="manage_branches" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'inquiries' && (
-            can('manage_members') || can('manage_branches') || can('view_members') || Boolean(resolution?.isSuperAdmin)
+            can('manage_members') || can('manage_branches') || can('view_members') || can('view_private_prayer_requests') || Boolean(resolution?.isSuperAdmin)
               ? (
                 <ContactInquiriesAdminTab
                   profile={profile}
-                  canUpdate={Boolean(resolution?.isSuperAdmin || can('manage_members') || can('manage_branches'))}
+                  canUpdate={Boolean(resolution?.isSuperAdmin || can('manage_members') || can('manage_branches') || can('view_private_prayer_requests'))}
                   canDelete={Boolean(resolution?.isSuperAdmin)}
+                  canViewConfidentialPastoral={Boolean(resolution?.isSuperAdmin || can('view_private_prayer_requests'))}
                 />
               )
               : <PermissionRestrictedCard requiredPermission="manage_members" profile={profile} resolution={resolution} />

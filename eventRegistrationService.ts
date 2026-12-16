@@ -19,11 +19,13 @@ export async function submitPublicEventRsvp(input: {
   fullName: string;
   email: string;
   phone?: string | null;
+  idempotencyKey?: string | null;
 }): Promise<PublicEventRsvpResult> {
   const eventId = String(input.eventId || '').trim();
   const fullName = String(input.fullName || '').trim();
   const email = String(input.email || '').trim().toLowerCase();
   const phone = input.phone ? String(input.phone).trim() : '';
+  const idempotencyKey = input.idempotencyKey ? String(input.idempotencyKey).trim() : '';
 
   if (!eventId) {
     throw new Error('Select an event before submitting an RSVP.');
@@ -37,13 +39,17 @@ export async function submitPublicEventRsvp(input: {
   if (phone.length > 40) {
     throw new Error('Phone number cannot exceed 40 characters.');
   }
+  if (idempotencyKey && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
+    throw new Error('Invalid submission reference key.');
+  }
 
   const client = supabaseMemberIntegrationEnabled && supabaseDataClient ? supabaseDataClient : supabase;
   const { data, error } = await client.rpc('submit_public_event_rsvp', {
     p_event_id: eventId,
     p_full_name: fullName,
     p_email: email,
-    p_phone: phone || null
+    p_phone: phone || null,
+    p_idempotency_key: idempotencyKey || null
   });
 
   if (error) {

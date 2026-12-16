@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   Inbox,
+  Lock,
   Mail,
   MapPin,
   MessageSquare,
@@ -29,6 +30,7 @@ import {
   CONTACT_INQUIRY_CATEGORY_META,
   CONTACT_INQUIRY_STATUS_META,
   deletePublicContactInquiry,
+  isConfidentialPastoralCategory,
   listPublicContactInquiries,
   updatePublicContactInquiry
 } from './contactInquiryService';
@@ -44,6 +46,7 @@ interface ContactInquiriesAdminTabProps {
   profile: Profile | null;
   canUpdate?: boolean;
   canDelete?: boolean;
+  canViewConfidentialPastoral?: boolean;
   refreshTrigger?: number;
   onRefreshingChange?: (refreshing: boolean) => void;
 }
@@ -71,6 +74,7 @@ export const ContactInquiriesAdminTab: React.FC<ContactInquiriesAdminTabProps> =
   profile,
   canUpdate = true,
   canDelete = false,
+  canViewConfidentialPastoral = false,
   refreshTrigger = 0,
   onRefreshingChange
 }) => {
@@ -321,8 +325,14 @@ export const ContactInquiriesAdminTab: React.FC<ContactInquiriesAdminTabProps> =
               Public Contact &amp; Pastoral Enquiries
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Review messages submitted from the public Contact page, assign pastoral follow-up, and log office responses.
+              Review messages submitted from the public Contact page, assign follow-up, and log office responses.
             </p>
+            {!canViewConfidentialPastoral && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5 mt-2 inline-flex items-center gap-1.5">
+                <Lock size={13} className="shrink-0" />
+                <span>Confidential Prayer Request and Pastoral Care enquiries are hidden and visible only to authorized pastoral stewards.</span>
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
@@ -527,7 +537,15 @@ export const ContactInquiriesAdminTab: React.FC<ContactInquiriesAdminTabProps> =
                     </p>
 
                     <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 font-medium">
-                      <span className="truncate">{item.branch_name || 'Central Church Office'}</span>
+                      <span className="truncate flex items-center gap-1.5">
+                        <span className="truncate">{item.branch_name || 'Central Church Office'}</span>
+                        {(item.confidentiality_tier === 'pastoral_confidential' || isConfidentialPastoralCategory(item.category)) && (
+                          <span className="inline-flex items-center gap-1 text-amber-800 font-bold shrink-0">
+                            <Lock size={11} aria-hidden="true" />
+                            <span>Pastoral Confidential</span>
+                          </span>
+                        )}
+                      </span>
                       <time className="tabular-nums shrink-0">{formatInquiryDate(item.created_at)}</time>
                     </div>
                   </button>
@@ -559,6 +577,16 @@ export const ContactInquiriesAdminTab: React.FC<ContactInquiriesAdminTabProps> =
                     <span className="tabular-nums text-indigo-700">{activeInquiry.reference_code}</span>
                     <span aria-hidden="true">·</span>
                     <span>{CONTACT_INQUIRY_CATEGORY_META[activeInquiry.category]?.label || activeInquiry.category}</span>
+                    {(activeInquiry.confidentiality_tier === 'pastoral_confidential' ||
+                      isConfidentialPastoralCategory(activeInquiry.category)) && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 text-amber-800">
+                          <Lock size={12} aria-hidden="true" />
+                          <span>Pastoral Confidential</span>
+                        </span>
+                      </>
+                    )}
                     <span aria-hidden="true">·</span>
                     <span className={CONTACT_INQUIRY_STATUS_META[activeInquiry.status].tone}>
                       {CONTACT_INQUIRY_STATUS_META[activeInquiry.status].label}
@@ -771,6 +799,12 @@ export const ContactInquiriesAdminTab: React.FC<ContactInquiriesAdminTabProps> =
                         </option>
                       ))}
                     </select>
+                    {(activeInquiry.confidentiality_tier === 'pastoral_confidential' ||
+                      isConfidentialPastoralCategory(activeInquiry.category)) && (
+                      <p className="text-[11px] text-amber-800 mt-1">
+                        Only active pastoral stewards authorized for confidential prayer requests can be assigned.
+                      </p>
+                    )}
                   </div>
 
                   <div>

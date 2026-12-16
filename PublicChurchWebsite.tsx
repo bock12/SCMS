@@ -110,6 +110,7 @@ import { listPublicWebsiteBranches, listPublicWebsiteDistricts } from './publicL
 import {
   CONTACT_INQUIRY_CATEGORIES,
   CONTACT_INQUIRY_CATEGORY_META,
+  isConfidentialPastoralCategory,
   submitPublicContactInquiry
 } from './contactInquiryService';
 import { DEFAULT_GIVING_CONFIG, getGivingConfig } from './givingConfig';
@@ -129,7 +130,8 @@ import {
   formatNewsViewCount,
   getPublicNewsViewCounts,
   incrementPublicNewsView,
-  subscribeToChurchNews
+  subscribeToChurchNews,
+  unsubscribeFromChurchNews
 } from './publicNewsService';
 import {
   formatStreamDuration,
@@ -6060,7 +6062,9 @@ function PublicContactForm({
 
           <div className="fhbc-contact-form-footer">
             <p className="fhbc-contact-privacy-note">
-              No portal login required. Your enquiry goes directly to verified church leadership.
+              {isConfidentialPastoralCategory(category)
+                ? 'No portal login required. Prayer and pastoral care requests are routed only to authorized pastoral stewards.'
+                : 'No portal login required. Your enquiry goes directly to the selected church campus or office team.'}
             </p>
             <button
               type="submit"
@@ -6119,7 +6123,7 @@ function GivingPage({ data }: { data: PublicChurchData }) {
   const [branchId, setBranchId] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
   const [note, setNote] = useState('');
-  const [isPublicRecognition, setIsPublicRecognition] = useState(true);
+  const [isPublicRecognition, setIsPublicRecognition] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<PublicDonationReceipt | null>(null);
@@ -6302,6 +6306,7 @@ function GivingPage({ data }: { data: PublicChurchData }) {
     setReceipt(null);
     setEmailDispatch(null);
     setEmailDispatching(false);
+    setIsPublicRecognition(false);
     setErrorMessage(null);
   };
 
@@ -6815,7 +6820,9 @@ function GivingPage({ data }: { data: PublicChurchData }) {
                         checked={isPublicRecognition}
                         onChange={e => setIsPublicRecognition(e.target.checked)}
                       />
-                      <span>Show my name and gift in the Recent Donors fellowship strip</span>
+                      <span>
+                        Opt in to display my name and gift in the Recent Donors fellowship strip (kept private by default)
+                      </span>
                     </label>
 
                     <button
@@ -7483,6 +7490,7 @@ function NewsFilterIcon({ icon }: { icon: (typeof NEWS_FILTER_TABS)[number]['ico
 }
 
 function NewsPage({ data }: { data: PublicChurchData }) {
+  const location = useLocation();
   const [selectedCategory, setSelectedCategory] = useState<NewsCategoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<NewsSortOption>('latest');
@@ -7491,9 +7499,17 @@ function NewsPage({ data }: { data: PublicChurchData }) {
   const [viewCounts, setViewCounts] = useState<Record<string, number>>({});
 
   const [subscribeEmail, setSubscribeEmail] = useState('');
+  const [subscribeConsent, setSubscribeConsent] = useState(false);
   const [subscribing, setSubscribing] = useState(false);
   const [subscribeError, setSubscribeError] = useState<string | null>(null);
   const [subscribeSuccess, setSubscribeSuccess] = useState<string | null>(null);
+
+  const [unsubscribeOpen, setUnsubscribeOpen] = useState(false);
+  const [unsubscribeEmail, setUnsubscribeEmail] = useState('');
+  const [unsubscribing, setUnsubscribing] = useState(false);
+  const [unsubscribeError, setUnsubscribeError] = useState<string | null>(null);
+  const [unsubscribeSuccess, setUnsubscribeSuccess] = useState<string | null>(null);
+  const processedUnsubTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -7504,6 +7520,27 @@ function NewsPage({ data }: { data: PublicChurchData }) {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const token = (params.get('unsubscribe') || '').trim();
+    if (!token || processedUnsubTokenRef.current === token) return;
+    processedUnsubTokenRef.current = token;
+    setUnsubscribeOpen(true);
+    setUnsubscribing(true);
+    setUnsubscribeError(null);
+    setUnsubscribeSuccess(null);
+    void unsubscribeFromChurchNews({ unsubscribeToken: token })
+      .then(res => {
+        setUnsubscribeSuccess(res.message || 'You have been unsubscribed from church news updates.');
+      })
+      .catch((err: any) => {
+        setUnsubscribeError(err?.message || 'This unsubscribe link is invalid or has already been used.');
+      })
+      .finally(() => {
+        setUnsubscribing(false);
+      });
+  }, [location.search]);
 
   const publishedCmsNews = data.cms.newsItems.filter(
     item => item.is_published !== false && item.title.trim().length > 0
@@ -7577,19 +7614,45 @@ function NewsPage({ data }: { data: PublicChurchData }) {
     if (subscribing) return;
     setSubscribeError(null);
     setSubscribeSuccess(null);
+    if (!subscribeConsent) {
+      setSubscribeError('Please confirm consent to receive church news and updates by email.');
+      return;
+    }
     setSubscribing(true);
     try {
-      const res = await subscribeToChurchNews(subscribeEmail);
+      const res = await subscribeToChurchNews(subscribeEmail, {
+        consentConfirmed: true
+      });
       setSubscribeSuccess(
         res.already_subscribed
           ? `${res.masked_email} is already subscribed to church updates.`
           : `Subscribed! Church updates will be sent to ${res.masked_email}.`
       );
       setSubscribeEmail('');
+      setSubscribeConsent(false);
     } catch (err: any) {
       setSubscribeError(err?.message || 'Please enter a valid email address.');
     } finally {
       setSubscribing(false);
+    }
+  };
+
+  const handleUnsubscribe = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (unsubscribing) return;
+    setUnsubscribeError(null);
+    setUnsubscribeSuccess(null);
+    setUnsubscribing(true);
+    try {
+      const res = await unsubscribeFromChurchNews({ email: unsubscribeEmail });
+      setUnsubscribeSuccess(
+        res.message || 'If that email address was subscribed, email updates have been stopped.'
+      );
+      setUnsubscribeEmail('');
+    } catch (err: any) {
+      setUnsubscribeError(err?.message || 'Please enter a valid email address.');
+    } finally {
+      setUnsubscribing(false);
     }
   };
 
@@ -7937,6 +8000,16 @@ function NewsPage({ data }: { data: PublicChurchData }) {
                     {subscribing ? 'Saving...' : 'Subscribe'}
                   </button>
                 </div>
+                <label className="fhbc-news-consent-check">
+                  <input
+                    type="checkbox"
+                    checked={subscribeConsent}
+                    onChange={e => setSubscribeConsent(e.target.checked)}
+                  />
+                  <span>
+                    I consent to receive church news and announcements by email and can unsubscribe anytime.
+                  </span>
+                </label>
                 {subscribeError && (
                   <p className="fhbc-news-subscribe-feedback is-error" role="alert">
                     {subscribeError}
@@ -7948,6 +8021,48 @@ function NewsPage({ data }: { data: PublicChurchData }) {
                   </p>
                 )}
               </form>
+
+              <button
+                type="button"
+                className="fhbc-news-unsub-toggle"
+                aria-expanded={unsubscribeOpen}
+                onClick={() => {
+                  setUnsubscribeOpen(prev => !prev);
+                  setUnsubscribeError(null);
+                  setUnsubscribeSuccess(null);
+                }}
+              >
+                {unsubscribeOpen ? 'Hide unsubscribe option' : 'Already subscribed? Unsubscribe'}
+              </button>
+
+              {unsubscribeOpen && (
+                <form className="fhbc-news-unsub-panel" onSubmit={handleUnsubscribe} noValidate>
+                  <div className="fhbc-news-subscribe-row">
+                    <input
+                      type="email"
+                      required
+                      maxLength={160}
+                      value={unsubscribeEmail}
+                      onChange={e => setUnsubscribeEmail(e.target.value)}
+                      placeholder="Email to unsubscribe"
+                      aria-label="Email address to unsubscribe"
+                    />
+                    <button type="submit" disabled={unsubscribing}>
+                      {unsubscribing ? 'Updating...' : 'Unsubscribe'}
+                    </button>
+                  </div>
+                  {unsubscribeError && (
+                    <p className="fhbc-news-subscribe-feedback is-error" role="alert">
+                      {unsubscribeError}
+                    </p>
+                  )}
+                  {unsubscribeSuccess && (
+                    <p className="fhbc-news-subscribe-feedback is-success" role="status">
+                      {unsubscribeSuccess}
+                    </p>
+                  )}
+                </form>
+              )}
             </section>
           </aside>
         </div>
