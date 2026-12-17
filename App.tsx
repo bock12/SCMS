@@ -424,7 +424,7 @@ const Navbar = ({
               onRefresh={refreshNotifications}
             />
 
-            {import.meta.env.DEV && supabaseAuthEnabled && profile.primary_role === 'super_admin' && (
+            {false && import.meta.env.DEV && supabaseAuthEnabled && profile.primary_role === 'super_admin' && (
               <div className="flex flex-col items-end gap-1">
                 <button
                   type="button"
@@ -1082,7 +1082,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           </div>
         </div>}
 
-        {supabaseAuthEnabled && import.meta.env.DEV && (
+        {false && supabaseAuthEnabled && import.meta.env.DEV && (
           <div className="pt-3 border-t border-slate-100">
             <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-2 text-center">
               Development Supabase Demo Accounts
