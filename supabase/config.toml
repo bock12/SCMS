@@ -1,6 +1,6 @@
 # Supabase CLI project configuration for local development and deployment.
 # Replace project_id or pass --project-ref when linking to a hosted project.
-project_id = "scms-faithconnect"
+project_id = "fpzcwetpcwswhxmyeqzh"
 
 [api]
 enabled = true
@@ -20,8 +20,8 @@ port = 54323
 
 [auth]
 enabled = true
-site_url = "http://localhost:3000"
-additional_redirect_urls = ["http://127.0.0.1:3000", "http://localhost:4173"]
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://127.0.0.1:5173", "http://localhost:4173", "https://*.vercel.app/**"]
 jwt_expiry = 3600
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10
