@@ -2,7 +2,7 @@
 
 FaithConnect connects to **Supabase** by default through one unified browser client (`supabaseIntegration.ts` / `supabaseClient.ts` / `financeSupabaseClient.ts`). Every module — authentication, member directory, governance, events, attendance, ministries, cells, welfare, prayer wall, live broadcasting, public website CMS, storage, and finance — shares the same Supabase connection and authenticated session.
 
-Mock sample data is **never** loaded silently in the browser. When Supabase credentials are missing or invalid, the app displays a setup screen and fails closed on all database calls.
+The browser application is **live-Supabase-only**. Mock adapters are not selectable in browser builds; isolated test doubles are loaded only by automated unit tests. When Supabase credentials are missing or invalid, the app displays a setup screen and fails closed on all database calls.
 
 ---
 
@@ -84,7 +84,7 @@ Deploy functions from `supabase/functions/` with the Supabase CLI when using tho
 | `send-giving-receipt-email` | Send donation receipt confirmations for public giving. |
 | `livekit-stage-token` | Issue LiveKit WebRTC tokens for live broadcast stage rooms (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`). |
 | `livekit-webhook` | Receive LiveKit room lifecycle webhooks. |
-| `scms-dev-demo-accounts` | Optional dev-only helper for creating temporary demo users in a dedicated development project. |
+| `scms-dev-demo-accounts` | Retired endpoint; returns HTTP 410 and cannot create accounts. |
 
 ---
 
@@ -106,16 +106,9 @@ bun run build
 
 ---
 
-## 6. Optional Offline Mock Mode (UI Testing Only)
+## 6. Automated Test Doubles
 
-To launch the browser with isolated, in-browser `localStorage` sample data and 1-click demo accounts (used by automated Playwright tests):
-
-1. Set `VITE_SUPABASE_INTEGRATION=mock` in `.env.local`.
-2. Restart the dev server (or rebuild for preview).
-
-Remove or comment out `VITE_SUPABASE_INTEGRATION=mock` to return to live Supabase connectivity. The 560 KB mock adapter (`supabaseMockClient.ts`) is dynamically imported only when mock mode is explicitly active.
-
----
+The legacy mock adapter is retained only as an isolated automated-test fixture while the remaining test suite is migrated. Browser runtime configuration never reads a mock-mode flag and never imports the mock adapter. Production and development application sessions require the live Supabase URL and publishable key.
 
 ## 7. Notes on Remaining Local-Only Preferences & Legacy Modules
 
