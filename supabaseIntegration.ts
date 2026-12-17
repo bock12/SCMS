@@ -20,44 +20,32 @@ export {
 };
 
 /**
- * Single authoritative browser-side Supabase connection for SCMS.
- *
- * All modules (authentication, member directory, governance, events,
- * attendance, ministries, cells, welfare, broadcasting, public website CMS,
- * storage, and finance) share this exact client and Supabase Auth session.
- *
- * Only the public publishable (or legacy anon) key is accepted in the browser.
- * Authorization is enforced by Supabase Auth and PostgreSQL Row Level Security.
+ * SCMS has one runtime mode: the live Supabase project.
+ * Mock flags and automated-test detection are deliberately excluded from
+ * browser runtime configuration. Tests may still use isolated test doubles,
+ * but the application never imports or selects the browser mock database.
  */
 function readRuntimeEnv(): SupabaseEnvLike {
   const metaEnv = (import.meta as { env?: SupabaseEnvLike }).env;
-  if (metaEnv && typeof metaEnv === 'object') {
-    return metaEnv;
-  }
   const procEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
   return {
-    VITE_SUPABASE_URL: procEnv?.VITE_SUPABASE_URL,
-    VITE_SUPABASE_PUBLISHABLE_KEY: procEnv?.VITE_SUPABASE_PUBLISHABLE_KEY,
-    VITE_SUPABASE_ANON_KEY: procEnv?.VITE_SUPABASE_ANON_KEY,
-    VITE_SUPABASE_INTEGRATION: procEnv?.VITE_SUPABASE_INTEGRATION,
-    VITE_SUPABASE_MEMBER_INTEGRATION: procEnv?.VITE_SUPABASE_MEMBER_INTEGRATION,
-    VITE_SUPABASE_AUTH: procEnv?.VITE_SUPABASE_AUTH,
-    MODE: procEnv?.NODE_ENV
+    VITE_SUPABASE_URL: metaEnv?.VITE_SUPABASE_URL ?? procEnv?.VITE_SUPABASE_URL,
+    VITE_SUPABASE_PUBLISHABLE_KEY: metaEnv?.VITE_SUPABASE_PUBLISHABLE_KEY ?? procEnv?.VITE_SUPABASE_PUBLISHABLE_KEY,
+    VITE_SUPABASE_ANON_KEY: metaEnv?.VITE_SUPABASE_ANON_KEY ?? procEnv?.VITE_SUPABASE_ANON_KEY
   };
 }
 
-export const supabaseConnectionConfig: SupabaseConnectionConfig = resolveSupabaseConnectionConfig(readRuntimeEnv());
+export const supabaseConnectionConfig: SupabaseConnectionConfig = resolveSupabaseConnectionConfig(
+  readRuntimeEnv(),
+  { allowTestRuntimeMock: false, isTestRuntime: false }
+);
 
 export const databaseConnectionMode: DatabaseConnectionMode = supabaseConnectionConfig.mode;
 export const isSupabaseConfigured: boolean = supabaseConnectionConfig.isConfigured;
-export const isSupabaseMockMode: boolean = supabaseConnectionConfig.isMockMode;
+export const isSupabaseMockMode = false;
 export const isSupabaseUnconfigured: boolean = supabaseConnectionConfig.isUnconfigured;
 
-/**
- * Unified feature flags retained for backward compatibility across existing
- * services. All modules switch onto Supabase together — never split across
- * competing `finance` / `member` / `auth` flags.
- */
+/** All modules share one live Supabase Auth session and database client. */
 export const supabaseIntegrationEnabled: boolean = isSupabaseConfigured;
 export const supabaseAuthEnabled: boolean = isSupabaseConfigured;
 export const supabaseMemberIntegrationEnabled: boolean = isSupabaseConfigured;
@@ -66,7 +54,7 @@ if (supabaseConnectionConfig.issue === 'forbidden_secret_key') {
   console.error(supabaseConnectionConfig.issueMessage);
 }
 
-/** One shared real Supabase client when valid credentials are configured. */
+/** One shared real Supabase client for the entire application. */
 export const supabaseDataClient: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseConnectionConfig.url, supabaseConnectionConfig.publishableKey, {
       auth: {
@@ -79,6 +67,10 @@ export const supabaseDataClient: SupabaseClient | null = isSupabaseConfigured
     })
   : null;
 
+const unavailableClient = createUnconfiguredSupabaseClient(
+  supabaseConnectionConfig.issueMessage || DEFAULT_UNCONFIGURED_MESSAGE
+);
+
 export function requireSupabaseDataClient(): SupabaseClient {
   if (!supabaseDataClient) {
     throw new Error(supabaseConnectionConfig.issueMessage || DEFAULT_UNCONFIGURED_MESSAGE);
@@ -86,10 +78,11 @@ export function requireSupabaseDataClient(): SupabaseClient {
   return supabaseDataClient;
 }
 
-export function resolveDataClient<T>(fallbackClient: T): T {
-  return (supabaseDataClient ?? fallbackClient) as T;
+/** Never fall back to browser-local or demo data when the live connection is absent. */
+export function resolveDataClient<T>(_fallbackClient: T): T {
+  return (supabaseDataClient ?? unavailableClient) as T;
 }
 
-export function resolveMemberDataClient<T>(fallbackClient: T): T {
-  return (supabaseDataClient ?? fallbackClient) as T;
+export function resolveMemberDataClient<T>(_fallbackClient: T): T {
+  return (supabaseDataClient ?? unavailableClient) as T;
 }
