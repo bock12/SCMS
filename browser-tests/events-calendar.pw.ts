@@ -119,7 +119,45 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
 
     // 1. Outside geofence (~1.9 km north of Grace Cathedral) must be blocked cleanly.
     await context.setGeolocation({ latitude: 40.73, longitude: -74.006, accuracy: 8 });
-    await page.getByRole('button', { name: 'GPS Check-In', exact: true }).click();
+    const gpsButton = page.getByRole('button', { name: 'GPS Check-In', exact: true });
+    console.log('GPS native-input diagnostic', await gpsButton.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const stack = document.elementsFromPoint(x, y).slice(0, 12).map(element => {
+        const style = getComputedStyle(element);
+        const bounds = element.getBoundingClientRect();
+        return {
+          tag: element.tagName,
+          id: (element as HTMLElement).id,
+          className: typeof (element as HTMLElement).className === 'string' ? (element as HTMLElement).className : '',
+          role: element.getAttribute('role'),
+          pointerEvents: style.pointerEvents,
+          position: style.position,
+          zIndex: style.zIndex,
+          rect: [bounds.left, bounds.top, bounds.right, bounds.bottom]
+        };
+      });
+      const ancestors = [];
+      let node: HTMLElement | null = button as HTMLElement;
+      while (node && ancestors.length < 12) {
+        const style = getComputedStyle(node);
+        const bounds = node.getBoundingClientRect();
+        ancestors.push({
+          tag: node.tagName,
+          id: node.id,
+          className: typeof node.className === 'string' ? node.className : '',
+          pointerEvents: style.pointerEvents,
+          position: style.position,
+          transform: style.transform,
+          contain: style.contain,
+          rect: [bounds.left, bounds.top, bounds.right, bounds.bottom]
+        });
+        node = node.parentElement;
+      }
+      return { viewport: [innerWidth, innerHeight], dpr: devicePixelRatio, button: [rect.left, rect.top, rect.right, rect.bottom], hitStack: stack, ancestors };
+    }));
+    await gpsButton.click();
     await expect(page.getByText('Check-In Blocked — Outside Church Premises')).toBeVisible();
 
     // 2. Poor GPS accuracy (> 100m) must fail closed on retry.
