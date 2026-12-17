@@ -200,18 +200,50 @@ export const GeofenceD3Map: React.FC<GeofenceD3MapProps> = ({
     // Zoomable map layer
     const mapLayer = svg.append('g').attr('class', 'geofence-zoom-layer');
 
-    // Geographic graticule clipped nicely inside view
-    const graticuleStep = isFarOutside && focusMode === 'both' ? 0.02 : 0.002;
-    const graticule = d3.geoGraticule().step([graticuleStep, graticuleStep]);
-    mapLayer
-      .append('path')
-      .datum(graticule())
-      .attr('d', pathGenerator)
-      .attr('fill', 'none')
-      .attr('stroke', '#cbd5e1')
-      .attr('stroke-width', 0.6)
-      .attr('stroke-dasharray', '2,4')
-      .attr('opacity', 0.65);
+    // Geographic graticule bounded to the visible viewport (with pan margin)
+    // so fine steps never tessellate the entire globe and block the main thread.
+    const topLeft = projection.invert?.([-width * 0.5, -height * 0.5]);
+    const bottomRight = projection.invert?.([width * 1.5, height * 1.5]);
+    if (
+      topLeft &&
+      bottomRight &&
+      Number.isFinite(topLeft[0]) &&
+      Number.isFinite(topLeft[1]) &&
+      Number.isFinite(bottomRight[0]) &&
+      Number.isFinite(bottomRight[1])
+    ) {
+      const minLng = Math.max(-180, Math.min(topLeft[0], bottomRight[0]));
+      const maxLng = Math.min(180, Math.max(topLeft[0], bottomRight[0]));
+      const minLat = Math.max(-85, Math.min(topLeft[1], bottomRight[1]));
+      const maxLat = Math.min(85, Math.max(topLeft[1], bottomRight[1]));
+      const lngSpan = maxLng - minLng;
+      const latSpan = maxLat - minLat;
+
+      if (lngSpan > 0 && latSpan > 0) {
+        const niceSteps = [0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30];
+        const maxSpan = Math.max(lngSpan, latSpan);
+        const preferredStep = isFarOutside && focusMode === 'both' ? 0.02 : 0.002;
+        const graticuleStep =
+          niceSteps.find(step => step >= Math.max(preferredStep, maxSpan / 24)) ?? 30;
+        const graticule = d3
+          .geoGraticule()
+          .extent([
+            [minLng, minLat],
+            [maxLng, maxLat]
+          ])
+          .step([graticuleStep, graticuleStep])
+          .precision(Math.max(graticuleStep, maxSpan / 12));
+        mapLayer
+          .append('path')
+          .datum(graticule())
+          .attr('d', pathGenerator)
+          .attr('fill', 'none')
+          .attr('stroke', '#cbd5e1')
+          .attr('stroke-width', 0.6)
+          .attr('stroke-dasharray', '2,4')
+          .attr('opacity', 0.65);
+      }
+    }
 
     // Outer reference ring (soft guide)
     mapLayer
