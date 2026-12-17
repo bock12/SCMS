@@ -41,8 +41,7 @@ jobs:
         run: npx playwright test browser-tests/public-website.pw.ts
         env:
           CI: 'true'
-          VITE_SUPABASE_INTEGRATION: 'mock'
-
+          
       - name: Upload Playwright diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4
