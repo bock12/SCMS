@@ -68,6 +68,10 @@ $preflight$;
 -- Convert the fixture actor to a pastor with an explicit branch assignment.
 -- This verifies Member Directory reads do not depend on church-wide access.
 RESET ROLE;
+UPDATE public.profiles
+SET branch_id = current_setting('scms.mem_int_003_branch_id')::uuid
+WHERE id = current_setting('scms.mem_int_003_actor_profile_id')::uuid;
+
 UPDATE public.profile_role_assignments
 SET is_active = false
 WHERE profile_id = current_setting('scms.mem_int_003_actor_profile_id')::uuid

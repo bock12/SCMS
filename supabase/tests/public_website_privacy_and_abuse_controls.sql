@@ -290,18 +290,17 @@ BEGIN
 
   -- WEB-PRIV-03: Public giving recognition defaults to false (excluded from recent donors)
   v_gift_res := public.submit_public_giving_donation(
-    'Quiet Steward',
-    'quiet.steward@example.invalid',
-    65,
-    'USD',
-    'Sunday Offering',
-    'card',
-    NULL,
-    'e4000000-0000-4000-8000-000000000002'::uuid,
-    NULL,
-    DEFAULT,
-    NULL,
-    'pg-gift-01'
+    p_donor_name => 'Quiet Steward',
+    p_donor_email => 'quiet.steward@example.invalid',
+    p_amount => 65,
+    p_currency_code => 'USD',
+    p_fund_name => 'Sunday Offering',
+    p_payment_method => 'card',
+    p_payment_reference => NULL,
+    p_branch_id => 'e4000000-0000-4000-8000-000000000002'::uuid,
+    p_donor_phone => NULL,
+    p_note => NULL,
+    p_idempotency_key => 'pg-gift-01'
   );
   IF (v_gift_res->>'is_public_recognition')::boolean IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'Giving default recognition must be false.';
@@ -391,7 +390,10 @@ BEGIN
       NULL
     );
     RAISE EXCEPTION '6th contact submission within 15 minutes was not rate-limited.';
-  EXCEPTION WHEN raise_exception THEN NULL;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'Too many requests%' THEN
+      RAISE;
+    END IF;
   END;
 
   -- Store token hash verification in privileged check after role reset
@@ -493,7 +495,8 @@ BEGIN
 
   -- Authorized branch pastor CAN list, assign self/steward, and update pastoral_confidential inquiry
   PERFORM set_config('request.jwt.claim.sub', 'e4000000-0000-4000-8000-000000000021', true);
-  v_rows_check: BEGIN
+  <<v_rows_check>>
+  BEGIN
     IF NOT EXISTS (
       SELECT 1 FROM jsonb_array_elements(public.list_public_contact_inquiries(NULL, NULL, NULL)) elem
       WHERE (elem->>'id')::uuid = v_prayer_id

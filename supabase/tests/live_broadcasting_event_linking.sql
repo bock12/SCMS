@@ -1,7 +1,7 @@
 -- Phase 1 / Task 3 regression verification for linking broadcasts to Events & Programs:
--- verifies save_church_stream 13-arg RPC hardening, valid same-branch and church-wide
+-- verifies save_church_stream 15-arg RPC hardening, valid same-branch and church-wide
 -- event linkage, branch mismatch rejection, cancelled event rejection, occurrence date
--- checks, standalone preservation, unlinking back to standalone, and 11-arg compat.
+-- checks, standalone preservation, unlinking back to standalone, and 11/13-arg compat.
 
 BEGIN;
 
@@ -17,17 +17,18 @@ DECLARE
   v_event_b uuid := 'd4000000-0000-4000-8000-000000000002';
   v_event_cancelled uuid := 'd4000000-0000-4000-8000-000000000003';
   v_event_church uuid := 'd4000000-0000-4000-8000-000000000004';
-  v_sig text := 'public.save_church_stream(uuid, uuid, text, text, text, text, text, text, text, text, timestamp with time zone, uuid, date)';
-  v_old_sig text := 'public.save_church_stream(uuid, uuid, text, text, text, text, text, text, text, text, timestamp with time zone)';
+  v_sig text := 'public.save_church_stream(uuid, uuid, text, text, text, text, text, text, text, text, timestamp with time zone, uuid, date, boolean, boolean)';
+  v_old_11_sig text := 'public.save_church_stream(uuid, uuid, text, text, text, text, text, text, text, text, timestamp with time zone)';
+  v_old_13_sig text := 'public.save_church_stream(uuid, uuid, text, text, text, text, text, text, text, text, timestamp with time zone, uuid, date)';
   v_stream public.streams;
 BEGIN
-  -- 1. Verify old 11-arg overload was replaced cleanly and 13-arg RPC is properly hardened.
-  IF to_regprocedure(v_old_sig) IS NOT NULL THEN
-    RAISE EXCEPTION 'Legacy 11-argument save_church_stream overload must be dropped to avoid PostgREST ambiguity.';
+  -- 1. Verify legacy 11- and 13-arg overloads were replaced cleanly and 15-arg RPC is properly hardened.
+  IF to_regprocedure(v_old_11_sig) IS NOT NULL OR to_regprocedure(v_old_13_sig) IS NOT NULL THEN
+    RAISE EXCEPTION 'Legacy 11- or 13-argument save_church_stream overload must be dropped to avoid PostgREST ambiguity.';
   END IF;
 
   IF to_regprocedure(v_sig) IS NULL THEN
-    RAISE EXCEPTION 'Updated 13-argument save_church_stream function is missing.';
+    RAISE EXCEPTION 'Updated 15-argument save_church_stream function is missing.';
   END IF;
 
   IF NOT has_function_privilege('authenticated', v_sig, 'EXECUTE')

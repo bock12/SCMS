@@ -173,6 +173,11 @@ BEGIN
 
   INSERT INTO public.profiles (id, auth_user_id, branch_id, first_name, last_name, portal_access_status)
   VALUES (v_profile, v_auth_user, v_branch_active, 'Branch', 'Member', 'active');
+
+  INSERT INTO public.profile_role_assignments (profile_id, role_id, scope_type, branch_id, is_active)
+  SELECT v_profile, r.id, 'branch', v_branch_active, true
+  FROM public.roles r
+  WHERE r.name = 'member';
 END;
 $fixtures$;
 

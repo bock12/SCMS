@@ -32,12 +32,16 @@ on:
       - "supabase/migrations/20261122000100_add_district_scoped_finance_ownership.sql"
       - "supabase/migrations/20261122000200_add_scoped_finance_configuration_read_api.sql"
       - "supabase/migrations/20261122000300_add_scoped_finance_resource_write_api.sql"
+      - "supabase/migrations/20261122000400_get_authorized_finance_scopes.sql"
+      - "supabase/migrations/20261122000500_add_scoped_finance_approval_policy_writer.sql"
+      - "supabase/migrations/20261123000100_add_private_finance_document_attachments.sql"
       - "supabase/migrations/20261123131354_scope_aware_finance_transactions_and_journals.sql"
       - "supabase/migrations/20261124100331_require_distinct_finance_approval_levels.sql"
       - "supabase/migrations/20261125193500_create_secure_internal_financial_transfers.sql"
       - "supabase/migrations/20261125210000_finance_transfer_reconciliation_and_consolidation.sql"
       - "supabase/migrations/20261130000100_add_scoped_event_budget_listing.sql"
       - "supabase/migrations/20261130000200_harden_event_budget_scope_and_decisions.sql"
+      - "supabase/migrations/20261130100000_include_transfer_policies_in_scoped_configuration.sql"
       - "supabase/migrations/20261201000100_add_secure_member_giving_submissions.sql"
       - "supabase/migrations/20261201000200_align_receipt_approval_policy_behavior.sql"
       - "supabase/migrations/20261124014219_add_secure_member_directory_write_api.sql"
@@ -80,9 +84,13 @@ on:
       - "supabase/migrations/20261204000100_mem_02_directory_self_service_and_pagination.sql"
       - "supabase/migrations/20261205000100_mem_03_membership_lifecycle_and_audit.sql"
       - "supabase/migrations/20261205000200_mem_04_portal_access_hardening.sql"
+      - "supabase/migrations/20261205000300_mem_05_directory_branch_isolation.sql"
       - "supabase/migrations/20261206000100_branch_gps_locations.sql"
       - "supabase/migrations/20261208000100_branch_pages_and_event_levels.sql"
       - "supabase/migrations/20261208000200_public_events_anon_read.sql"
+      - "supabase/migrations/20261208000300_public_media_centre_broadcasts.sql"
+      - "supabase/migrations/20261209000100_public_media_chat_prayer.sql"
+      - "supabase/migrations/20261209000300_stream_chat_prayer_toggles.sql"
       - "supabase/migrations/20261210000100_public_event_rsvp_and_branch_pastor.sql"
       - "supabase/migrations/20261210000200_public_contact_inquiries.sql"
       - "supabase/migrations/20261210000300_public_giving_donations.sql"
@@ -1408,6 +1416,9 @@ jobs:
 
       - name: Apply MEM-04 portal access lifecycle and resend hardening
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205000200_mem_04_portal_access_hardening.sql
+
+      - name: Apply MEM-05 strict branch-scoped member directory isolation and super_admin helper
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205000300_mem_05_directory_branch_isolation.sql
 
       - name: Apply branch GPS locations schema and RPC updates
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206000100_branch_gps_locations.sql

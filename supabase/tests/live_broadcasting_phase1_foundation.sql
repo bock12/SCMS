@@ -483,6 +483,7 @@ END;
 $admin_stream_regression$;
 
 -- Verify anon cannot read private.stream_credentials or prayer/stage/destination tables.
+RESET ROLE;
 SET LOCAL ROLE anon;
 DO $anon_negative_checks$
 BEGIN
