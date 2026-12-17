@@ -3,6 +3,7 @@ import {
   DEFAULT_UNCONFIGURED_MESSAGE,
   createUnconfiguredSupabaseClient,
   isSupabaseConfigured,
+  isSupabaseMockMode,
   supabaseConnectionConfig,
   supabaseDataClient
 } from './supabaseIntegration';
@@ -14,6 +15,17 @@ type MockMemberAuditParams = {
   branchId?: string | null;
   details: Record<string, any>;
 };
+
+type MockSupabaseModule = {
+  mockSupabaseClient: any;
+  recordMockMemberAuditLog: (params: MockMemberAuditParams) => void;
+  resetLocalDatabase: () => void;
+};
+
+/** The mock adapter is loaded only by automated tests, never by browser runtime. */
+const mockModule: MockSupabaseModule | null = isSupabaseMockMode
+  ? ((await import('./supabaseMockClient')) as MockSupabaseModule)
+  : null;
 
 export type AppSupabaseClient = SupabaseClient & {
   auth: SupabaseClient['auth'] & {
@@ -35,9 +47,10 @@ export type AppSupabaseClient = SupabaseClient & {
   };
 };
 
-/** Shared live Supabase client. Missing credentials fail closed. */
+/** Shared live Supabase client; unconfigured browser sessions fail closed. */
 export const supabase: AppSupabaseClient = (
   supabaseDataClient ??
+  mockModule?.mockSupabaseClient ??
   createUnconfiguredSupabaseClient(
     supabaseConnectionConfig.issueMessage || DEFAULT_UNCONFIGURED_MESSAGE
   )
@@ -45,12 +58,12 @@ export const supabase: AppSupabaseClient = (
 
 export const isConfigured: boolean = isSupabaseConfigured;
 
-/** Legacy call-site compatibility: mock-only audit writes are no longer supported. */
-export function recordMockMemberAuditLog(_params: MockMemberAuditParams): void {
-  // Intentionally empty. All audit writes must use the database-backed audit API.
+/** Legacy test compatibility; production audit writes use database-backed APIs. */
+export function recordMockMemberAuditLog(params: MockMemberAuditParams): void {
+  mockModule?.recordMockMemberAuditLog(params);
 }
 
-/** Legacy call-site compatibility: browser-local database resets are not supported. */
+/** Legacy test compatibility; production church data is never stored in the browser. */
 export function resetLocalDatabase(): void {
-  // Intentionally empty. SCMS data is stored only in Supabase.
+  mockModule?.resetLocalDatabase();
 }
