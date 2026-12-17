@@ -3,7 +3,6 @@ import {
   DEFAULT_UNCONFIGURED_MESSAGE,
   createUnconfiguredSupabaseClient,
   isSupabaseConfigured,
-  isSupabaseMockMode,
   supabaseConnectionConfig,
   supabaseDataClient
 } from './supabaseIntegration';
@@ -15,21 +14,6 @@ type MockMemberAuditParams = {
   branchId?: string | null;
   details: Record<string, any>;
 };
-
-type MockSupabaseModule = {
-  mockSupabaseClient: any;
-  recordMockMemberAuditLog: (params: MockMemberAuditParams) => void;
-  resetLocalDatabase: () => void;
-};
-
-/**
- * The 11k-line in-browser mock adapter is loaded ONLY when mock mode is
- * explicitly requested (`VITE_SUPABASE_INTEGRATION=mock`) or inside automated
- * unit tests. Live Supabase sessions never import or execute mock data.
- */
-const mockModule: MockSupabaseModule | null = isSupabaseMockMode
-  ? ((await import('./supabaseMockClient')) as MockSupabaseModule)
-  : null;
 
 export type AppSupabaseClient = SupabaseClient & {
   auth: SupabaseClient['auth'] & {
@@ -51,32 +35,22 @@ export type AppSupabaseClient = SupabaseClient & {
   };
 };
 
-/**
- * Single shared database & auth client used across the entire application.
- * - `supabase` mode: real `@supabase/supabase-js` client from `supabaseIntegration.ts`.
- * - `mock` mode: isolated in-browser mock adapter (`supabaseMockClient.ts`).
- * - `unconfigured` mode: fail-closed stub returning `SUPABASE_NOT_CONFIGURED` errors.
- */
+/** Shared live Supabase client. Missing credentials fail closed. */
 export const supabase: AppSupabaseClient = (
-  isSupabaseConfigured && supabaseDataClient
-    ? supabaseDataClient
-    : mockModule
-      ? mockModule.mockSupabaseClient
-      : createUnconfiguredSupabaseClient(
-          supabaseConnectionConfig.issueMessage || DEFAULT_UNCONFIGURED_MESSAGE
-        )
+  supabaseDataClient ??
+  createUnconfiguredSupabaseClient(
+    supabaseConnectionConfig.issueMessage || DEFAULT_UNCONFIGURED_MESSAGE
+  )
 ) as AppSupabaseClient;
 
 export const isConfigured: boolean = isSupabaseConfigured;
 
-/** Writes a mock-only audit entry; strictly a no-op outside mock mode. */
-export function recordMockMemberAuditLog(params: MockMemberAuditParams): void {
-  if (!mockModule) return;
-  mockModule.recordMockMemberAuditLog(params);
+/** Legacy call-site compatibility: mock-only audit writes are no longer supported. */
+export function recordMockMemberAuditLog(_params: MockMemberAuditParams): void {
+  // Intentionally empty. All audit writes must use the database-backed audit API.
 }
 
-/** Resets browser-local mock data; strictly a no-op outside mock mode. */
+/** Legacy call-site compatibility: browser-local database resets are not supported. */
 export function resetLocalDatabase(): void {
-  if (!mockModule) return;
-  mockModule.resetLocalDatabase();
+  // Intentionally empty. SCMS data is stored only in Supabase.
 }
