@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   events-browser:
-    name: Events and Calendar mock browser acceptance
+    name: Events and Calendar test-mode browser acceptance
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -41,8 +41,7 @@ jobs:
         run: npx playwright test browser-tests/events-calendar.pw.ts browser-tests/attendance-workflow.pw.ts browser-tests/ministries-cells.pw.ts
         env:
           CI: 'true'
-          VITE_SUPABASE_INTEGRATION: 'mock'
-
+          
       - name: Upload Playwright diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4
