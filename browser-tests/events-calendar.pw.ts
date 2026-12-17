@@ -119,9 +119,6 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
 
     // 1. Outside geofence (~1.9 km north of Grace Cathedral) must be blocked cleanly.
     await context.setGeolocation({ latitude: 40.73, longitude: -74.006, accuracy: 8 });
-    // Diagnostic experiment: remove the embedded map iframe to test whether its
-    // composited browsing surface is intercepting native pointer input.
-    await page.locator('iframe').evaluateAll(frames => frames.forEach(frame => frame.remove()));
     await page.getByRole('button', { name: 'GPS Check-In', exact: true }).click();
     await expect(page.getByText('Check-In Blocked — Outside Church Premises')).toBeVisible();
 
@@ -248,8 +245,6 @@ test.describe('SCMS Events & Calendar browser acceptance', () => {
     await context.setGeolocation({ latitude: 40.7128, longitude: -74.006, accuracy: 5 });
     await page.goto(memberDeepLink);
     await expect(page.getByRole('button', { name: 'GPS Check-In', exact: true })).toBeVisible();
-    // Diagnostic experiment matching the event-detail GPS test above.
-    await page.locator('iframe').evaluateAll(frames => frames.forEach(frame => frame.remove()));
     await page.getByRole('button', { name: 'GPS Check-In', exact: true }).click();
     await expect(page.getByText('Presence Confirmed — Checked In')).toBeVisible({ timeout: 10_000 });
     await expect(page).not.toHaveURL(/checkin_token=/);
