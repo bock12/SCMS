@@ -715,6 +715,9 @@ export async function registerUnifiedMember(
     return { profile: savedProfile };
   }
 
+  if (!supabase.auth.provisionPortalAccess) {
+    throw new Error('Portal access provisioning requires an active Supabase connection or mock mode.');
+  }
   const { data: inviteData, error: inviteError } = await supabase.auth.provisionPortalAccess({
     profileId: savedProfile.id,
     email,
@@ -1229,6 +1232,9 @@ export async function updatePortalAccountStatus(
     throw new Error('This member has no linked portal account to suspend.');
   }
   if (portalStatus === 'archived') {
+    if (!supabase.auth.revokePortalAccess) {
+      throw new Error('Portal access revocation requires an active Supabase connection or mock mode.');
+    }
     await supabase.auth.revokePortalAccess(personId);
     const { data, error } = await supabase.from('profiles').select('*').eq('id', personId).single();
     if (error) throw error;
@@ -1318,6 +1324,9 @@ export async function enablePortalAccess(
     await assertUniqueContactDetails(email, '', personId);
   }
 
+  if (!supabase.auth.provisionPortalAccess) {
+    throw new Error('Portal access provisioning requires an active Supabase connection or mock mode.');
+  }
   const { data: inviteData, error: inviteError } = await supabase.auth.provisionPortalAccess({
     profileId: personId,
     email,
@@ -1408,6 +1417,9 @@ export async function resendPortalInvitation(
     await assertUniqueContactDetails(targetEmail, '', personId);
   }
 
+  if (!supabase.auth.provisionPortalAccess) {
+    throw new Error('Portal access provisioning requires an active Supabase connection or mock mode.');
+  }
   const { data: inviteData, error: inviteError } = await supabase.auth.provisionPortalAccess({
     profileId: personId,
     email: targetEmail,
@@ -1535,6 +1547,9 @@ export async function disablePortalAccess(personId: string): Promise<Profile> {
   if (lookupError) throw lookupError;
   if (!existing || existing.record_status === 'archived' || existing.membership_status === 'archived') {
     throw new Error('The active member directory record was not found.');
+  }
+  if (!supabase.auth.revokePortalAccess) {
+    throw new Error('Portal access revocation requires an active Supabase connection or mock mode.');
   }
   await supabase.auth.revokePortalAccess(personId);
   const { data, error } = await supabase

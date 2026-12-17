@@ -1,22 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { supabase as mockSupabase } from './supabaseClient';
+import { supabase } from './supabaseClient';
 import {
   isSupabaseConfigured,
-  supabaseDataClient
+  isSupabaseMockMode
 } from './supabaseIntegration';
 
-const integrationMode = (import.meta.env.VITE_SUPABASE_INTEGRATION || '').trim().toLowerCase();
-const integrationEnabled = integrationMode === 'finance';
-
-export const isFinanceSupabaseConfigured = Boolean(
-  isSupabaseConfigured && integrationEnabled && supabaseDataClient
-);
-export const isFinanceSupabaseMockMode = integrationMode === 'mock';
-
 /**
- * Finance and future migrated modules share the same real Supabase client.
- * The mock adapter is retained only for explicitly selected mock development.
+ * Finance shares the exact same Supabase connection and Auth session as every
+ * other SCMS module. When Supabase is unconfigured, the underlying client fails
+ * closed instead of serving mock data.
  */
-export const financeSupabase: SupabaseClient = isFinanceSupabaseConfigured
-  ? supabaseDataClient as SupabaseClient
-  : mockSupabase as unknown as SupabaseClient;
+export const isFinanceSupabaseConfigured: boolean = isSupabaseConfigured;
+export const isFinanceSupabaseMockMode: boolean = isSupabaseMockMode;
+export const financeSupabase: SupabaseClient = supabase as unknown as SupabaseClient;

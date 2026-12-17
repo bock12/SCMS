@@ -1,7 +1,9 @@
 import type { EventSurvey, EventSurveyQuestion, EventSurveyResponse, EventRegistration, ChurchEvent, Profile } from './types';
 import { supabase } from './supabaseClient';
+import { isSupabaseConfigured } from './supabaseIntegration';
 import type { EventSurveyWithQuestions } from './eventSurveyService';
 import { submitEventSurveyResponse } from './eventSurveyService';
+import { submitAuthenticatedMemberSurvey } from './onlineSurveyService';
 import { isMemberEligibleForSurvey } from './eventSurveyEligibility';
 
 export interface MemberEventSurvey extends EventSurveyWithQuestions {
@@ -11,7 +13,29 @@ export interface MemberEventSurvey extends EventSurveyWithQuestions {
 }
 
 async function resolveActiveMemberProfile(profileOrAuthId: string): Promise<Profile | null> {
-  if (!profileOrAuthId.trim()) return null;
+  const targetId = profileOrAuthId.trim();
+  if (!targetId) return null;
+
+  if (isSupabaseConfigured) {
+    const { data: byId, error: byIdError } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', targetId)
+      .maybeSingle();
+    if (byIdError) throw byIdError;
+    let candidate = byId as Profile | null;
+    if (!candidate) {
+      const { data: byAuth, error: byAuthError } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('auth_user_id', targetId)
+        .maybeSingle();
+      if (byAuthError) throw byAuthError;
+      candidate = byAuth as Profile | null;
+    }
+    if (!candidate || (candidate.membership_status || 'active') !== 'active') return null;
+    return candidate;
+  }
 
   const { data: profiles, error } = await supabase
     .from('profiles')
@@ -20,7 +44,7 @@ async function resolveActiveMemberProfile(profileOrAuthId: string): Promise<Prof
 
   const matched = ((profiles || []) as Profile[]).find(
     person =>
-      (person.id === profileOrAuthId || person.auth_user_id === profileOrAuthId) &&
+      (person.id === targetId || person.auth_user_id === targetId) &&
       (person.membership_status || 'active') === 'active'
   );
   return matched || null;
@@ -80,6 +104,9 @@ export async function submitMemberEventSurvey(
   surveyId: string,
   answers: Array<{ question_id: string; answer_value: string | number | boolean | string[] }>
 ): Promise<EventSurveyResponse> {
+  if (isSupabaseConfigured) {
+    return submitAuthenticatedMemberSurvey(surveyId, answers);
+  }
   const member = await resolveActiveMemberProfile(profileId);
   if (!member) throw new Error('Your account is not linked to an active member record.');
   return submitEventSurveyResponse(surveyId, member.id, answers);

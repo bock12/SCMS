@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient';
-import { supabaseDataClient, supabaseMemberIntegrationEnabled } from './supabaseIntegration';
+import { isSupabaseMockMode, supabaseDataClient, supabaseMemberIntegrationEnabled } from './supabaseIntegration';
 
 export const PUBLIC_GIVING_UPDATED_EVENT = 'church_public_giving_updated';
 
@@ -233,7 +233,7 @@ export async function triggerGivingReceiptEmail(
     };
   }
 
-  if (!(supabaseMemberIntegrationEnabled && supabaseDataClient)) {
+  if (isSupabaseMockMode) {
     return {
       ok: false,
       emailStatus: 'demo_mode',
@@ -241,6 +241,15 @@ export async function triggerGivingReceiptEmail(
       message: maskedEmail
         ? `Preview mode: your gift receipt for ${maskedEmail} is saved locally and ready to download. Configure Supabase with an email provider key to dispatch live emails.`
         : 'Preview mode: your gift receipt is saved locally and ready to download.'
+    };
+  }
+
+  if (!(supabaseMemberIntegrationEnabled && supabaseDataClient)) {
+    return {
+      ok: false,
+      emailStatus: 'failed',
+      maskedEmail,
+      message: 'Supabase is not configured. Configure the database connection before sending giving receipt emails.'
     };
   }
 

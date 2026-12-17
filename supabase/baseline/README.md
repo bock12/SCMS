@@ -1,8 +1,8 @@
 # Canonical fresh-install baseline
 
-**Status: draft generator; inactive; not approved for deployment.**
+**Complete fresh-install bundle:** Run `bun scripts/build-supabase-fresh-install.mjs` to generate `supabase/baseline/full_schema_install.sql` and `supabase/baseline/migration-manifest.json` (which combine the 22-migration baseline below with all ordered post-baseline migrations and the `on_auth_user_created` trigger). See `SETUP.md` and `first-admin-bootstrap.template.sql` for step-by-step Supabase setup.
 
-This directory is reserved for a clean SCMS fresh-install baseline. The generated SQL is intentionally kept outside `supabase/migrations` so it cannot be applied automatically by the Supabase CLI.
+This directory holds SCMS fresh-install SQL artifacts. Generated SQL is intentionally kept outside `supabase/migrations` so it cannot be applied automatically by the Supabase CLI.
 
 ## Generate
 

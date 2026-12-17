@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient';
 import {
+  isSupabaseMockMode,
   supabaseAuthEnabled,
   supabaseDataClient,
   supabaseMemberIntegrationEnabled
@@ -535,32 +536,37 @@ export async function uploadCmsAudioFile(
 
   if (supabaseAuthEnabled && supabaseDataClient) {
     const sessionRes = await supabaseDataClient.auth.getSession();
-    if (sessionRes.data?.session) {
-      const safeExt = (fileName.match(/\.([a-z0-9]{2,5})$/i)?.[1] || 'mp3').toLowerCase();
-      const objectPath = `sermons/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
-      const uploadRes = await supabaseDataClient.storage
-        .from(PUBLIC_AUDIO_STORAGE_BUCKET)
-        .upload(objectPath, file, {
-          contentType: mime || 'audio/mpeg',
-          upsert: false
-        });
-      if (uploadRes.error) {
-        throw new Error(uploadRes.error.message || 'Unable to upload audio file to church storage.');
-      }
-      const { data: urlData } = supabaseDataClient.storage
-        .from(PUBLIC_AUDIO_STORAGE_BUCKET)
-        .getPublicUrl(objectPath);
-      const publicUrl = sanitizeCmsMediaUrl(urlData?.publicUrl || '');
-      if (!publicUrl) {
-        throw new Error('Audio uploaded, but its public playback URL could not be resolved.');
-      }
-      return {
-        url: publicUrl,
-        duration,
-        fileSizeBytes: file.size,
-        storageMode: 'supabase'
-      };
+    if (!sessionRes.data?.session) {
+      throw new Error('Sign in with an authorized account to upload sermon audio to church storage.');
     }
+    const safeExt = (fileName.match(/\.([a-z0-9]{2,5})$/i)?.[1] || 'mp3').toLowerCase();
+    const objectPath = `sermons/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+    const uploadRes = await supabaseDataClient.storage
+      .from(PUBLIC_AUDIO_STORAGE_BUCKET)
+      .upload(objectPath, file, {
+        contentType: mime || 'audio/mpeg',
+        upsert: false
+      });
+    if (uploadRes.error) {
+      throw new Error(uploadRes.error.message || 'Unable to upload audio file to church storage.');
+    }
+    const { data: urlData } = supabaseDataClient.storage
+      .from(PUBLIC_AUDIO_STORAGE_BUCKET)
+      .getPublicUrl(objectPath);
+    const publicUrl = sanitizeCmsMediaUrl(urlData?.publicUrl || '');
+    if (!publicUrl) {
+      throw new Error('Audio uploaded, but its public playback URL could not be resolved.');
+    }
+    return {
+      url: publicUrl,
+      duration,
+      fileSizeBytes: file.size,
+      storageMode: 'supabase'
+    };
+  }
+
+  if (!isSupabaseMockMode) {
+    throw new Error('Supabase is not configured. Configure the database connection before uploading sermon audio.');
   }
 
   const rawDataUrl = await new Promise<string>((resolve, reject) => {

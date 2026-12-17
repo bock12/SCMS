@@ -9,7 +9,16 @@ import {
   Printer, Upload, UserCheck, UserPlus, UserMinus, Trash2, Edit, Eye, Key, QrCode, Landmark, ShoppingCart, FileCode, CreditCard, Camera, ArrowRightLeft, ExternalLink, WifiOff, Globe, Mail
 } from 'lucide-react';
 import { supabase, resetLocalDatabase } from './supabaseClient';
-import { resolveMemberDataClient, supabaseAuthEnabled, supabaseDataClient, supabaseIntegrationEnabled } from './supabaseIntegration';
+import {
+  isSupabaseConfigured,
+  isSupabaseMockMode,
+  isSupabaseUnconfigured,
+  resolveMemberDataClient,
+  supabaseAuthEnabled,
+  supabaseDataClient,
+  supabaseIntegrationEnabled
+} from './supabaseIntegration';
+import { SupabaseConfigurationGate } from './SupabaseConfigurationGate';
 import { getMemberTransfers } from './memberTransferService';
 import type { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamRecording, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, GivingConfig, DepartmentRequisition, RequisitionItem, MembershipStatus, PortalAccountStatus, AppRole } from './types';
 import AdminDashboard, { StreamDetailsPage } from './AdminDashboard';
@@ -302,12 +311,7 @@ const Navbar = ({
   const handleSignOut = async () => {
     try {
       setActiveMenu(null);
-      if (supabaseAuthEnabled) {
-        if (!supabaseDataClient) throw new Error('Supabase Auth is enabled but the client is not configured.');
-        await supabaseDataClient.auth.signOut();
-      } else {
-        await supabase.auth.signOut();
-      }
+      await supabase.auth.signOut();
       navigate('/');
     } catch (e) {
       console.error(e);
@@ -790,6 +794,8 @@ interface AuthCardProps {
   initialSignUp?: boolean;
   initialSetupToken?: string;
   initialEmail?: string;
+  externalError?: string | null;
+  onClearExternalError?: () => void;
   onClose?: () => void;
 }
 
@@ -797,10 +803,12 @@ export const AuthCard: React.FC<AuthCardProps> = ({
   initialSignUp = false,
   initialSetupToken = '',
   initialEmail = '',
+  externalError = null,
+  onClearExternalError,
   onClose
 }) => {
-  const authClient: any = supabaseAuthEnabled ? supabaseDataClient : supabase;
-  const [isSetupMode, setIsSetupMode] = useState(Boolean(initialSetupToken) && !supabaseAuthEnabled);
+  const authClient: any = supabase;
+  const [isSetupMode, setIsSetupMode] = useState(Boolean(initialSetupToken) && isSupabaseMockMode);
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [setupToken, setSetupToken] = useState(initialSetupToken);
@@ -831,7 +839,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (initialSetupToken && !supabaseAuthEnabled) {
+    if (initialSetupToken && isSupabaseMockMode) {
       setIsSetupMode(true);
       setSetupToken(initialSetupToken);
       if (initialEmail) setEmail(initialEmail);
@@ -853,12 +861,13 @@ export const AuthCard: React.FC<AuthCardProps> = ({
     e.preventDefault();
     setLoading(true);
     setError(null);
+    onClearExternalError?.();
     setSuccessMsg(null);
 
     try {
-      if (isSetupMode && supabaseAuthEnabled) {
+      if (isSetupMode && !isSupabaseMockMode) {
         throw new Error('Portal activation is managed by an administrator. Ask an administrator to provision your account and send a secure sign-in link.');
-      } else if (isSetupMode) {
+      } else if (isSetupMode && typeof supabase.auth.completePasswordSetup === 'function') {
         const { error: setupErr } = await supabase.auth.completePasswordSetup({
           email: email.trim(),
           setupToken: setupToken.trim(),
@@ -871,12 +880,13 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           if (onClose) onClose();
           navigate('/portal');
         }, 700);
-      } else if (supabaseAuthEnabled && !password.trim()) {
+      } else if (isSupabaseConfigured && !password.trim()) {
+        const redirectUrl = `${window.location.origin}${window.location.pathname}`;
         const { error: otpErr } = await authClient.auth.signInWithOtp({
           email: email.trim(),
           options: {
             shouldCreateUser: false,
-            emailRedirectTo: window.location.href
+            emailRedirectTo: redirectUrl
           }
         });
         if (otpErr) throw otpErr;
@@ -904,17 +914,17 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 
   // Quick 1-click Demo Login
   const handleQuickDemo = async (demoEmail: string, demoPassword?: string) => {
-    if (supabaseAuthEnabled && (!import.meta.env.DEV || !demoPassword)) {
+    if (!isSupabaseMockMode && (!import.meta.env.DEV || !demoPassword)) {
       setError('Live demo accounts are available only in development after a Super Admin provisions them.');
       return;
     }
     setLoading(true);
     setError(null);
+    onClearExternalError?.();
     try {
-      const demoClient: any = supabaseAuthEnabled ? authClient : supabase;
-      const { error: demoErr } = await demoClient.auth.signInWithPassword({
+      const { error: demoErr } = await authClient.auth.signInWithPassword({
         email: demoEmail,
-        password: supabaseAuthEnabled ? demoPassword : 'password123'
+        password: isSupabaseMockMode ? 'password123' : demoPassword
       });
       if (demoErr) throw demoErr;
       if (onClose) onClose();
@@ -954,10 +964,10 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 
       {/* Form Content */}
       <form onSubmit={handleAuth} className="p-6 sm:p-8 space-y-4 max-h-[75vh] overflow-y-auto">
-        {error && (
-          <div className="p-3.5 text-sm font-semibold rounded-xl border bg-rose-50 text-rose-700 border-rose-200 flex items-start gap-2.5">
+        {(error || externalError) && (
+          <div role="alert" className="p-3.5 text-sm font-semibold rounded-xl border bg-rose-50 text-rose-700 border-rose-200 flex items-start gap-2.5">
             <AlertCircle size={18} className="flex-shrink-0 mt-0.5" />
-            <span>{error}</span>
+            <span>{error || externalError}</span>
           </div>
         )}
 
@@ -1028,7 +1038,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           <p className="text-[11px] text-slate-500">
             Member accounts are provisioned by your church branch administrator.
           </p>
-          {!supabaseAuthEnabled && <button
+          {isSupabaseMockMode && <button
             type="button"
             onClick={() => {
               setIsSetupMode(!isSetupMode);
@@ -1041,7 +1051,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
         </div>
 
         {/* Mock-only demo accounts; never authenticate against the live database. */}
-        {!supabaseAuthEnabled && <div className="pt-3 border-t border-slate-100">
+        {isSupabaseMockMode && <div className="pt-3 border-t border-slate-100">
           <p className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2.5 text-center">
             Development mock authentication active (non-production local mode)
           </p>
@@ -1116,7 +1126,17 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 };
 
 // --- Direct /auth route wrapper ---
-const AuthRoutePage = ({ profile, session }: { profile: Profile | null; session: any }) => {
+const AuthRoutePage = ({
+  profile,
+  session,
+  authError,
+  onClearAuthError
+}: {
+  profile: Profile | null;
+  session: any;
+  authError?: string | null;
+  onClearAuthError?: () => void;
+}) => {
   const location = useLocation();
   const fallbackSearch = typeof window !== 'undefined' ? window.location.search : '';
   const searchParams = new URLSearchParams(location.search || fallbackSearch);
@@ -1147,6 +1167,8 @@ const AuthRoutePage = ({ profile, session }: { profile: Profile | null; session:
           initialSignUp={initialSignUp}
           initialSetupToken={initialSetupToken}
           initialEmail={initialEmail}
+          externalError={authError}
+          onClearExternalError={onClearAuthError}
           onClose={() => navigate('/')}
         />
       </div>
@@ -11632,36 +11654,87 @@ const PrayerPage = ({ profile }: { profile: Profile | null }) => {
   const [newRequest, setNewRequest] = useState('');
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [prayerError, setPrayerError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     const loadPrayers = async () => {
-      const { data } = await supabase.from('prayer_requests').select('*').order('date', { ascending: false });
+      setPrayerError(null);
+      if (isSupabaseConfigured) {
+        const { data, error } = await supabase.rpc('list_prayer_requests');
+        if (!active) return;
+        if (error) {
+          setPrayerError(error.message || 'Unable to load prayer requests right now.');
+          return;
+        }
+        if (Array.isArray(data)) setPrayers(data as PrayerRequest[]);
+        return;
+      }
+      const { data, error } = await supabase.from('prayer_requests').select('*').order('date', { ascending: false });
+      if (!active) return;
+      if (error) {
+        setPrayerError(error.message || 'Unable to load prayer requests right now.');
+        return;
+      }
       if (data) setPrayers(data as PrayerRequest[]);
     };
-    loadPrayers();
+    void loadPrayers();
+    return () => { active = false; };
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRequest.trim()) return;
+    const trimmed = newRequest.trim();
+    if (!trimmed) return;
     setSubmitting(true);
+    setPrayerError(null);
 
-    const prayer: PrayerRequest = {
-      id: `pray_${Date.now()}`,
-      member_name: isAnonymous ? 'Grace Cathedral Sister / Brother' : `${profile?.first_name || 'Faithful'} ${profile?.last_name || 'Member'}`,
-      request: newRequest.trim(),
-      date: new Date().toISOString(),
-      is_anonymous: isAnonymous,
-      prayed_count: 1
-    };
+    try {
+      if (isSupabaseConfigured) {
+        const { data, error } = await supabase.rpc('submit_prayer_request', {
+          p_request: trimmed,
+          p_is_anonymous: isAnonymous
+        });
+        if (error) throw error;
+        if (data) setPrayers(prev => [data as PrayerRequest, ...prev]);
+        setNewRequest('');
+        return;
+      }
 
-    await supabase.from('prayer_requests').insert(prayer);
-    setPrayers(prev => [prayer, ...prev]);
-    setNewRequest('');
-    setSubmitting(false);
+      const prayer: PrayerRequest = {
+        id: typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `pray_${Date.now()}`,
+        member_name: isAnonymous ? 'Anonymous Member' : `${profile?.first_name || 'Faithful'} ${profile?.last_name || 'Member'}`,
+        request: trimmed,
+        date: new Date().toISOString(),
+        is_anonymous: isAnonymous,
+        prayed_count: 1
+      };
+
+      const { error } = await supabase.from('prayer_requests').insert(prayer);
+      if (error) throw error;
+      setPrayers(prev => [prayer, ...prev]);
+      setNewRequest('');
+    } catch (err: any) {
+      setPrayerError(err?.message || 'Unable to submit prayer request right now.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const incrementPrayer = (id: string) => {
+  const incrementPrayer = async (id: string) => {
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase.rpc('increment_prayer_request_count', {
+        p_prayer_request_id: id
+      });
+      if (error) {
+        setPrayerError(error.message || 'Unable to record prayer right now.');
+        return;
+      }
+      if (typeof data === 'number') {
+        setPrayers(prev => prev.map(p => p.id === id ? { ...p, prayed_count: data } : p));
+      }
+      return;
+    }
     setPrayers(prev => prev.map(p => p.id === id ? { ...p, prayed_count: p.prayed_count + 1 } : p));
   };
 
@@ -11671,6 +11744,12 @@ const PrayerPage = ({ profile }: { profile: Profile | null }) => {
         <h2 className="text-3xl font-black text-slate-900 tracking-tight">Church Prayer Wall</h2>
         <p className="text-slate-500 text-sm">"Bear one another's burdens, and so fulfill the law of Christ." — Galatians 6:2</p>
       </div>
+
+      {prayerError && (
+        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-semibold text-rose-700">
+          {prayerError}
+        </div>
+      )}
 
       {/* Submit Prayer Box */}
       <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
@@ -11734,7 +11813,7 @@ const PrayerPage = ({ profile }: { profile: Profile | null }) => {
               </span>
               <button 
                 type="button"
-                onClick={() => incrementPrayer(p.id)}
+                onClick={() => void incrementPrayer(p.id)}
                 className="px-4 py-2 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Heart size={14} fill="currentColor" /> I Prayed For This
@@ -13347,8 +13426,8 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
 
       {/* Official Member ID Card modal closes above */}
 
-      {/* Inline Sample Data Reset Control */}
-      <div className="pt-2 flex flex-wrap items-center justify-center gap-2 text-xs">
+      {/* Inline Sample Data Reset Control (mock mode only) */}
+      {isSupabaseMockMode && <div className="pt-2 flex flex-wrap items-center justify-center gap-2 text-xs">
         {confirmResetData ? (
           <>
             <span className="text-slate-600 font-semibold">Reset local sample data and reload?</span>
@@ -13376,7 +13455,7 @@ const ProfilePage = ({ profile }: { profile: Profile | null }) => {
             Reset Sample Data & Reload
           </button>
         )}
-      </div>
+      </div>}
     </div>
   );
 };
@@ -13497,12 +13576,24 @@ const LandingPage = ({
 
 // --- Main App Root ---
 
+const ROLE_DISPLAY_PRIORITY: Record<string, number> = {
+  super_admin: 8,
+  admin: 7,
+  district_admin: 6,
+  pastor: 5,
+  finance_officer: 4,
+  leader: 3,
+  worker: 2,
+  member: 1
+};
+
 const AppShell = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [session, setSession] = useState<any>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!isSupabaseUnconfigured);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedConsole, setSelectedConsole] = useState<ConsoleKey>(() =>
     getActiveConsoleForRoute(location.pathname, location.search)
@@ -13543,40 +13634,54 @@ const AppShell = () => {
     });
   };
 
-  const appAuthClient: any = supabaseAuthEnabled ? supabaseDataClient : supabase;
-
   const fetchProfile = async (userId: string) => {
     try {
-      if (supabaseAuthEnabled) {
-        if (!supabaseDataClient) throw new Error('Supabase is enabled but its URL or publishable key is missing.');
-        const { data, error } = await supabaseDataClient
+      if (isSupabaseConfigured) {
+        const { data, error } = await supabase
           .from('profiles')
           .select('id,auth_user_id,branch_id,first_name,last_name,email,phone,gender,avatar_url,portal_access_status,record_status,membership_status,membership_date,created_at,is_baptized,baptism_date,baptized_by_profile_id,baptized_by_name_snapshot,date_of_birth,marital_status,marriage_date')
           .eq('auth_user_id', userId)
           .maybeSingle();
         if (error) throw error;
         if (!data) {
-          console.warn('Authenticated user has no explicitly linked church profile; ending the session.');
-          await supabaseDataClient.auth.signOut();
+          setAuthError('This account is not linked to a church profile. Ask a church administrator to provision portal access; matching email addresses alone do not grant access.');
+          await supabase.auth.signOut();
           setSession(null);
           setProfile(null);
           return;
         }
         if (data.portal_access_status !== 'active' || data.record_status !== 'active') {
-          await supabaseDataClient.auth.signOut();
+          setAuthError('Your linked church profile is not currently active for portal access. Contact a church administrator.');
+          await supabase.auth.signOut();
           setSession(null);
           setProfile(null);
           return;
         }
-        const { data: assignments, error: roleError } = await supabaseDataClient
+        const { data: assignments, error: roleError } = await supabase
           .from('profile_role_assignments')
-          .select('roles(name)')
+          .select('assigned_at,expires_at,is_active,roles(name,is_active)')
           .eq('profile_id', data.id)
           .eq('is_active', true);
         if (roleError) console.warn('Could not load database role assignments', roleError);
-        const assignedRole = (assignments || [])
-          .map((item: any) => Array.isArray(item.roles) ? item.roles[0]?.name : item.roles?.name)
-          .find((name: string | undefined) => Boolean(name));
+        const nowMs = Date.now();
+        const activeRoleNames = (assignments || [])
+          .filter((item: any) => {
+            if (item?.is_active === false) return false;
+            const roleObj = Array.isArray(item.roles) ? item.roles[0] : item.roles;
+            if (!roleObj?.name || roleObj.is_active === false) return false;
+            const startsAt = item.assigned_at ? Date.parse(item.assigned_at) : Number.NaN;
+            if (!Number.isNaN(startsAt) && startsAt > nowMs) return false;
+            const expiresAt = item.expires_at ? Date.parse(item.expires_at) : Number.NaN;
+            if (!Number.isNaN(expiresAt) && expiresAt <= nowMs) return false;
+            return true;
+          })
+          .map((item: any) => {
+            const roleObj = Array.isArray(item.roles) ? item.roles[0] : item.roles;
+            return String(roleObj.name);
+          })
+          .sort((a: string, b: string) => (ROLE_DISPLAY_PRIORITY[b] ?? 0) - (ROLE_DISPLAY_PRIORITY[a] ?? 0));
+        const assignedRole = activeRoleNames[0];
+        setAuthError(null);
         setProfile({
           ...data,
           email: data.email || '',
@@ -13609,9 +13714,11 @@ const AppShell = () => {
         setProfile(null);
         return;
       }
+      setAuthError(null);
       setProfile(data);
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Profile fetch issue', e);
+      setAuthError(e?.message || 'Unable to load your church profile from the database.');
       setProfile(null);
     } finally {
       setLoading(false);
@@ -13619,18 +13726,21 @@ const AppShell = () => {
   };
 
   useEffect(() => {
+    if (isSupabaseUnconfigured) {
+      setLoading(false);
+      return;
+    }
+    let active = true;
     const initializeAuth = async () => {
       try {
-        if (supabaseAuthEnabled && !supabaseDataClient) {
-          throw new Error('Supabase is enabled but configuration is missing.');
-        }
-        const { data } = await appAuthClient.auth.getSession();
+        const { data } = await supabase.auth.getSession();
+        if (!active) return;
         setSession(data?.session || null);
         if (data?.session) await fetchProfile(data.session.user.id);
         else setLoading(false);
       } catch (err) {
         console.warn('Authentication initialization failed', err);
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
@@ -13647,20 +13757,29 @@ const AppShell = () => {
     };
     window.addEventListener('profile-updated', handleProfileSync);
 
-    const { data: { subscription } } = appAuthClient.auth.onAuthStateChange((_event: string, currentSession: any) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: string, currentSession: any) => {
+      if (!active) return;
       setSession(currentSession);
-      if (currentSession) void fetchProfile(currentSession.user.id);
-      else {
+      if (currentSession) {
+        setTimeout(() => {
+          if (active) void fetchProfile(currentSession.user.id);
+        }, 0);
+      } else {
         setProfile(null);
         setLoading(false);
       }
     });
 
     return () => {
+      active = false;
       subscription.unsubscribe();
       window.removeEventListener('profile-updated', handleProfileSync);
     };
   }, []);
+
+  if (isSupabaseUnconfigured) {
+    return <SupabaseConfigurationGate />;
+  }
 
   if (loading) {
     return (
@@ -13692,7 +13811,17 @@ const AppShell = () => {
         <Route path="/give" element={<PublicChurchWebsite />} />
         
         {/* Auth Route Page */}
-        <Route path="/auth" element={<AuthRoutePage profile={profile} session={session} />} />
+        <Route
+          path="/auth"
+          element={
+            <AuthRoutePage
+              profile={profile}
+              session={session}
+              authError={authError}
+              onClearAuthError={() => setAuthError(null)}
+            />
+          }
+        />
         
         {/* Authenticated Member & Admin Portal */}
         <Route path="/portal/*" element={

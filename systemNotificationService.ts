@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { isSupabaseConfigured } from './supabaseIntegration';
 import {
   getAllNotifications,
   markNotificationAsRead,
@@ -282,7 +283,9 @@ export async function getUserSystemNotifications(profile: Profile | null): Promi
     supabase.from('ministry_members').select('*').eq('member_id', profile.id),
     getMemberAvailableEventSurveys(profile.id),
     supabase.from('member_transfers').select('*'),
-    supabase.from('financial_records').select('*'),
+    isSupabaseConfigured
+      ? Promise.resolve({ data: [], error: null })
+      : supabase.from('financial_records').select('*'),
     supabase.from('streams').select('*').eq('status', 'live'),
     supabase.from('events').select('*'),
     supabase.from('event_registrations').select('*'),

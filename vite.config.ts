@@ -15,6 +15,12 @@ export default defineConfig(() => {
       },
       optimizeDeps: {
         entries: ['index.html'],
+        esbuildOptions: {
+          target: 'es2022',
+        },
+      },
+      build: {
+        target: 'es2022',
       },
       plugins: [react()],
       resolve: {

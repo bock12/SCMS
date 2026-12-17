@@ -1,76 +1,95 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  DEFAULT_UNCONFIGURED_MESSAGE,
+  createUnconfiguredSupabaseClient,
+  resolveSupabaseConnectionConfig,
+  type DatabaseConnectionMode,
+  type SupabaseConfigIssue,
+  type SupabaseConnectionConfig,
+  type SupabaseEnvLike
+} from './supabaseConfig';
+
+export {
+  DEFAULT_UNCONFIGURED_MESSAGE,
+  createUnconfiguredSupabaseClient,
+  resolveSupabaseConnectionConfig,
+  type DatabaseConnectionMode,
+  type SupabaseConfigIssue,
+  type SupabaseConnectionConfig,
+  type SupabaseEnvLike
+};
 
 /**
- * Shared browser-side Supabase connection for SCMS.
+ * Single authoritative browser-side Supabase connection for SCMS.
  *
- * This client uses only the public publishable key. Database access is
- * authorized by a real Supabase Auth session and PostgreSQL RLS; the
- * application's mock development identity is never treated as a DB session.
+ * All modules (authentication, member directory, governance, events,
+ * attendance, ministries, cells, welfare, broadcasting, public website CMS,
+ * storage, and finance) share this exact client and Supabase Auth session.
+ *
+ * Only the public publishable (or legacy anon) key is accepted in the browser.
+ * Authorization is enforced by Supabase Auth and PostgreSQL Row Level Security.
  */
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
-const publishableKey = (
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ||
-  import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ||
-  ''
-);
-
-const integrationMode = import.meta.env.VITE_SUPABASE_INTEGRATION?.trim().toLowerCase() ?? '';
-// Database integration and authentication are intentionally independent during development.
-// Mock login remains the default until real Supabase Auth is explicitly enabled.
-const authMode = import.meta.env.VITE_SUPABASE_AUTH?.trim().toLowerCase() ?? '';
-const memberIntegrationMode = import.meta.env.VITE_SUPABASE_MEMBER_INTEGRATION?.trim().toLowerCase() ?? '';
-export const isSupabaseConfigured = Boolean(supabaseUrl && publishableKey);
-// Finance and member data have independent integration switches. Other application modules
-// remain on the mock adapter until VITE_SUPABASE_INTEGRATION=enabled.
-export const supabaseIntegrationEnabled = integrationMode === 'enabled';
-export const supabaseAuthEnabled = authMode === 'enabled';
-/**
- * Congregation, member directory, transfers, ministry rosters and leadership
- * use a separate switch so they can move to the live database without silently
- * switching every other application module away from its mock adapter.
- */
-export const supabaseMemberIntegrationEnabled = memberIntegrationMode === 'enabled';
-
-if ((supabaseIntegrationEnabled || integrationMode === 'finance' || supabaseMemberIntegrationEnabled) && !isSupabaseConfigured) {
-  console.warn(
-    'Supabase integration is enabled, but VITE_SUPABASE_URL or a publishable key is missing.'
-  );
+function readRuntimeEnv(): SupabaseEnvLike {
+  const metaEnv = (import.meta as { env?: SupabaseEnvLike }).env;
+  if (metaEnv && typeof metaEnv === 'object') {
+    return metaEnv;
+  }
+  const procEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  return {
+    VITE_SUPABASE_URL: procEnv?.VITE_SUPABASE_URL,
+    VITE_SUPABASE_PUBLISHABLE_KEY: procEnv?.VITE_SUPABASE_PUBLISHABLE_KEY,
+    VITE_SUPABASE_ANON_KEY: procEnv?.VITE_SUPABASE_ANON_KEY,
+    VITE_SUPABASE_INTEGRATION: procEnv?.VITE_SUPABASE_INTEGRATION,
+    VITE_SUPABASE_MEMBER_INTEGRATION: procEnv?.VITE_SUPABASE_MEMBER_INTEGRATION,
+    VITE_SUPABASE_AUTH: procEnv?.VITE_SUPABASE_AUTH,
+    MODE: procEnv?.NODE_ENV
+  };
 }
 
-/** One shared client keeps the Supabase Auth session consistent across modules. */
-export const supabaseDataClient = isSupabaseConfigured
-  ? createClient(supabaseUrl, publishableKey, {
+export const supabaseConnectionConfig: SupabaseConnectionConfig = resolveSupabaseConnectionConfig(readRuntimeEnv());
+
+export const databaseConnectionMode: DatabaseConnectionMode = supabaseConnectionConfig.mode;
+export const isSupabaseConfigured: boolean = supabaseConnectionConfig.isConfigured;
+export const isSupabaseMockMode: boolean = supabaseConnectionConfig.isMockMode;
+export const isSupabaseUnconfigured: boolean = supabaseConnectionConfig.isUnconfigured;
+
+/**
+ * Unified feature flags retained for backward compatibility across existing
+ * services. All modules switch onto Supabase together — never split across
+ * competing `finance` / `member` / `auth` flags.
+ */
+export const supabaseIntegrationEnabled: boolean = isSupabaseConfigured;
+export const supabaseAuthEnabled: boolean = isSupabaseConfigured;
+export const supabaseMemberIntegrationEnabled: boolean = isSupabaseConfigured;
+
+if (supabaseConnectionConfig.issue === 'forbidden_secret_key') {
+  console.error(supabaseConnectionConfig.issueMessage);
+}
+
+/** One shared real Supabase client when valid credentials are configured. */
+export const supabaseDataClient: SupabaseClient | null = isSupabaseConfigured
+  ? createClient(supabaseConnectionConfig.url, supabaseConnectionConfig.publishableKey, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
-        flowType: 'pkce'
+        flowType: 'pkce',
+        storageKey: 'scms_supabase_auth_v1'
       }
     })
   : null;
 
-export function requireSupabaseDataClient() {
-  if (!supabaseIntegrationEnabled) {
-    throw new Error(
-      'Supabase integration is disabled. Set VITE_SUPABASE_INTEGRATION=enabled to enable it.'
-    );
-  }
+export function requireSupabaseDataClient(): SupabaseClient {
   if (!supabaseDataClient) {
-    throw new Error(
-      'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.'
-    );
+    throw new Error(supabaseConnectionConfig.issueMessage || DEFAULT_UNCONFIGURED_MESSAGE);
   }
   return supabaseDataClient;
 }
 
-export function resolveMemberDataClient<T>(mockClient: T): T {
-  return (supabaseMemberIntegrationEnabled && supabaseAuthEnabled && supabaseDataClient
-    ? supabaseDataClient
-    : mockClient) as T;
+export function resolveDataClient<T>(fallbackClient: T): T {
+  return (supabaseDataClient ?? fallbackClient) as T;
 }
 
-export function resolveDataClient<T>(mockClient: T): T {
-  return (supabaseIntegrationEnabled && supabaseAuthEnabled && supabaseDataClient
-    ? supabaseDataClient
-    : mockClient) as T;
+export function resolveMemberDataClient<T>(fallbackClient: T): T {
+  return (supabaseDataClient ?? fallbackClient) as T;
 }

@@ -1,6 +1,5 @@
 import type { EventRegistration } from './types';
 import { supabase } from './supabaseClient';
-import { supabaseDataClient, supabaseMemberIntegrationEnabled } from './supabaseIntegration';
 
 export interface PublicEventRsvpResult {
   registration_id: string;
@@ -43,8 +42,7 @@ export async function submitPublicEventRsvp(input: {
     throw new Error('Invalid submission reference key.');
   }
 
-  const client = supabaseMemberIntegrationEnabled && supabaseDataClient ? supabaseDataClient : supabase;
-  const { data, error } = await client.rpc('submit_public_event_rsvp', {
+  const { data, error } = await supabase.rpc('submit_public_event_rsvp', {
     p_event_id: eventId,
     p_full_name: fullName,
     p_email: email,

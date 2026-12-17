@@ -1,15 +1,7 @@
 import { supabase } from './supabaseClient';
-import { supabaseDataClient, supabaseMemberIntegrationEnabled } from './supabaseIntegration';
 import type { ChurchEvent, EventLevel, EventRecurrence, EventRecurrenceRuleConfig, EventTargetAudience } from './types';
 
 export type EventAuthoringAction = 'create' | 'update' | 'cancel';
-
-function getPublicEventsReadClient(): any {
-  if (supabaseMemberIntegrationEnabled && supabaseDataClient) {
-    return supabaseDataClient;
-  }
-  return supabase;
-}
 
 function sanitizePublicEventLink(raw: unknown): string | undefined {
   const value = String(raw || '').trim();
@@ -94,7 +86,7 @@ function normalizePublicWebsiteEventRow(row: any): ChurchEvent {
 
 export const listPublicWebsiteEvents = async (clientOverride?: any): Promise<ChurchEvent[]> => {
   try {
-    const client = clientOverride || getPublicEventsReadClient();
+    const client = clientOverride || supabase;
     const { data, error } = await client.rpc('get_public_website_events');
     if (!error && Array.isArray(data)) {
       return data
