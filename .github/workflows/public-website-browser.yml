@@ -1,0 +1,54 @@
+name: SCMS Public Website Browser Validation
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scms-public-website-browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public-website-browser:
+    name: Public website anonymous visitor acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install application dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install isolated Playwright runner
+        run: npm install --no-save --package-lock=false @playwright/test
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run public website anonymous visitor browser acceptance
+        run: npx playwright test browser-tests/public-website.pw.ts
+        env:
+          CI: 'true'
+          VITE_SUPABASE_INTEGRATION: 'mock'
+
+      - name: Upload Playwright diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-website-playwright-diagnostics
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore

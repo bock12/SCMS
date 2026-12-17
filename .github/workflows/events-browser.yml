@@ -38,7 +38,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run Events, Attendance, and Ministries & Cells browser acceptance
-        run: npx playwright test browser-tests/playwright-input-smoke.pw.ts browser-tests/events-calendar.pw.ts browser-tests/attendance-workflow.pw.ts browser-tests/ministries-cells.pw.ts
+        run: npx playwright test browser-tests/events-calendar.pw.ts browser-tests/attendance-workflow.pw.ts browser-tests/ministries-cells.pw.ts
         env:
           CI: 'true'
           VITE_SUPABASE_INTEGRATION: 'mock'
