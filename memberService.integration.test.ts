@@ -1162,7 +1162,8 @@ describe('Unified canonical Member Directory (profiles)', () => {
     expect(superBranch2.items.length).toBeGreaterThan(0);
     expect(superBranch2.items.every(m => m.branch_id === 'branch-2')).toBe(true);
 
-    // 3. Branch admins & pastors (churchadmin & pastor in branch-1) see ONLY own branch members
+    // 3. Church-wide admin (churchadmin seeded with scope_type='church') sees across districts & branches,
+    //    while branch-scoped admin and branch-scoped pastor (branch-1) see ONLY own branch members.
     await supabase.auth.signOut();
     const churchAdminSignIn = await supabase.auth.signInWithPassword({
       email: 'churchadmin@faithconnect.church',
@@ -1171,12 +1172,41 @@ describe('Unified canonical Member Directory (profiles)', () => {
     expect(churchAdminSignIn.error).toBeNull();
 
     const churchAdminPage = await getMembersPage({ limit: 100, offset: 0 });
-    expect(churchAdminPage.items.length).toBeGreaterThan(0);
-    expect(churchAdminPage.items.every(m => m.branch_id === 'branch-1')).toBe(true);
-    expect(churchAdminPage.items.some(m => m.branch_id === 'branch-2' || m.branch_id === 'branch-3' || m.branch_id === 'branch-4')).toBe(false);
+    expect(churchAdminPage.items.some(m => m.branch_id === 'branch-1')).toBe(true);
+    expect(churchAdminPage.items.some(m => m.branch_id === 'branch-2')).toBe(true);
+    expect(churchAdminPage.items.some(m => m.branch_id === 'branch-3')).toBe(true);
+    expect((await getMembersPage({ district_id: 'dist-2', limit: 100, offset: 0 })).items.every(m => m.branch_id === 'branch-3')).toBe(true);
+
+    // Narrow churchadmin to branch-1 only and verify strict branch isolation for branch-scoped admin.
+    const dbKey = 'faithconnect_db_v2';
+    const rawDb = memoryStorage.getItem(dbKey);
+    expect(rawDb).not.toBeNull();
+    const dbSnapshot = JSON.parse(rawDb!);
+    const adminAssignment = dbSnapshot.profile_role_assignments.find((a: any) => a.profile_id === 'usr-role-admin-1');
+    expect(adminAssignment).toBeDefined();
+    adminAssignment.scope_type = 'branch';
+    adminAssignment.branch_id = 'branch-1';
+    adminAssignment.district_id = null;
+    memoryStorage.setItem(dbKey, JSON.stringify(dbSnapshot));
+
+    const branchAdminPage = await getMembersPage({ limit: 100, offset: 0 });
+    expect(branchAdminPage.items.length).toBeGreaterThan(0);
+    expect(branchAdminPage.items.every(m => m.branch_id === 'branch-1')).toBe(true);
+    expect(branchAdminPage.items.some(m => m.branch_id === 'branch-2' || m.branch_id === 'branch-3' || m.branch_id === 'branch-4')).toBe(false);
     expect((await getMembersPage({ branch_id: 'branch-2', limit: 100, offset: 0 })).totalCount).toBe(0);
     expect((await getMembersPage({ district_id: 'dist-2', limit: 100, offset: 0 })).totalCount).toBe(0);
     expect((await getMembers()).every(m => m.branch_id === 'branch-1')).toBe(true);
+
+    // Narrow pastor to branch-1 (mock seeds default to church scope) to verify branch-scoped pastor isolation.
+    const pastorDbRaw = memoryStorage.getItem(dbKey);
+    expect(pastorDbRaw).not.toBeNull();
+    const pastorDb = JSON.parse(pastorDbRaw!);
+    const pastorAssignment = pastorDb.profile_role_assignments.find((a: any) => a.profile_id === 'usr-pastor-1');
+    expect(pastorAssignment).toBeDefined();
+    pastorAssignment.scope_type = 'branch';
+    pastorAssignment.branch_id = 'branch-1';
+    pastorAssignment.district_id = null;
+    memoryStorage.setItem(dbKey, JSON.stringify(pastorDb));
 
     await supabase.auth.signOut();
     const pastorSignIn = await supabase.auth.signInWithPassword({

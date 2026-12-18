@@ -48,12 +48,14 @@ export const ADMIN_CONSOLE_PERMISSION_KEYS = [
   'manage_surveys',
   'manage_streams',
   'manage_branches',
+  'manage_notifications',
   'view_audit_logs'
 ] as const;
 
 export const ADMIN_DASHBOARD_PERMISSION_KEYS = [
   ...ADMIN_CONSOLE_PERMISSION_KEYS,
   'manage_finances',
+  'manage_welfare',
   'manage_member_transfers'
 ] as const;
 
@@ -303,6 +305,138 @@ export function hasAnyEffectivePermission(
   permissionKeys: readonly string[]
 ): boolean {
   return permissionKeys.some(permissionKey => hasEffectivePermission(resolution, permissionKey));
+}
+
+export interface PermissionDirectoryScope {
+  hasChurchScope: boolean;
+  districtIds: string[];
+  branchIds: string[];
+}
+
+export function resolvePermissionDirectoryScope(input: {
+  profileId: string;
+  permissionKeys: readonly string[];
+  isSuperAdmin?: boolean;
+  now?: Date;
+  assignments: AuthorizationRoleAssignment[];
+  roles: AuthorizationRole[];
+  permissions: AuthorizationPermission[];
+  rolePermissions: AuthorizationRolePermission[];
+}): PermissionDirectoryScope {
+  const isSuperAdmin = Boolean(input.isSuperAdmin);
+  if (!input.profileId) {
+    return { hasChurchScope: isSuperAdmin, districtIds: [], branchIds: [] };
+  }
+
+  const nowMs = (input.now ?? new Date()).getTime();
+  const targetPermissionIds = new Set(
+    input.permissions
+      .filter(permission => input.permissionKeys.includes(permission.key))
+      .map(permission => permission.id)
+  );
+  const matchingRoleIds = new Set(
+    input.rolePermissions
+      .filter(link => targetPermissionIds.has(link.permission_id))
+      .map(link => link.role_id)
+  );
+  const activeRolesById = new Map(
+    input.roles.filter(role => role.is_active).map(role => [role.id, role])
+  );
+
+  let hasChurchScope = isSuperAdmin;
+  const districtIds = new Set<string>();
+  const branchIds = new Set<string>();
+
+  for (const assignment of input.assignments) {
+    if (!assignment.is_active || assignment.profile_id !== input.profileId) continue;
+    const role = activeRolesById.get(assignment.role_id);
+    if (!role) continue;
+
+    const assignedAt = Date.parse(assignment.assigned_at);
+    if (!Number.isFinite(assignedAt) || assignedAt > nowMs) continue;
+    if (assignment.expires_at) {
+      const expiresAt = Date.parse(assignment.expires_at);
+      if (!Number.isFinite(expiresAt) || expiresAt <= nowMs) continue;
+    }
+
+    const grantsSuperAdmin =
+      role.name === 'super_admin' &&
+      assignment.scope_type === 'church' &&
+      assignment.branch_id === null &&
+      assignment.district_id === null;
+    if (grantsSuperAdmin) {
+      hasChurchScope = true;
+      continue;
+    }
+
+    if (!matchingRoleIds.has(assignment.role_id)) continue;
+
+    if (
+      assignment.scope_type === 'church' &&
+      assignment.branch_id === null &&
+      assignment.district_id === null
+    ) {
+      hasChurchScope = true;
+    } else if (
+      assignment.scope_type === 'district' &&
+      assignment.district_id !== null &&
+      assignment.branch_id === null
+    ) {
+      districtIds.add(assignment.district_id);
+    } else if (
+      assignment.scope_type === 'branch' &&
+      assignment.branch_id !== null &&
+      assignment.district_id === null
+    ) {
+      branchIds.add(assignment.branch_id);
+    }
+  }
+
+  return {
+    hasChurchScope,
+    districtIds: [...districtIds].sort(),
+    branchIds: [...branchIds].sort()
+  };
+}
+
+export async function loadPermissionDirectoryScope(
+  profileId: string,
+  permissionKeys: readonly string[],
+  isSuperAdmin = false,
+  now: Date = new Date()
+): Promise<PermissionDirectoryScope> {
+  if (!profileId) {
+    return { hasChurchScope: isSuperAdmin, districtIds: [], branchIds: [] };
+  }
+
+  const client = resolveDataClient(supabase);
+  const [assignmentsResult, rolesResult, permissionsResult, linksResult] = await Promise.all([
+    client.from('profile_role_assignments').select('*').eq('profile_id', profileId).eq('is_active', true),
+    client.from('roles').select('id,name,is_active').eq('is_active', true),
+    client.from('permissions').select('id,key'),
+    client.from('role_permissions').select('role_id,permission_id')
+  ]);
+
+  const errors = [
+    assignmentsResult.error,
+    rolesResult.error,
+    permissionsResult.error,
+    linksResult.error
+  ].filter(Boolean);
+  if (errors.length) {
+    throw new Error(errors.map(error => error?.message || 'Directory scope could not be loaded.').join('; '));
+  }
+
+  return resolvePermissionDirectoryScope({
+    profileId,
+    permissionKeys,
+    isSuperAdmin,
+    now,
+    assignments: (assignmentsResult.data || []) as AuthorizationRoleAssignment[],
+    roles: (rolesResult.data || []) as AuthorizationRole[],
+    permissions: (permissionsResult.data || []) as AuthorizationPermission[],
+    rolePermissions: (linksResult.data || []) as AuthorizationRolePermission[]
+  });
 }
 
 export interface ScopedDirectoryProfile {

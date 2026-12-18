@@ -1766,6 +1766,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000100_initial_system_setup_onboarding.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000200_protect_super_admin_role_governance.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000300_harden_role_governance_audit_and_guards.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000400_enable_communications_and_welfare_roles.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000500_align_directory_scope_and_district_helper.sql
 
       - name: Verify WEB-CMS-003A anonymous streams table denial and public media RPC boundary
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_media_anon_boundary.sql
@@ -1808,4 +1810,10 @@ jobs:
 
       - name: Verify role governance audit logs, last-super-admin protection, self-modification guards, and uniqueness
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/harden_role_governance_audit_and_guards.sql
+
+      - name: Verify communications_officer notification workflows and welfare_officer view_members grant
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/enable_communications_and_welfare_roles.sql
+
+      - name: Verify church/district/branch member directory scoping and consolidated district helper
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/align_directory_scope_and_district_helper.sql
 

@@ -193,7 +193,9 @@ const initialSystemRoles = [
   { id: 'mock-role-finance-officer', name: 'finance_officer', description: 'Finance operations', is_system: true, is_active: true },
   { id: 'mock-role-leader', name: 'leader', description: 'Ministry or group leader', is_system: true, is_active: true },
   { id: 'mock-role-worker', name: 'worker', description: 'Church worker', is_system: true, is_active: true },
-  { id: 'mock-role-member', name: 'member', description: 'Church member', is_system: true, is_active: true }
+  { id: 'mock-role-member', name: 'member', description: 'Church member', is_system: true, is_active: true },
+  { id: 'mock-role-welfare-officer', name: 'welfare_officer', description: 'Authorized welfare case manager', is_system: true, is_active: true },
+  { id: 'mock-role-communications-officer', name: 'communications_officer', description: 'Church communications and announcements manager', is_system: true, is_active: true }
 ];
 
 const initialPermissions = [
@@ -213,6 +215,7 @@ const initialPermissions = [
   { id: 'mock-perm-submit-event-budgets', key: 'submit_event_budgets', module: 'events', description: 'Submit event budgets for approval and view own submissions' },
   { id: 'mock-perm-manage-attendance', key: 'manage_attendance', module: 'attendance', description: 'Manage attendance' },
   { id: 'mock-perm-manage-welfare', key: 'manage_welfare', module: 'welfare', description: 'Manage welfare cases' },
+  { id: 'mock-perm-manage-notifications', key: 'manage_notifications', module: 'notifications', description: 'Create and publish church notifications' },
   { id: 'mock-perm-view-audit-logs', key: 'view_audit_logs', module: 'audit', description: 'View audit history' },
   { id: 'mock-perm-manage-resources', key: 'manage_resources', module: 'resources', description: 'Manage church resources' },
   { id: 'mock-perm-manage-surveys', key: 'manage_surveys', module: 'surveys', description: 'Manage event surveys' },
@@ -261,7 +264,12 @@ const initialRolePermissions = [
   ['worker', ['view_events','view_attendance','view_resources','view_streams','register_for_events','send_stream_chat']],
   ['leader', ['view_leader_console']],
   ['worker', ['view_leader_console']],
-  ['member', ['view_events','view_resources','view_streams','register_for_events','send_stream_chat']]
+  ['member', ['view_events','view_resources','view_streams','register_for_events','send_stream_chat']],
+  ['welfare_officer', ['manage_welfare','view_members']],
+  ['communications_officer', ['manage_notifications']],
+  ['super_admin', ['manage_notifications']],
+  ['admin', ['manage_notifications']],
+  ['pastor', ['manage_notifications']]
 ].flatMap(([roleName, permissionKeys]: any) => {
   const role = initialSystemRoles.find(item => item.name === roleName);
   return permissionKeys.map((key: string) => ({
@@ -1744,6 +1752,7 @@ function loadLocalDatabase() {
         parsed.public_news_views_seeded_v1 = true;
         seededNewsViews = true;
       }
+      if (!Array.isArray(parsed.notifications)) parsed.notifications = [];
       if (!Array.isArray(parsed.audit_logs)) parsed.audit_logs = [];
       if (!Array.isArray(parsed.church_settings)) parsed.church_settings = [];
       if (!Array.isArray(parsed.currencies) || parsed.currencies.length === 0) {
@@ -1896,6 +1905,7 @@ function loadLocalDatabase() {
     financial_years: [],
     financial_periods: [],
     system_installation_setup: createDefaultMockSetupRow(),
+    notifications: [],
     audit_logs: []
   };
 
@@ -2315,6 +2325,14 @@ class LocalQueryBuilder {
       return;
     }
 
+    if (this.tableName === 'notifications' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Use save_notification / delete_draft_notification RPCs to manage notifications.' }
+      });
+      return;
+    }
+
     if (this.tableName === 'profiles' && this.pendingDelete) {
       resolve({
         data: null,
@@ -2468,6 +2486,69 @@ class LocalQueryBuilder {
     }
 
     // 4. SELECT
+    if (this.tableName === 'notifications') {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      if (!authId || !caller || (caller.portal_access_status && caller.portal_access_status !== 'active')) {
+        resolve({ data: [], error: null, count: 0 });
+        return;
+      }
+      const managePerm = (localDb.permissions || []).find((p: any) => p.key === 'manage_notifications');
+      const roleIdsWithManage = new Set(
+        (localDb.role_permissions || [])
+          .filter((rp: any) => rp.permission_id === managePerm?.id)
+          .map((rp: any) => rp.role_id)
+      );
+      const activeRoleIds = new Set((localDb.roles || []).filter((r: any) => r.is_active).map((r: any) => r.id));
+      const callerAssignments = (localDb.profile_role_assignments || []).filter((a: any) => {
+        if (a.profile_id !== caller.id || !a.is_active || !activeRoleIds.has(a.role_id) || !roleIdsWithManage.has(a.role_id)) return false;
+        if (a.assigned_at && Date.parse(a.assigned_at) > Date.now()) return false;
+        if (a.expires_at && Date.parse(a.expires_at) <= Date.now()) return false;
+        return true;
+      });
+      const canManageBranch = (targetBranchId: string | null) =>
+        callerAssignments.some((a: any) => {
+          if (a.scope_type === 'church' && !a.branch_id && !a.district_id) return true;
+          if (!targetBranchId) return false;
+          if (a.scope_type === 'branch') return a.branch_id === targetBranchId;
+          if (a.scope_type === 'district') {
+            const branch = (localDb.church_branches || []).find((b: any) => b.id === targetBranchId);
+            return Boolean(branch?.district_id && a.district_id === branch.district_id);
+          }
+          return false;
+        });
+      const visibleNotifications = rows.filter((row: any) =>
+        canManageBranch(row.branch_id ?? null) ||
+        (row.status === 'published' && (!row.branch_id || row.branch_id === caller.branch_id))
+      );
+      let result = visibleNotifications.filter(row => this.filters.every(f => f(row)));
+      if (this.orderClauses.length > 0) {
+        const clauses = [...this.orderClauses];
+        result.sort((a, b) => {
+          for (const { field, ascending } of clauses) {
+            if (a[field] === b[field]) continue;
+            if (a[field] == null) return ascending ? -1 : 1;
+            if (b[field] == null) return ascending ? 1 : -1;
+            return ascending ? (a[field] > b[field] ? 1 : -1) : (a[field] < b[field] ? 1 : -1);
+          }
+          return 0;
+        });
+      }
+      const totalCount = result.length;
+      if (this.isSingle) {
+        if (result.length === 0) resolve({ data: null, error: { message: 'Row not found', code: 'PGRST116' }, count: totalCount });
+        else resolve({ data: result[0], error: null, count: totalCount });
+      } else if (this.isMaybeSingle) {
+        resolve({ data: result[0] || null, error: null, count: totalCount });
+      } else {
+        resolve({ data: result, error: null, count: totalCount });
+      }
+      return;
+    }
+
     let result = rows.filter(row => this.filters.every(f => f(row)));
     const totalCount = result.length;
 
@@ -7887,6 +7968,145 @@ export const mockSupabaseClient = {
       return { data: updatedLinks, error: null };
     }
 
+    if (functionName === 'save_notification') {
+      const {
+        p_notification_id = null,
+        p_branch_id = null,
+        p_title = '',
+        p_message = '',
+        p_notification_type = 'announcement',
+        p_status = 'draft'
+      } = args;
+      const title = String(p_title || '').trim();
+      const message = String(p_message || '').trim();
+      const notificationType = String(p_notification_type || 'announcement').trim().toLowerCase();
+      const status = String(p_status || 'draft').trim().toLowerCase();
+
+      if (title.length < 1 || title.length > 160) {
+        return { data: null, error: { code: '22023', message: 'Notification title must be between 1 and 160 characters.' } };
+      }
+      if (message.length < 1 || message.length > 4000) {
+        return { data: null, error: { code: '22023', message: 'Notification message must be between 1 and 4000 characters.' } };
+      }
+      if (!['announcement', 'reminder', 'alert', 'event'].includes(notificationType)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported notification type.' } };
+      }
+      if (!['draft', 'published', 'archived'].includes(status)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported notification status.' } };
+      }
+      if (
+        p_branch_id !== null &&
+        !(localDb.church_branches || []).some((b: any) => b.id === p_branch_id && (b.status || 'active') === 'active')
+      ) {
+        return { data: null, error: { code: '23503', message: 'The selected branch does not exist or is inactive.' } };
+      }
+
+      const notifAssignments = getActorAssignmentsForPermission('manage_notifications');
+      const canManageNotifBranch = (targetBranchId: string | null) =>
+        notifAssignments.some((a: any) => {
+          if (a.scope_type === 'church' && !a.branch_id && !a.district_id) return true;
+          if (!targetBranchId) return false;
+          if (a.scope_type === 'branch') return a.branch_id === targetBranchId;
+          if (a.scope_type === 'district') {
+            const branch = (localDb.church_branches || []).find((b: any) => b.id === targetBranchId);
+            return Boolean(branch?.district_id && a.district_id === branch.district_id);
+          }
+          return false;
+        });
+
+      if (!canManageNotifBranch(p_branch_id)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to manage notifications for this scope.' } };
+      }
+
+      const nowIso = new Date().toISOString();
+      let saved: any;
+      let action = 'notification.created';
+      if (!p_notification_id) {
+        saved = {
+          id: createMockUuid(),
+          branch_id: p_branch_id,
+          title,
+          message,
+          notification_type: notificationType,
+          status,
+          created_by_profile_id: actor.id,
+          created_at: nowIso,
+          published_at: status === 'published' ? nowIso : null
+        };
+        localDb.notifications = [saved, ...(localDb.notifications || [])];
+        action = status === 'published' ? 'notification.published' : 'notification.created';
+      } else {
+        const existing = (localDb.notifications || []).find((n: any) => n.id === p_notification_id);
+        if (!existing) {
+          return { data: null, error: { code: 'P0002', message: 'The selected notification does not exist.' } };
+        }
+        if (!canManageNotifBranch(existing.branch_id ?? null)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to edit this notification.' } };
+        }
+        if (existing.status === 'published' && status === 'draft') {
+          return { data: null, error: { code: '22023', message: 'Published notifications cannot be reverted to draft. Archive it instead.' } };
+        }
+        saved = {
+          ...existing,
+          branch_id: p_branch_id,
+          title,
+          message,
+          notification_type: notificationType,
+          status,
+          published_at:
+            status === 'published'
+              ? (existing.published_at || nowIso)
+              : status === 'archived'
+              ? existing.published_at
+              : null
+        };
+        localDb.notifications = (localDb.notifications || []).map((n: any) => (n.id === existing.id ? saved : n));
+        if (existing.status !== 'published' && status === 'published') action = 'notification.published';
+        else if (existing.status !== 'archived' && status === 'archived') action = 'notification.archived';
+        else action = 'notification.updated';
+      }
+
+      appendGovernanceAuditLog(action, 'notification', saved.id, saved.branch_id, {
+        title: saved.title,
+        notification_type: saved.notification_type,
+        status: saved.status,
+        branch_id: saved.branch_id
+      });
+      saveLocalDatabase(localDb);
+      return { data: saved, error: null };
+    }
+
+    if (functionName === 'delete_draft_notification') {
+      const existing = (localDb.notifications || []).find((n: any) => n.id === args.p_notification_id);
+      if (!existing) return { data: false, error: null };
+      const notifAssignments = getActorAssignmentsForPermission('manage_notifications');
+      const canManageNotifBranch = (targetBranchId: string | null) =>
+        notifAssignments.some((a: any) => {
+          if (a.scope_type === 'church' && !a.branch_id && !a.district_id) return true;
+          if (!targetBranchId) return false;
+          if (a.scope_type === 'branch') return a.branch_id === targetBranchId;
+          if (a.scope_type === 'district') {
+            const branch = (localDb.church_branches || []).find((b: any) => b.id === targetBranchId);
+            return Boolean(branch?.district_id && a.district_id === branch.district_id);
+          }
+          return false;
+        });
+      if (!canManageNotifBranch(existing.branch_id ?? null)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to delete this notification.' } };
+      }
+      if (existing.status !== 'draft') {
+        return { data: null, error: { code: '22023', message: 'Only draft notifications can be deleted. Archive published notices instead.' } };
+      }
+      localDb.notifications = (localDb.notifications || []).filter((n: any) => n.id !== existing.id);
+      appendGovernanceAuditLog('notification.deleted', 'notification', existing.id, existing.branch_id ?? null, {
+        title: existing.title,
+        notification_type: existing.notification_type,
+        status: existing.status
+      });
+      saveLocalDatabase(localDb);
+      return { data: true, error: null };
+    }
+
     if (functionName === 'save_church_stream') {
       const streamAssignments = getActorAssignmentsForPermission('manage_streams');
       const hasExplicitBranchArg = Object.prototype.hasOwnProperty.call(args, 'p_branch_id');
@@ -10897,25 +11117,28 @@ export const mockSupabaseClient = {
         return role?.name === 'super_admin';
       });
       const actorBranchId = actor.branch_id ?? null;
-      const isBranchMemberManager = Boolean(
-        actorBranchId &&
-        (actorHasProfilePermission('view_members', actorBranchId) ||
-          actorHasProfilePermission('manage_members', actorBranchId))
-      );
-      const canViewArchived = isSuperAdmin || isBranchMemberManager;
+      const hasChurchMemberScope =
+        isSuperAdmin ||
+        actorHasProfilePermission('view_members', null) ||
+        actorHasProfilePermission('manage_members', null);
+      const actorCanManageProfileRow = (p: any) =>
+        hasChurchMemberScope ||
+        Boolean(
+          p.branch_id &&
+          (actorHasProfilePermission('view_members', p.branch_id) ||
+            actorHasProfilePermission('manage_members', p.branch_id))
+        );
 
       const visible = (localDb.profiles || [])
         .filter((p: any) => {
-          if (isSuperAdmin) return true;
-          if (isBranchMemberManager) {
-            return p.id === actor.id || (actorBranchId !== null && p.branch_id === actorBranchId);
-          }
+          if (hasChurchMemberScope) return true;
+          if (p.id === actor.id) return true;
+          if (actorCanManageProfileRow(p)) return true;
           return (
-            p.id === actor.id ||
-            (actorBranchId !== null &&
-              p.branch_id === actorBranchId &&
-              (p.record_status || 'active') === 'active' &&
-              (p.membership_status || 'active') !== 'archived')
+            actorBranchId !== null &&
+            p.branch_id === actorBranchId &&
+            (p.record_status || 'active') === 'active' &&
+            (p.membership_status || 'active') !== 'archived'
           );
         })
         .map((p: any) => {
@@ -10923,6 +11146,7 @@ export const mockSupabaseClient = {
           return {
             ...p,
             district_id: branch?.district_id ?? null,
+            can_manage_row: actorCanManageProfileRow(p),
             resolved_primary_role: resolveMockPrimaryRole(p.id)
           };
         });
@@ -10936,7 +11160,7 @@ export const mockSupabaseClient = {
         .filter((v: any) => {
           const isArchived = (v.membership_status || 'active') === 'archived' || v.record_status === 'archived';
           if (p_show_archived || membershipFilter === 'archived') {
-            if (!canViewArchived || !isArchived) return false;
+            if (!v.can_manage_row || !isArchived) return false;
           } else if (isArchived) {
             return false;
           }
@@ -10996,8 +11220,8 @@ export const mockSupabaseClient = {
           return String(a.id || '').localeCompare(String(b.id || ''));
         });
 
-      const paged = filtered.slice(offset, offset + limit).map(({ district_id: _d, resolved_primary_role, ...row }: any) => {
-        if (!canViewArchived && row.id !== actor.id) {
+      const paged = filtered.slice(offset, offset + limit).map(({ district_id: _d, can_manage_row, resolved_primary_role, ...row }: any) => {
+        if (!can_manage_row && row.id !== actor.id) {
           return {
             ...row,
             date_of_birth: null,

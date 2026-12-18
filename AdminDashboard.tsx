@@ -29,6 +29,7 @@ import { AuditLogsAdminTab } from './AuditLogsAdminTab';
 import { ChurchWelfareWorkspace } from './ChurchWelfareWorkspace';
 import { WebsiteCmsAdminTab } from './WebsiteCmsAdminTab';
 import { ContactInquiriesAdminTab } from './ContactInquiriesAdminTab';
+import { NotificationsAdminTab } from './NotificationsAdminTab';
 import { syncChurchSettingsLogoToWebsiteCms } from './websiteCmsService';
 import {
   buildStreamPrefillFromEvent,
@@ -55,7 +56,7 @@ import { StreamDestinationsPanel } from './StreamDestinationsPanel';
 import { StreamStageAndPrayerModerationPanel } from './StreamStageAndPrayerModerationPanel';
 import { StreamReliabilityAndHistoryPanel } from './StreamReliabilityAndHistoryPanel';
 import { getCustomRoles, getRoleAssignments } from './roleService';
-import { hasEffectivePermission, hasAnyEffectivePermission, ADMIN_DASHBOARD_PERMISSION_KEYS, PERMISSION_LABELS, type PermissionResolution } from './permissionResolutionService';
+import { hasEffectivePermission, hasAnyEffectivePermission, loadPermissionDirectoryScope, ADMIN_DASHBOARD_PERMISSION_KEYS, PERMISSION_LABELS, type PermissionDirectoryScope, type PermissionResolution } from './permissionResolutionService';
 import { usePermissionResolution } from './usePermissionResolution';
 import { resolveHeaderSubtle } from './headerSubtitleService';
 import { useBranchName } from './useBranchName';
@@ -110,7 +111,7 @@ import {
   Clock, AlertCircle, ChevronDown, ChevronRight, ChevronLeft, Video, Calendar as CalendarIcon, Play, Key, RefreshCw, ArrowLeft, Settings, Square, Send, MessageSquare, Eye,
   DollarSign, Heart, Sparkles, ShieldCheck, Download, CheckCircle2, Layers, Church,
   UserPlus, UserMinus, UserCheck, Filter, Edit, Copy, FileText, ClipboardList, LayoutGrid, List, Phone, Mail, Shield, Upload,
-  Printer, ExternalLink, Share2, CreditCard, Landmark, Smartphone, Sliders, Compass, Globe, Image as ImageIcon, Palette, Award, LocateFixed
+  Printer, ExternalLink, Share2, CreditCard, Landmark, Smartphone, Sliders, Compass, Globe, Image as ImageIcon, Palette, Award, LocateFixed, Bell
 } from 'lucide-react';
 
 const PermissionRestrictedCard = ({ requiredPermission, profile, resolution }: { requiredPermission: string; profile: Profile | null; resolution: PermissionResolution | null }) => {
@@ -250,6 +251,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
     { id: 'streaming', label: 'Live Broadcasts', icon: Video, shortLabel: 'Streams', permission: 'manage_streams' },
     { id: 'multitenant', label: 'Branches & Districts', icon: Layers, shortLabel: 'Branches', permission: 'manage_branches' },
     { id: 'inquiries', label: 'Contact Enquiries', icon: Mail, shortLabel: 'Enquiries', permissions: ['manage_members', 'manage_branches', 'view_members', 'view_private_prayer_requests'] },
+    { id: 'notifications', label: 'Announcements', icon: Bell, shortLabel: 'Comms', permission: 'manage_notifications' },
     { id: 'audit', label: 'Governance Audit Logs', icon: ClipboardList, shortLabel: 'Audit', permission: 'view_audit_logs' },
     { id: 'cms', label: 'Website CMS', icon: Globe, shortLabel: 'CMS', permission: null, superAdminOnly: true },
     { id: 'settings', label: 'Church Settings', icon: Settings, shortLabel: 'Settings', permission: 'manage_branches' }
@@ -406,7 +408,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
           )}
           {currentTab === 'users' && (
             can('manage_members') 
-              ? <UsersTab canManageRoles={can('manage_roles')} isSuperAdmin={Boolean(resolution?.isSuperAdmin)} actorBranchId={profile?.branch_id || null} /> 
+              ? <UsersTab
+                  canManageRoles={can('manage_roles')}
+                  isSuperAdmin={Boolean(resolution?.isSuperAdmin)}
+                  actorProfileId={profile?.id || null}
+                  actorBranchId={profile?.branch_id || null}
+                /> 
               : <PermissionRestrictedCard requiredPermission="manage_members" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'roles' && (
@@ -450,6 +457,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
                 />
               )
               : <PermissionRestrictedCard requiredPermission="manage_members" profile={profile} resolution={resolution} />
+          )}
+          {currentTab === 'notifications' && (
+            can('manage_notifications')
+              ? <NotificationsAdminTab profile={profile} />
+              : <PermissionRestrictedCard requiredPermission="manage_notifications" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'audit' && (
             can('view_audit_logs')
@@ -876,15 +888,22 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
 const UsersTab = ({
   canManageRoles,
   isSuperAdmin = false,
+  actorProfileId = null,
   actorBranchId = null
 }: {
   canManageRoles: boolean;
   isSuperAdmin?: boolean;
+  actorProfileId?: string | null;
   actorBranchId?: string | null;
 }) => {
   const [users, setUsers] = useState<Profile[]>([]);
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [districts, setDistricts] = useState<District[]>([]);
+  const [memberScope, setMemberScope] = useState<PermissionDirectoryScope>(() => ({
+    hasChurchScope: isSuperAdmin,
+    districtIds: [],
+    branchIds: []
+  }));
   const [systemRoles, setSystemRoles] = useState<SystemRole[]>([]);
   const [roleAssignments, setRoleAssignments] = useState<ProfileRoleAssignment[]>([]);
   const [roleSelections, setRoleSelections] = useState<Record<string, string>>({});
@@ -951,21 +970,55 @@ const UsersTab = ({
     'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=200&q=80'
   ];
 
-  const activeBranches = branches.filter(branch => (branch.status || 'active') === 'active');
-  const hasStandaloneBranches = branches.some(branch => !branch.district_id);
-  const branchesForSelectedDistrict = selectedDistrictId === 'standalone'
-    ? branches.filter(branch => !branch.district_id)
-    : selectedDistrictId !== 'all'
-      ? branches.filter(branch => branch.district_id === selectedDistrictId)
-      : branches;
-  const actorBranchLabel = actorBranchId
-    ? (branches.find(branch => branch.id === actorBranchId)?.name || 'Assigned Branch')
+  const hasChurchMemberScope = isSuperAdmin || memberScope.hasChurchScope;
+  const hasDistrictMemberScope = !hasChurchMemberScope && memberScope.districtIds.length > 0;
+  const authorizedDistricts = hasChurchMemberScope
+    ? districts
+    : districts.filter(district => memberScope.districtIds.includes(district.id));
+  const authorizedBranches = hasChurchMemberScope
+    ? branches
+    : hasDistrictMemberScope
+      ? branches.filter(branch =>
+          (branch.district_id !== null && memberScope.districtIds.includes(branch.district_id)) ||
+          memberScope.branchIds.includes(branch.id)
+        )
+      : memberScope.branchIds.length > 0
+        ? branches.filter(branch => memberScope.branchIds.includes(branch.id))
+        : actorBranchId
+          ? branches.filter(branch => branch.id === actorBranchId)
+          : [];
+  const activeBranches = authorizedBranches.filter(branch => (branch.status || 'active') === 'active');
+  const hasStandaloneBranches = hasChurchMemberScope && branches.some(branch => !branch.district_id);
+  const singleAssignedDistrictId =
+    hasDistrictMemberScope && memberScope.districtIds.length === 1 && memberScope.branchIds.length === 0
+      ? memberScope.districtIds[0]
+      : null;
+  const effectiveDistrictFilter = hasChurchMemberScope
+    ? selectedDistrictId
+    : singleAssignedDistrictId || selectedDistrictId;
+  const branchesForSelectedDistrict = effectiveDistrictFilter === 'standalone'
+    ? authorizedBranches.filter(branch => !branch.district_id)
+    : effectiveDistrictFilter !== 'all'
+      ? authorizedBranches.filter(branch => branch.district_id === effectiveDistrictFilter)
+      : authorizedBranches;
+  const lockedBranchId = !hasChurchMemberScope && !hasDistrictMemberScope
+    ? (memberScope.branchIds.length === 1
+        ? memberScope.branchIds[0]
+        : (memberScope.branchIds.length === 0 ? actorBranchId : null))
+    : null;
+  const canSelectMultipleBranches = hasChurchMemberScope || authorizedBranches.length > 1;
+  const branchLockedByScope = !hasChurchMemberScope && (Boolean(lockedBranchId) || activeBranches.length === 1);
+  const actorBranchLabel = lockedBranchId
+    ? (branches.find(branch => branch.id === lockedBranchId)?.name || 'Assigned Branch')
+    : null;
+  const singleDistrictLabel = singleAssignedDistrictId
+    ? (districts.find(district => district.id === singleAssignedDistrictId)?.name || 'Assigned District')
     : null;
 
   const handleDistrictChange = (nextDistrictId: string) => {
     setSelectedDistrictId(nextDistrictId);
     if (selectedBranchId === 'all') return;
-    const chosen = branches.find(branch => branch.id === selectedBranchId);
+    const chosen = authorizedBranches.find(branch => branch.id === selectedBranchId);
     const matchesDistrict =
       nextDistrictId === 'all' ||
       (nextDistrictId === 'standalone' ? Boolean(chosen && !chosen.district_id) : chosen?.district_id === nextDistrictId);
@@ -979,9 +1032,20 @@ const UsersTab = ({
       const branchClient: any = supabaseIntegrationEnabled && supabaseAuthEnabled && supabaseDataClient
         ? supabaseDataClient
         : supabase;
-      const [branchesRes, districtsRes] = await Promise.all([
+      const [branchesRes, districtsRes, resolvedScope] = await Promise.all([
         branchClient.from('church_branches').select('*').order('name', { ascending: true }),
-        branchClient.from('districts').select('*').order('name', { ascending: true })
+        branchClient.from('districts').select('*').order('name', { ascending: true }),
+        actorProfileId
+          ? loadPermissionDirectoryScope(actorProfileId, ['manage_members'], isSuperAdmin).catch(() => ({
+              hasChurchScope: isSuperAdmin,
+              districtIds: [],
+              branchIds: actorBranchId ? [actorBranchId] : []
+            }))
+          : Promise.resolve({
+              hasChurchScope: isSuperAdmin,
+              districtIds: [],
+              branchIds: actorBranchId ? [actorBranchId] : []
+            })
       ]);
       if (branchesRes.data) {
         setBranches(branchesRes.data as ChurchBranch[]);
@@ -989,6 +1053,7 @@ const UsersTab = ({
       if (districtsRes.data) {
         setDistricts(districtsRes.data as District[]);
       }
+      setMemberScope(resolvedScope);
     } catch (error) {
       console.error('Unable to load church branches and districts:', error);
     }
@@ -1013,18 +1078,22 @@ const UsersTab = ({
     setLoading(true);
     setLoadError(null);
     try {
+      const districtFilter = hasChurchMemberScope
+        ? (selectedDistrictId !== 'all' && selectedDistrictId !== 'standalone' ? selectedDistrictId : null)
+        : hasDistrictMemberScope
+          ? (singleAssignedDistrictId || (selectedDistrictId !== 'all' ? selectedDistrictId : null))
+          : null;
+      const branchFilter = canSelectMultipleBranches
+        ? (selectedBranchId !== 'all' ? selectedBranchId : null)
+        : (lockedBranchId || null);
       const result = await getMembersPage({
         search: search.trim() || undefined,
         membership_status: statusFilter,
         baptism_filter: baptismFilter,
         role_id: selectedRole !== 'all' ? selectedRole : null,
-        district_id: isSuperAdmin && selectedDistrictId !== 'all' && selectedDistrictId !== 'standalone'
-          ? selectedDistrictId
-          : null,
-        standalone_only: isSuperAdmin && selectedDistrictId === 'standalone',
-        branch_id: isSuperAdmin
-          ? (selectedBranchId !== 'all' ? selectedBranchId : null)
-          : (actorBranchId || null),
+        district_id: districtFilter,
+        standalone_only: hasChurchMemberScope && selectedDistrictId === 'standalone',
+        branch_id: branchFilter,
         show_archived: statusFilter === 'archived',
         limit: pageSize,
         offset: targetPage * pageSize
@@ -1043,18 +1112,20 @@ const UsersTab = ({
 
   useEffect(() => {
     void loadMetadata();
-  }, [canManageRoles]);
+  }, [canManageRoles, actorProfileId, isSuperAdmin, actorBranchId]);
+
+  const scopeDepsKey = `${hasChurchMemberScope}:${memberScope.districtIds.join(',')}:${memberScope.branchIds.join(',')}:${lockedBranchId || ''}`;
 
   useEffect(() => {
     setPage(0);
-  }, [search, selectedRole, selectedDistrictId, selectedBranchId, statusFilter, baptismFilter, isSuperAdmin, actorBranchId]);
+  }, [search, selectedRole, selectedDistrictId, selectedBranchId, statusFilter, baptismFilter, scopeDepsKey]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       void fetchUsers(page);
     }, search.trim() ? 180 : 0);
     return () => clearTimeout(timer);
-  }, [page, search, selectedRole, selectedDistrictId, selectedBranchId, statusFilter, baptismFilter, isSuperAdmin, actorBranchId]);
+  }, [page, search, selectedRole, selectedDistrictId, selectedBranchId, statusFilter, baptismFilter, scopeDepsKey]);
 
   const getActiveRoleAssignments = (profileId: string) => roleAssignments.filter(item => item.profile_id === profileId && item.is_active && (!item.expires_at || new Date(item.expires_at).getTime() > Date.now()) && systemRoles.some(role => role.id === item.role_id && role.is_active));
   const getAssignedRoleNames = (profileId: string) => getActiveRoleAssignments(profileId).map(item => systemRoles.find(role => role.id === item.role_id)?.name || 'Unknown role');
@@ -1073,7 +1144,7 @@ const UsersTab = ({
     setFormEmail('');
     setFormPhone('');
     setFormGender('female');
-    setFormBranchId(!isSuperAdmin && actorBranchId ? actorBranchId : (activeBranches[0]?.id || ''));
+    setFormBranchId(branchLockedByScope ? (lockedBranchId || activeBranches[0]?.id || '') : (activeBranches[0]?.id || ''));
     setFormMembershipDate(new Date().toISOString().slice(0, 10));
     setFormMembershipStatus('active');
     setFormMembershipReason('');
@@ -1895,10 +1966,14 @@ const UsersTab = ({
             )}
           </div>
 
-          {/* District & Branch Filters (Super Admin only; branch admins see locked branch scope) */}
-          {isSuperAdmin ? (
+          {/* District & Branch Filters (scoped to actor's authorized church, district, or branch member scope) */}
+          {hasChurchMemberScope || hasDistrictMemberScope ? (
             <>
-              {(districts.length > 0 || hasStandaloneBranches) && (
+              {singleDistrictLabel ? (
+                <div className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 shrink-0 truncate">
+                  District: {singleDistrictLabel}
+                </div>
+              ) : (authorizedDistricts.length > 0 || hasStandaloneBranches) && (
                 <div className="w-full md:w-44 shrink-0">
                   <select
                     aria-label="Filter members by district"
@@ -1906,8 +1981,8 @@ const UsersTab = ({
                     onChange={(e) => handleDistrictChange(e.target.value)}
                     className="w-full min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                   >
-                    <option value="all">All Districts</option>
-                    {districts.map(district => (
+                    <option value="all">{hasChurchMemberScope ? 'All Districts' : 'All Assigned Districts'}</option>
+                    {authorizedDistricts.map(district => (
                       <option key={district.id} value={district.id}>
                         {district.name}
                       </option>
@@ -1928,7 +2003,7 @@ const UsersTab = ({
                     className="w-full min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                   >
                     <option value="all">
-                      {selectedDistrictId === 'all' ? 'All Branches' : 'All Branches in District'}
+                      {effectiveDistrictFilter === 'all' ? 'All Branches' : 'All Branches in District'}
                     </option>
                     {branchesForSelectedDistrict.map(branch => (
                       <option key={branch.id} value={branch.id}>
@@ -1939,6 +2014,22 @@ const UsersTab = ({
                 </div>
               )}
             </>
+          ) : canSelectMultipleBranches && authorizedBranches.length > 0 ? (
+            <div className="w-full md:w-48 shrink-0">
+              <select
+                aria-label="Filter members by branch"
+                value={selectedBranchId}
+                onChange={(e) => setSelectedBranchId(e.target.value)}
+                className="w-full min-h-[42px] sm:min-h-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+              >
+                <option value="all">All Assigned Branches</option>
+                {authorizedBranches.map(branch => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}{(branch.status || 'active') !== 'active' ? ` (${branch.status})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
           ) : (
             actorBranchLabel && (
               <div className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 shrink-0 truncate">
@@ -2321,15 +2412,13 @@ const UsersTab = ({
                       Branch
                     </label>
                     {(() => {
-                      const branchLockedByScope = !isSuperAdmin && Boolean(actorBranchId);
                       const isEditingAssignedBranch = Boolean(editingUser && editingUser.branch_id !== null);
-                      const availableAddBranches = branchLockedByScope
-                        ? activeBranches.filter(b => b.id === actorBranchId)
-                        : activeBranches;
+                      const availableAddBranches = activeBranches;
+                      const lockedAddBranchValue = lockedBranchId || availableAddBranches[0]?.id || formBranchId;
                       return (
                         <>
                           <select
-                            value={branchLockedByScope ? (actorBranchId || formBranchId) : formBranchId}
+                            value={branchLockedByScope ? lockedAddBranchValue : formBranchId}
                             disabled={isEditingAssignedBranch || branchLockedByScope}
                             onChange={(e) => setFormBranchId(e.target.value)}
                             className="w-full min-w-0 min-h-[42px] sm:min-h-0 p-2.5 bg-white disabled:bg-slate-100 disabled:text-slate-600 border border-emerald-200 rounded-xl font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer disabled:cursor-not-allowed truncate"
