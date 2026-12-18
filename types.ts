@@ -110,6 +110,10 @@ export interface ChurchProfile {
   mission_statement?: string;
   primary_color?: string;
   secondary_color?: string;
+  base_currency_code?: string;
+  timezone?: string;
+  date_format?: string;
+  regional_structure_notes?: string;
 }
 
 export type EventLevel = 'branch' | 'district' | 'church';

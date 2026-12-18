@@ -71,7 +71,8 @@ const EXTRA_MIGRATION_INSERTIONS = [
 ];
 
 const TRAILING_MIGRATIONS = [
-  "20261216000100_supabase_connectivity_alignment.sql"
+  "20261216000100_supabase_connectivity_alignment.sql",
+  "20261218000100_initial_system_setup_onboarding.sql"
 ];
 
 /**
@@ -204,9 +205,11 @@ export async function buildFreshInstallArtifacts() {
 --
 -- Target: a FRESH Supabase project (PostgreSQL 17) ONLY.
 -- NEVER run against an existing populated SCMS database; a preflight guard will abort.
--- After running this file, run:
---   - supabase/baseline/church-bootstrap.template.sql (edited with your church details)
---   - supabase/baseline/first-admin-bootstrap.template.sql (edited with your first Auth user UID)
+-- After running this file:
+--   1. Create or invite the first admin in Supabase Dashboard -> Authentication -> Users.
+--   2. Edit and run supabase/baseline/first-admin-bootstrap.template.sql once (pending setup authority only).
+--   3. Have that admin sign in to SCMS to complete the 6-step /setup onboarding wizard.
+--   (Optional: supabase/baseline/church-bootstrap.template.sql remains for non-interactive recovery.)
 
 do $scms_full_install_preflight$
 begin
@@ -270,7 +273,8 @@ $scms_full_install_preflight$;`,
     ),
     storageBuckets: [
       { id: "scms-finance-private", public: false },
-      { id: "scms-public-audio", public: true }
+      { id: "scms-public-audio", public: true },
+      { id: "scms-public-branding", public: true }
     ],
     edgeFunctions,
     bootstrapTemplates: [

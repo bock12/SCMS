@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Database, ShieldAlert, Terminal } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Database, ShieldAlert } from 'lucide-react';
 import { supabaseConnectionConfig } from './supabaseIntegration';
 
 function formatUrlStatus(status: typeof supabaseConnectionConfig.urlStatus): {
@@ -124,9 +124,13 @@ export const SupabaseConfigurationGate: React.FC = () => {
                   For a fresh Supabase project, apply{' '}
                   <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">
                     supabase/baseline/full_schema_install.sql
+                  </code>
+                  , create the first administrator in Supabase Authentication, run{' '}
+                  <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">
+                    first-admin-bootstrap.template.sql
                   </code>{' '}
-                  (see <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">SETUP.md</code>), then run
-                  the church and first-admin bootstrap templates.
+                  once, and sign in to complete the guided onboarding wizard (see{' '}
+                  <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">SETUP.md</code>).
                 </span>
               </li>
               <li className="flex gap-3">
@@ -138,16 +142,7 @@ export const SupabaseConfigurationGate: React.FC = () => {
             </ol>
           </section>
 
-          {import.meta.env.DEV && (
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-xs text-slate-600 flex items-start gap-2.5">
-              <Terminal size={15} className="text-slate-500 flex-shrink-0 mt-0.5" />
-              <p>
-                Need an isolated offline preview with sample data for UI testing? Add{' '}
-                <code className="font-mono font-semibold text-slate-800">VITE_SUPABASE_INTEGRATION=mock</code> to{' '}
-                <code className="font-mono font-semibold text-slate-800">.env.local</code> and restart the server.
-              </p>
-            </div>
-          )}
+
 
           <div className="pt-1 flex justify-end">
             <button

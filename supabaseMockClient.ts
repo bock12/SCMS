@@ -1745,6 +1745,15 @@ function loadLocalDatabase() {
         seededNewsViews = true;
       }
       if (!Array.isArray(parsed.audit_logs)) parsed.audit_logs = [];
+      if (!Array.isArray(parsed.church_settings)) parsed.church_settings = [];
+      if (!Array.isArray(parsed.currencies) || parsed.currencies.length === 0) {
+        parsed.currencies = createDefaultMockCurrencies();
+      }
+      if (!Array.isArray(parsed.financial_years)) parsed.financial_years = [];
+      if (!Array.isArray(parsed.financial_periods)) parsed.financial_periods = [];
+      if (!parsed.system_installation_setup || typeof parsed.system_installation_setup !== 'object') {
+        parsed.system_installation_setup = createDefaultMockSetupRow();
+      }
       if (!Array.isArray(parsed.stream_credentials)) {
         parsed.stream_credentials = [];
       } else {
@@ -1882,6 +1891,11 @@ function loadLocalDatabase() {
     public_news_views_seeded_v1: true,
     public_rate_limit_buckets: {},
     public_idempotency_keys: {},
+    church_settings: [],
+    currencies: createDefaultMockCurrencies(),
+    financial_years: [],
+    financial_periods: [],
+    system_installation_setup: createDefaultMockSetupRow(),
     audit_logs: []
   };
 
@@ -2162,6 +2176,14 @@ class LocalQueryBuilder {
       resolve({
         data: null,
         error: { code: '42501', message: 'Permission denied for table private.stream_credentials' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'system_installation_setup') {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Permission denied for table system_installation_setup.' }
       });
       return;
     }
@@ -3288,6 +3310,14 @@ export const mockSupabaseClient = {
         functionName === 'get_event_budgets' ||
         functionName === 'get_finance_scope_event_budgets') {
       return mockFinanceRpc.rpc(functionName, args);
+    }
+
+    if (
+      functionName === 'get_initial_setup_status' ||
+      functionName === 'save_initial_setup_draft' ||
+      functionName === 'complete_initial_church_setup'
+    ) {
+      return handleMockInitialSetupRpc(functionName, args, session);
     }
 
     if (functionName === 'manage_event') {
@@ -11644,6 +11674,594 @@ export const mockSupabaseClient = {
 
 // Set to true so application knows data engine is fully active and ready
 export const isMockConfigured = true;
+
+function createDefaultMockCurrencies() {
+  return [
+    { code: 'SLE', name: 'Sierra Leonean Leone', symbol: 'Le', minor_units: 2, is_active: true },
+    { code: 'USD', name: 'US Dollar', symbol: '$', minor_units: 2, is_active: true },
+    { code: 'GBP', name: 'British Pound Sterling', symbol: '£', minor_units: 2, is_active: true },
+    { code: 'EUR', name: 'Euro', symbol: '€', minor_units: 2, is_active: true },
+    { code: 'GHS', name: 'Ghanaian Cedi', symbol: 'GH₵', minor_units: 2, is_active: true },
+    { code: 'NGN', name: 'Nigerian Naira', symbol: '₦', minor_units: 2, is_active: true },
+    { code: 'LRD', name: 'Liberian Dollar', symbol: 'L$', minor_units: 2, is_active: true },
+    { code: 'GMD', name: 'Gambian Dalasi', symbol: 'D', minor_units: 2, is_active: true },
+    { code: 'XOF', name: 'West African CFA Franc', symbol: 'CFA', minor_units: 0, is_active: true },
+    { code: 'KES', name: 'Kenyan Shilling', symbol: 'KSh', minor_units: 2, is_active: true },
+    { code: 'ZAR', name: 'South African Rand', symbol: 'R', minor_units: 2, is_active: true },
+    { code: 'CAD', name: 'Canadian Dollar', symbol: 'CA$', minor_units: 2, is_active: true },
+    { code: 'AUD', name: 'Australian Dollar', symbol: 'A$', minor_units: 2, is_active: true }
+  ];
+}
+
+function createDefaultMockSetupRow() {
+  return {
+    id: 1,
+    status: 'completed' as 'pending_admin' | 'pending_setup' | 'in_progress' | 'completed',
+    bootstrap_auth_user_id: null as string | null,
+    bootstrap_profile_id: null as string | null,
+    current_step: 6,
+    draft_payload: {} as Record<string, any>,
+    last_idempotency_key: null as string | null,
+    provisioned_at: '2026-01-01T00:00:00.000Z',
+    completed_at: '2026-01-01T00:00:00.000Z' as string | null,
+    completed_by_profile_id: null as string | null,
+    completed_by_auth_user_id: null as string | null,
+    updated_at: '2026-01-01T00:00:00.000Z'
+  };
+}
+
+function mockHasOnlyAllowedKeys(obj: unknown, allowed: readonly string[]): obj is Record<string, any> {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+  return Object.keys(obj).every((key) => allowed.includes(key));
+}
+
+function mockIsSafeSetupUrl(value: string, allowLocalBranding: boolean): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 500 || /[\s\u0000-\u001f\u007f<>"'\\]/.test(trimmed)) return false;
+  if (/^https:\/\//i.test(trimmed)) {
+    const authority = trimmed.slice(8).split('/')[0] ?? '';
+    return authority.length > 0 && !authority.includes('@') && /^[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?$/i.test(authority);
+  }
+  if (allowLocalBranding) {
+    return /^http:\/\/(127\.0\.0\.1|localhost)(:[0-9]{1,5})?\/storage\/v1\/object\/public\/scms-public-branding\/logo\/[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/i.test(trimmed);
+  }
+  return false;
+}
+
+function mockIsValidSetupEmail(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= 160 && /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]{2,}$/.test(trimmed);
+}
+
+function findMockBootstrapProfile(setup: any, authUid: string) {
+  if (
+    !setup ||
+    !['pending_setup', 'in_progress'].includes(setup.status) ||
+    setup.completed_at !== null ||
+    setup.bootstrap_auth_user_id !== authUid ||
+    !setup.bootstrap_profile_id
+  ) {
+    return null;
+  }
+  return (localDb.profiles || []).find(
+    (p: any) =>
+      p.id === setup.bootstrap_profile_id &&
+      p.auth_user_id === authUid &&
+      p.record_status === 'active' &&
+      ['invited', 'active'].includes(p.portal_access_status)
+  ) || null;
+}
+
+function handleMockInitialSetupRpc(
+  functionName: string,
+  args: Record<string, any>,
+  session: any
+) {
+  const fail = (message: string, code = '22023') => ({ data: null, error: { code, message } });
+  const authUid = typeof session?.user?.id === 'string' ? session.user.id : null;
+  if (!authUid) return fail('Authentication required.', '42501');
+
+  const setup = localDb.system_installation_setup;
+  const topKeys = ['church_profile', 'main_branch', 'regional_structure', 'system_preferences', 'admin_profile'] as const;
+
+  if (functionName === 'get_initial_setup_status') {
+    if (!setup) {
+      return { data: { status: 'pending', is_completed: false, is_bootstrap_admin: false, requires_setup: true }, error: null };
+    }
+    if (setup.status === 'completed' && setup.completed_at) {
+      return {
+        data: {
+          status: 'completed',
+          is_completed: true,
+          is_bootstrap_admin: false,
+          requires_setup: false,
+          completed_at: setup.completed_at
+        },
+        error: null
+      };
+    }
+    const profile = findMockBootstrapProfile(setup, authUid);
+    if (!profile) {
+      return { data: { status: 'pending', is_completed: false, is_bootstrap_admin: false, requires_setup: true }, error: null };
+    }
+    const currencies = (localDb.currencies || [])
+      .filter((c: any) => c.is_active !== false)
+      .map((c: any) => ({
+        code: String(c.code || '').trim(),
+        name: String(c.name || ''),
+        symbol: String(c.symbol || c.code || '').trim(),
+        minor_units: Number(c.minor_units ?? 2)
+      }))
+      .sort((a: any, b: any) => {
+        if (a.code === 'SLE') return -1;
+        if (b.code === 'SLE') return 1;
+        return a.code.localeCompare(b.code);
+      });
+    return {
+      data: {
+        status: setup.status,
+        is_completed: false,
+        is_bootstrap_admin: true,
+        requires_setup: true,
+        current_step: Math.min(Math.max(Number(setup.current_step || 1), 1), 5),
+        draft_payload: setup.draft_payload && typeof setup.draft_payload === 'object' ? setup.draft_payload : {},
+        updated_at: setup.updated_at,
+        admin_profile: {
+          profile_id: profile.id,
+          first_name: profile.first_name,
+          last_name: profile.last_name,
+          email: profile.email || '',
+          phone: profile.phone || ''
+        },
+        available_currencies: currencies
+      },
+      error: null
+    };
+  }
+
+  if (functionName === 'save_initial_setup_draft') {
+    if (!setup) return fail('Installation setup state is not initialized.', '42501');
+    if (setup.status === 'completed' || setup.completed_at) {
+      return fail('Initial church setup has already been completed and is locked.', '42501');
+    }
+    const profile = findMockBootstrapProfile(setup, authUid);
+    if (!profile) {
+      return fail('Only the provisioned installation administrator can save setup drafts.', '42501');
+    }
+    const draft = args.p_draft;
+    if (!draft || typeof draft !== 'object' || Array.isArray(draft)) {
+      return fail('Setup draft must be a JSON object.');
+    }
+    if (new TextEncoder().encode(JSON.stringify(draft)).length > 32768) {
+      return fail('Setup draft exceeds the maximum allowed size.');
+    }
+    if (!mockHasOnlyAllowedKeys(draft, topKeys)) {
+      return fail('Setup draft contains unsupported section keys.');
+    }
+    const step = Math.min(Math.max(Math.trunc(Number(args.p_step ?? 1)), 1), 5);
+    const updatedAt = new Date().toISOString();
+    setup.status = 'in_progress';
+    setup.current_step = step;
+    setup.draft_payload = JSON.parse(JSON.stringify(draft));
+    setup.updated_at = updatedAt;
+    saveLocalDatabase(localDb);
+    return { data: { status: 'in_progress', current_step: step, updated_at: updatedAt }, error: null };
+  }
+
+  // complete_initial_church_setup
+  if (!setup) return fail('Installation setup state is not initialized.', '42501');
+  const idempotencyKey = typeof args.p_idempotency_key === 'string' && args.p_idempotency_key.trim() ? args.p_idempotency_key.trim() : null;
+  if (setup.status === 'completed' && setup.completed_at) {
+    if (idempotencyKey && setup.last_idempotency_key === idempotencyKey && setup.completed_by_auth_user_id === authUid) {
+      const existingChurch = (localDb.church_settings || []).find((c: any) => c.id === 1);
+      const existingBranch = (localDb.church_branches || []).find((b: any) => b.is_main_branch && b.status === 'active');
+      const districtCount = (localDb.districts || []).filter((d: any) => d.status === 'active').length;
+      const latestYear = (localDb.financial_years || []).reduce((max: number, y: any) => Math.max(max, Number(y.year_number || 0)), 0);
+      return {
+        data: {
+          status: 'completed',
+          already_completed: true,
+          completed_at: setup.completed_at,
+          church_name: existingChurch?.church_name || '',
+          main_branch_id: existingBranch?.id || null,
+          main_branch_name: existingBranch?.name || '',
+          main_branch_code: existingBranch?.code || 'MAIN',
+          district_count: districtCount,
+          base_currency_code: String(existingChurch?.base_currency_code || 'SLE').trim(),
+          timezone: existingChurch?.timezone || 'UTC',
+          date_format: existingChurch?.date_format || 'DD/MM/YYYY',
+          financial_year: latestYear || null,
+          financial_period_count: (localDb.financial_periods || []).length,
+          assigned_role: 'super_admin'
+        },
+        error: null
+      };
+    }
+    return fail('Initial church setup has already been completed and is permanently locked.', '42501');
+  }
+
+  const profile = findMockBootstrapProfile(setup, authUid);
+  if (!profile) {
+    return fail('Only the provisioned installation administrator can complete initial setup.', '42501');
+  }
+
+  const superAdminRole = (localDb.roles || []).find((r: any) => r.name === 'super_admin' && r.is_active !== false);
+  if (!superAdminRole) return fail('Active super_admin role not found in public.roles.', 'P0002');
+
+  const nowMs = Date.now();
+  const hasOtherSuperAdmin = (localDb.profile_role_assignments || []).some(
+    (pra: any) =>
+      pra.role_id === superAdminRole.id &&
+      pra.is_active === true &&
+      pra.profile_id !== profile.id &&
+      (!pra.expires_at || Date.parse(pra.expires_at) > nowMs)
+  );
+  if (hasOtherSuperAdmin) {
+    return fail('Another active Super Admin already exists; initial setup cannot proceed.', '42501');
+  }
+
+  const payload = args.p_payload;
+  if (!mockHasOnlyAllowedKeys(payload, topKeys)) {
+    return fail('Setup payload contains unsupported section keys.');
+  }
+  if (new TextEncoder().encode(JSON.stringify(payload)).length > 32768) {
+    return fail('Setup payload exceeds the maximum allowed size.');
+  }
+
+  const church = payload.church_profile ?? {};
+  const branch = payload.main_branch ?? {};
+  const regional = payload.regional_structure ?? {};
+  const prefs = payload.system_preferences ?? {};
+  const admin = payload.admin_profile ?? {};
+
+  if (!mockHasOnlyAllowedKeys(church, ['church_name', 'subtitle', 'senior_pastor_name', 'email', 'phone', 'address', 'city', 'logo_url', 'website_url', 'mission'])) {
+    return fail('church_profile contains unsupported fields.');
+  }
+  if (!mockHasOnlyAllowedKeys(branch, ['name', 'code', 'address', 'city', 'state_or_region', 'phone', 'email'])) {
+    return fail('main_branch contains unsupported fields.');
+  }
+  if (!mockHasOnlyAllowedKeys(regional, ['country', 'districts', 'main_branch_district_name', 'structure_notes'])) {
+    return fail('regional_structure contains unsupported fields.');
+  }
+  if (!mockHasOnlyAllowedKeys(prefs, ['base_currency_code', 'timezone', 'date_format', 'financial_year'])) {
+    return fail('system_preferences contains unsupported fields.');
+  }
+  if (!mockHasOnlyAllowedKeys(admin, ['first_name', 'last_name', 'phone'])) {
+    return fail('admin_profile may only include first_name, last_name, and phone.');
+  }
+
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const opt = (v: unknown) => str(v) || null;
+
+  const churchName = str(church.church_name);
+  if (churchName.length < 2 || churchName.length > 160) return fail('Church name must be between 2 and 160 characters.');
+  const churchEmail = str(church.email).toLowerCase();
+  if (!mockIsValidSetupEmail(churchEmail)) return fail('A valid official church email address is required.');
+  const logoUrl = opt(church.logo_url);
+  if (logoUrl && !mockIsSafeSetupUrl(logoUrl, true)) return fail('Church logo URL must be a valid HTTPS image URL (or uploaded to branding storage).');
+  const websiteUrl = opt(church.website_url);
+  if (websiteUrl && !mockIsSafeSetupUrl(websiteUrl, false)) return fail('Church website URL must be a valid HTTPS URL.');
+
+  const branchName = str(branch.name);
+  if (branchName.length < 2 || branchName.length > 160) return fail('Main branch name must be between 2 and 160 characters.');
+  const branchCode = (str(branch.code) || 'MAIN').toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9_-]{1,19}$/.test(branchCode)) return fail('Main branch code must be 2 to 20 uppercase letters, digits, hyphens, or underscores.');
+  const branchEmail = opt(branch.email)?.toLowerCase() ?? null;
+  if (branchEmail && !mockIsValidSetupEmail(branchEmail)) return fail('Main branch email must be a valid email address.');
+
+  const country = str(regional.country);
+  if (country.length < 2 || country.length > 120) return fail('Country must be between 2 and 120 characters.');
+  const districtsInput = regional.districts ?? [];
+  if (!Array.isArray(districtsInput)) return fail('Districts must be provided as a list.');
+  if (districtsInput.length > 50) return fail('At most 50 districts can be added during initial setup.');
+  for (const item of districtsInput) {
+    if (!mockHasOnlyAllowedKeys(item, ['name', 'region', 'description'])) {
+      return fail('Each district entry may only include name, region, and description.');
+    }
+    const dName = str(item.name);
+    if (dName.length < 2 || dName.length > 120) return fail('Each district name must be between 2 and 120 characters.');
+  }
+
+  const currencyCode = str(prefs.base_currency_code).toUpperCase();
+  const validCurrency = (localDb.currencies || []).some((c: any) => String(c.code || '').trim().toUpperCase() === currencyCode && c.is_active !== false);
+  if (!/^[A-Z]{3}$/.test(currencyCode) || !validCurrency) return fail('Select a valid active 3-letter ISO currency code.');
+
+  const timezone = str(prefs.timezone) || 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+  } catch {
+    return fail('Select a valid IANA timezone (for example Africa/Freetown or UTC).');
+  }
+  const dateFormat = str(prefs.date_format) || 'DD/MM/YYYY';
+  if (!['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD'].includes(dateFormat)) return fail('Date format must be DD/MM/YYYY, MM/DD/YYYY, or YYYY-MM-DD.');
+  const yearNum = Number(prefs.financial_year);
+  if (!Number.isInteger(yearNum) || yearNum < 2000 || yearNum > 2100) return fail('Financial year must be between 2000 and 2100.');
+
+  const adminFirst = str(admin.first_name) || profile.first_name;
+  const adminLast = str(admin.last_name) || profile.last_name;
+  const adminPhone = Object.prototype.hasOwnProperty.call(admin, 'phone') ? opt(admin.phone) : profile.phone ?? null;
+  if (!adminFirst || adminFirst.length > 120 || !adminLast || adminLast.length > 120) {
+    return fail('Administrator first and last name must be between 1 and 120 characters.');
+  }
+
+  const mainBranchDistrictName = opt(regional.main_branch_district_name);
+  if (mainBranchDistrictName && !districtsInput.some((d: any) => str(d.name).toLowerCase() === mainBranchDistrictName.toLowerCase())) {
+    return fail('Selected main branch district was not found in the submitted districts list.');
+  }
+
+  // All validations passed — apply atomic update to mock store.
+  const nowIso = new Date().toISOString();
+  const nextSettings = {
+    id: 1,
+    church_name: churchName,
+    subtitle: opt(church.subtitle),
+    senior_pastor_name: opt(church.senior_pastor_name),
+    email: churchEmail,
+    phone: opt(church.phone),
+    address: opt(church.address),
+    city: opt(church.city),
+    country,
+    logo_url: logoUrl,
+    website_url: websiteUrl,
+    mission: opt(church.mission),
+    base_currency_code: currencyCode,
+    timezone,
+    date_format: dateFormat,
+    financial_year_start_month: 1,
+    regional_structure_notes: opt(regional.structure_notes),
+    updated_at: nowIso
+  };
+  const existingSettingsIdx = (localDb.church_settings || []).findIndex((c: any) => c.id === 1);
+  if (existingSettingsIdx >= 0) localDb.church_settings[existingSettingsIdx] = nextSettings;
+  else localDb.church_settings.push(nextSettings);
+
+  let mainBranchDistrictId: string | null = null;
+  for (const item of districtsInput) {
+    const dName = str(item.name);
+    let existing = (localDb.districts || []).find((d: any) => String(d.name || '').toLowerCase() === dName.toLowerCase() && d.status === 'active');
+    if (!existing) {
+      existing = {
+        id: createMockUuid(),
+        name: dName,
+        region: opt(item.region),
+        country,
+        description: opt(item.description),
+        status: 'active',
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+      localDb.districts.push(existing);
+    } else {
+      existing.region = opt(item.region) ?? existing.region;
+      existing.country = country;
+      existing.description = opt(item.description) ?? existing.description;
+      existing.updated_at = nowIso;
+    }
+    if (mainBranchDistrictName && dName.toLowerCase() === mainBranchDistrictName.toLowerCase()) {
+      mainBranchDistrictId = existing.id;
+    }
+  }
+
+  let mainBranch =
+    (localDb.church_branches || []).find((b: any) => b.is_main_branch && b.status === 'active') ||
+    (localDb.church_branches || []).find((b: any) => String(b.code || '').toUpperCase() === branchCode);
+  if (!mainBranch) {
+    mainBranch = { id: createMockUuid(), created_at: nowIso };
+    localDb.church_branches.push(mainBranch);
+  }
+  Object.assign(mainBranch, {
+    district_id: mainBranchDistrictId,
+    name: branchName,
+    code: branchCode,
+    address: opt(branch.address),
+    city: opt(branch.city),
+    state_or_region: opt(branch.state_or_region),
+    country,
+    phone: opt(branch.phone),
+    email: branchEmail,
+    is_main_branch: true,
+    status: 'active',
+    updated_at: nowIso
+  });
+
+  Object.assign(profile, {
+    branch_id: mainBranch.id,
+    first_name: adminFirst,
+    last_name: adminLast,
+    phone: adminPhone,
+    membership_status: 'active',
+    record_status: 'active',
+    portal_access_status: 'active',
+    primary_role: 'super_admin',
+    updated_at: nowIso
+  });
+
+  const hasSuperAdmin = (localDb.profile_role_assignments || []).some(
+    (pra: any) =>
+      pra.profile_id === profile.id &&
+      pra.role_id === superAdminRole.id &&
+      pra.scope_type === 'church' &&
+      pra.is_active === true
+  );
+  if (!hasSuperAdmin) {
+    localDb.profile_role_assignments.push({
+      id: createMockUuid(),
+      profile_id: profile.id,
+      role_id: superAdminRole.id,
+      scope_type: 'church',
+      branch_id: null,
+      district_id: null,
+      assigned_by_profile_id: profile.id,
+      assigned_at: nowIso,
+      expires_at: null,
+      is_active: true
+    });
+  }
+
+  let fy = (localDb.financial_years || []).find((y: any) => Number(y.year_number) === yearNum);
+  if (!fy) {
+    fy = { id: createMockUuid(), year_number: yearNum, start_date: `${yearNum}-01-01`, end_date: `${yearNum}-12-31`, status: 'open', created_at: nowIso };
+    localDb.financial_years.push(fy);
+  }
+  const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  for (let m = 0; m < 12; m += 1) {
+    const start = `${yearNum}-${String(m + 1).padStart(2, '0')}-01`;
+    const lastDay = new Date(Date.UTC(yearNum, m + 1, 0)).getUTCDate();
+    const end = `${yearNum}-${String(m + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    const exists = (localDb.financial_periods || []).some((p: any) => p.financial_year_id === fy.id && p.start_date === start && p.end_date === end);
+    if (!exists) {
+      localDb.financial_periods.push({
+        id: createMockUuid(),
+        financial_year_id: fy.id,
+        name: `${monthNames[m]} ${yearNum}`,
+        start_date: start,
+        end_date: end,
+        status: 'open',
+        created_at: nowIso
+      });
+    }
+  }
+  const periodCount = (localDb.financial_periods || []).filter((p: any) => p.financial_year_id === fy.id).length;
+
+  setup.status = 'completed';
+  setup.current_step = 6;
+  setup.draft_payload = {};
+  setup.last_idempotency_key = idempotencyKey;
+  setup.completed_at = nowIso;
+  setup.completed_by_profile_id = profile.id;
+  setup.completed_by_auth_user_id = authUid;
+  setup.updated_at = nowIso;
+
+  const activeDistrictCount = (localDb.districts || []).filter((d: any) => d.status === 'active').length;
+  localDb.audit_logs.push({
+    id: createMockUuid(),
+    actor_profile_id: profile.id,
+    action: 'system.initial_setup.completed',
+    entity_type: 'church_settings',
+    entity_id: null,
+    branch_id: mainBranch.id,
+    details: {
+      church_name: churchName,
+      country,
+      main_branch_id: mainBranch.id,
+      main_branch_code: branchCode,
+      district_count: activeDistrictCount,
+      base_currency_code: currencyCode,
+      timezone,
+      date_format: dateFormat,
+      financial_year: yearNum,
+      financial_period_count: periodCount,
+      assigned_role: 'super_admin'
+    },
+    created_at: nowIso
+  });
+
+  saveLocalDatabase(localDb);
+  return {
+    data: {
+      status: 'completed',
+      already_completed: false,
+      completed_at: nowIso,
+      church_name: churchName,
+      main_branch_id: mainBranch.id,
+      main_branch_name: branchName,
+      main_branch_code: branchCode,
+      district_count: activeDistrictCount,
+      base_currency_code: currencyCode,
+      timezone,
+      date_format: dateFormat,
+      financial_year: yearNum,
+      financial_period_count: periodCount,
+      assigned_role: 'super_admin'
+    },
+    error: null
+  };
+}
+
+/** Test-only helper to seed the mock initial-setup singleton state cleanly. */
+export function configureMockInitialSetupForTest(options: {
+  status: 'pending_admin' | 'pending_setup' | 'in_progress' | 'completed';
+  bootstrapAdmin?: {
+    authUserId: string;
+    email: string;
+    firstName: string;
+    lastName: string;
+    phone?: string;
+    portalAccessStatus?: 'invited' | 'active';
+  };
+  currentStep?: number;
+  draftPayload?: Record<string, any>;
+  clearExistingOrg?: boolean;
+}) {
+  localDb = loadLocalDatabase();
+  const nowIso = new Date().toISOString();
+  if (options.clearExistingOrg) {
+    localDb.church_settings = [];
+    localDb.church_branches = [];
+    localDb.districts = [];
+    localDb.financial_years = [];
+    localDb.financial_periods = [];
+    localDb.profiles = [];
+    localDb.profile_role_assignments = [];
+    localDb.audit_logs = [];
+  }
+  let profileId: string | null = null;
+  let authUserId: string | null = null;
+  if (options.bootstrapAdmin) {
+    authUserId = options.bootstrapAdmin.authUserId;
+    let profile = (localDb.profiles || []).find((p: any) => p.auth_user_id === authUserId);
+    if (!profile) {
+      profile = {
+        id: createMockUuid(),
+        auth_user_id: authUserId,
+        branch_id: null,
+        first_name: options.bootstrapAdmin.firstName,
+        last_name: options.bootstrapAdmin.lastName,
+        email: options.bootstrapAdmin.email.toLowerCase(),
+        phone: options.bootstrapAdmin.phone ?? '',
+        membership_status: 'active',
+        record_status: 'active',
+        portal_access_status: options.bootstrapAdmin.portalAccessStatus ?? 'invited',
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+      localDb.profiles.push(profile);
+    }
+    profileId = profile.id;
+  }
+  localDb.system_installation_setup = {
+    id: 1,
+    status: options.status,
+    bootstrap_auth_user_id: authUserId,
+    bootstrap_profile_id: profileId,
+    current_step: options.currentStep ?? (options.status === 'completed' ? 6 : 1),
+    draft_payload: options.draftPayload ? JSON.parse(JSON.stringify(options.draftPayload)) : {},
+    last_idempotency_key: null,
+    provisioned_at: authUserId ? nowIso : null,
+    completed_at: options.status === 'completed' ? nowIso : null,
+    completed_by_profile_id: options.status === 'completed' ? profileId : null,
+    completed_by_auth_user_id: options.status === 'completed' ? authUserId : null,
+    updated_at: nowIso
+  };
+  saveLocalDatabase(localDb);
+  return { profileId, authUserId };
+}
+
+/** Test-only helper to set or clear the active mock auth session without password flows. */
+export function setMockAuthSessionForTest(user: { id: string; email: string } | null) {
+  if (!user) {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    return;
+  }
+  localStorage.setItem(
+    SESSION_STORAGE_KEY,
+    JSON.stringify({
+      access_token: 'mock-test-token',
+      token_type: 'bearer',
+      user: { id: user.id, email: user.email }
+    })
+  );
+}
 
 // Utility to reset local database to fresh state
 export function resetLocalDatabase() {

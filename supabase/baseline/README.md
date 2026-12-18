@@ -34,11 +34,11 @@ The script includes a preflight guard against running over existing SCMS core ta
 ## Seed-data boundaries
 
 The schema baseline retains reusable schema-coupled reference seeds from the recovered migrations:
-- SLE currency row.
+- Common ISO 4217 currencies (`SLE` in the baseline, plus additional currencies seeded in `20261218000100_initial_system_setup_onboarding.sql`).
 - System roles and permissions.
 - Role-to-permission mappings, including later module permissions.
 
-Church-specific setup is separate. Use `church-bootstrap.template.sql` only after editing its placeholder church and main-branch values. It creates the singleton church settings, main branch, current calendar financial year and its 12 periods. It does **not** create an Auth user or super-admin profile/assignment.
+Church-specific setup is separate. After running `full_schema_install.sql`, create the first administrator in Supabase Auth, edit and run `first-admin-bootstrap.template.sql` once to grant pending setup-only authority, and sign in to complete the 6-step `/setup` onboarding wizard (ADR-0003). `church-bootstrap.template.sql` remains available strictly for optional non-interactive/scripted recovery workflows.
 
 The 45-account starter chart currently in SCMS-Development is a church-specific seed and should be reviewed by the church's finance/accounting reviewer before it is packaged for another installation. It is not copied automatically. Funds and approval thresholds are also deliberately not preconfigured.
 

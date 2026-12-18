@@ -45,13 +45,17 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/baseline/full_schema_inst
 
 *(A built-in preflight guard aborts automatically if the database already contains SCMS tables.)*
 
-3. Edit the placeholders and run **`supabase/baseline/church-bootstrap.template.sql`** to create `church_settings`, the `MAIN` branch, and the current financial year/periods.
+3. Create or invite your first administrator in **Supabase Dashboard → Authentication → Users**, then copy their **User UID** and email. *(Creating an Auth user alone does not grant setup authority or `super_admin` privileges.)*
 
-4. Create your first administrator in **Supabase Dashboard → Authentication → Users** (or invite them by email), copy their **User UID**, edit all placeholders in **`supabase/baseline/first-admin-bootstrap.template.sql`**, and execute it once in the SQL Editor.
+4. Edit all required placeholders (and any optional editable church defaults) in **`supabase/baseline/first-admin-bootstrap.template.sql`** and execute it once in the Supabase SQL Editor or `psql`. This links a pending administrator profile with setup-only authority (no branch or `super_admin` role yet).
+
+5. Sign in to SCMS as that administrator. You will be routed automatically to **`/setup`** — the permanent 6-step church onboarding wizard (with database-backed drafts). Completing Step 6 atomically creates `church_settings`, your main branch, optional districts, system preferences, the calendar financial year with 12 monthly periods, activates the administrator profile, assigns the church-wide `super_admin` role, writes an audit entry, and permanently locks initial setup.
+
+   *(Optional: `supabase/baseline/church-bootstrap.template.sql` remains available strictly for non-interactive/scripted recovery workflows, not as a prerequisite for interactive installation. See `docs/architecture/ADR-0003-initial-system-setup-and-onboarding.md`.)*
 
 ### Option B: Updating an existing SCMS Supabase project
 
-Do **not** run `full_schema_install.sql` on an existing database. Apply only the unapplied migrations from `supabase/baseline/migration-manifest.json` (in particular, `supabase/migrations/20261216000100_supabase_connectivity_alignment.sql` adds the RLS-protected `prayer_requests` RPCs and the public `submit_event_survey_response` wrapper). Always back up before applying schema changes.
+Do **not** run `full_schema_install.sql` on an existing database. Apply only the unapplied migrations from `supabase/baseline/migration-manifest.json` — including `supabase/migrations/20261216000100_supabase_connectivity_alignment.sql` (RLS-protected `prayer_requests` RPCs and public `submit_event_survey_response` wrapper) and `supabase/migrations/20261218000100_initial_system_setup_onboarding.sql` (initial setup singleton, RPCs, ISO 4217 currencies, and `scms-public-branding` bucket; existing deployments that already have `church_settings`, an active main branch, and an active church-scoped `super_admin` are automatically marked `completed`). Always back up before applying schema changes.
 
 ---
 
@@ -73,6 +77,7 @@ In **Supabase Dashboard → Authentication → Providers / URL Configuration**:
 Created automatically by the schema migrations with RLS policies:
 - `scms-finance-private` (private) — finance document attachments.
 - `scms-public-audio` (public read, `super_admin`-only write/delete) — published sermon audio files.
+- `scms-public-branding` (public read, write/delete restricted to the pending bootstrap administrator during setup or an active `super_admin`; PNG/JPG/WebP up to 2 MiB, no SVG) — church branding logos under `logo/<uuid>.<ext>`.
 
 ### Edge Functions
 

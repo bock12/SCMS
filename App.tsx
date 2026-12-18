@@ -19,6 +19,13 @@ import {
   supabaseIntegrationEnabled
 } from './supabaseIntegration';
 import { SupabaseConfigurationGate } from './SupabaseConfigurationGate';
+import { ChurchOnboardingWizard } from './ChurchOnboardingWizard';
+import {
+  getInitialSetupStatus,
+  isMissingSetupRpcError,
+  syncChurchSettingsFromDatabase,
+  type InitialSetupStatus
+} from './initialSetupService';
 import { getMemberTransfers } from './memberTransferService';
 import type { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamRecording, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, GivingConfig, DepartmentRequisition, RequisitionItem, MembershipStatus, PortalAccountStatus, AppRole } from './types';
 import AdminDashboard, { StreamDetailsPage } from './AdminDashboard';
@@ -13592,8 +13599,16 @@ const AppShell = () => {
   const navigate = useNavigate();
   const [session, setSession] = useState<any>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [setupStatus, setSetupStatus] = useState<InitialSetupStatus | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!isSupabaseUnconfigured);
+  const activeAuthUserIdRef = useRef<string | null>(null);
+  const activeProfileRef = useRef<Profile | null>(null);
+  const activeSetupStatusRef = useRef<InitialSetupStatus | null>(null);
+  const inFlightAuthUserIdRef = useRef<string | null>(null);
+  const requiresBootstrapOnboarding = Boolean(
+    session && setupStatus && setupStatus.isBootstrapAdmin && !setupStatus.isCompleted
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedConsole, setSelectedConsole] = useState<ConsoleKey>(() =>
     getActiveConsoleForRoute(location.pathname, location.search)
@@ -13635,8 +13650,47 @@ const AppShell = () => {
   };
 
   const fetchProfile = async (userId: string) => {
+    inFlightAuthUserIdRef.current = userId;
+    const clearSessionState = () => {
+      setSession(null);
+      setProfile(null);
+      setSetupStatus(null);
+      activeProfileRef.current = null;
+      activeSetupStatusRef.current = null;
+      activeAuthUserIdRef.current = null;
+    };
     try {
       if (isSupabaseConfigured) {
+        let currentSetupStatus: InitialSetupStatus | null = null;
+        try {
+          currentSetupStatus = await getInitialSetupStatus();
+        } catch (setupErr: any) {
+          if (isMissingSetupRpcError(setupErr)) {
+            console.warn('Initial setup RPC not installed on this database; continuing with standard profile check.');
+          } else {
+            setAuthError(setupErr?.message || 'Unable to verify initial church setup status.');
+            await supabase.auth.signOut();
+            clearSessionState();
+            return;
+          }
+        }
+        if (currentSetupStatus) {
+          setSetupStatus(currentSetupStatus);
+          activeSetupStatusRef.current = currentSetupStatus;
+          if (!currentSetupStatus.isCompleted) {
+            if (currentSetupStatus.isBootstrapAdmin) {
+              setAuthError(null);
+              setProfile(null);
+              activeProfileRef.current = null;
+              activeAuthUserIdRef.current = userId;
+              return;
+            }
+            setAuthError('Initial church setup is pending completion by the provisioned installation administrator.');
+            await supabase.auth.signOut();
+            clearSessionState();
+            return;
+          }
+        }
         const { data, error } = await supabase
           .from('profiles')
           .select('id,auth_user_id,branch_id,first_name,last_name,email,phone,gender,avatar_url,portal_access_status,record_status,membership_status,membership_date,created_at,is_baptized,baptism_date,baptized_by_profile_id,baptized_by_name_snapshot,date_of_birth,marital_status,marriage_date')
@@ -13646,15 +13700,13 @@ const AppShell = () => {
         if (!data) {
           setAuthError('This account is not linked to a church profile. Ask a church administrator to provision portal access; matching email addresses alone do not grant access.');
           await supabase.auth.signOut();
-          setSession(null);
-          setProfile(null);
+          clearSessionState();
           return;
         }
         if (data.portal_access_status !== 'active' || data.record_status !== 'active') {
           setAuthError('Your linked church profile is not currently active for portal access. Contact a church administrator.');
           await supabase.auth.signOut();
-          setSession(null);
-          setProfile(null);
+          clearSessionState();
           return;
         }
         const { data: assignments, error: roleError } = await supabase
@@ -13681,8 +13733,7 @@ const AppShell = () => {
           })
           .sort((a: string, b: string) => (ROLE_DISPLAY_PRIORITY[b] ?? 0) - (ROLE_DISPLAY_PRIORITY[a] ?? 0));
         const assignedRole = activeRoleNames[0];
-        setAuthError(null);
-        setProfile({
+        const resolvedProfile = {
           ...data,
           email: data.email || '',
           phone: data.phone || '',
@@ -13691,7 +13742,12 @@ const AppShell = () => {
           baptized_by_profile_id: data.baptized_by_profile_id,
           primary_role: assignedRole || 'member',
           status: data.portal_access_status === 'active' ? 'active' : data.portal_access_status,
-        } as Profile);
+        } as Profile;
+        setAuthError(null);
+        setProfile(resolvedProfile);
+        activeProfileRef.current = resolvedProfile;
+        activeAuthUserIdRef.current = userId;
+        void syncChurchSettingsFromDatabase();
         return;
       }
 
@@ -13721,6 +13777,9 @@ const AppShell = () => {
       setAuthError(e?.message || 'Unable to load your church profile from the database.');
       setProfile(null);
     } finally {
+      if (inFlightAuthUserIdRef.current === userId) {
+        inFlightAuthUserIdRef.current = null;
+      }
       setLoading(false);
     }
   };
@@ -13757,15 +13816,35 @@ const AppShell = () => {
     };
     window.addEventListener('profile-updated', handleProfileSync);
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: string, currentSession: any) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event: string, currentSession: any) => {
       if (!active) return;
       setSession(currentSession);
       if (currentSession) {
+        const nextUserId = typeof currentSession.user?.id === 'string' ? currentSession.user.id : null;
+        if (!nextUserId) return;
+        const alreadyLoadedSameUser =
+          activeAuthUserIdRef.current === nextUserId &&
+          (activeProfileRef.current?.auth_user_id === nextUserId ||
+            Boolean(activeSetupStatusRef.current?.isBootstrapAdmin && !activeSetupStatusRef.current?.isCompleted));
+        if (event === 'TOKEN_REFRESHED' && alreadyLoadedSameUser) {
+          return;
+        }
+        if (event === 'INITIAL_SESSION' && (inFlightAuthUserIdRef.current === nextUserId || alreadyLoadedSameUser)) {
+          return;
+        }
+        if (!alreadyLoadedSameUser) {
+          setLoading(true);
+        }
         setTimeout(() => {
-          if (active) void fetchProfile(currentSession.user.id);
+          if (active) void fetchProfile(nextUserId);
         }, 0);
       } else {
         setProfile(null);
+        setSetupStatus(null);
+        activeProfileRef.current = null;
+        activeSetupStatusRef.current = null;
+        activeAuthUserIdRef.current = null;
+        inFlightAuthUserIdRef.current = null;
         setLoading(false);
       }
     });
@@ -13810,22 +13889,66 @@ const AppShell = () => {
         <Route path="/contact" element={<PublicChurchWebsite />} />
         <Route path="/give" element={<PublicChurchWebsite />} />
         
+        {/* Initial Church Onboarding Wizard (ADR-0003) */}
+        <Route
+          path="/setup"
+          element={
+            requiresBootstrapOnboarding && setupStatus ? (
+              <ChurchOnboardingWizard
+                initialStatus={setupStatus}
+                onSignOut={async () => {
+                  await supabase.auth.signOut();
+                  setSession(null);
+                  setProfile(null);
+                  setSetupStatus(null);
+                  activeProfileRef.current = null;
+                  activeSetupStatusRef.current = null;
+                  activeAuthUserIdRef.current = null;
+                  navigate('/auth', { replace: true });
+                }}
+                onEnterDashboard={async () => {
+                  if (!session?.user?.id) {
+                    navigate('/auth', { replace: true });
+                    return;
+                  }
+                  setLoading(true);
+                  setSetupStatus(null);
+                  activeSetupStatusRef.current = null;
+                  await fetchProfile(session.user.id);
+                  await syncChurchSettingsFromDatabase();
+                  navigate('/portal', { replace: true });
+                }}
+              />
+            ) : session && profile ? (
+              <Navigate to="/portal" replace />
+            ) : (
+              <Navigate to="/auth" replace />
+            )
+          }
+        />
+
         {/* Auth Route Page */}
         <Route
           path="/auth"
           element={
-            <AuthRoutePage
-              profile={profile}
-              session={session}
-              authError={authError}
-              onClearAuthError={() => setAuthError(null)}
-            />
+            requiresBootstrapOnboarding ? (
+              <Navigate to="/setup" replace />
+            ) : (
+              <AuthRoutePage
+                profile={profile}
+                session={session}
+                authError={authError}
+                onClearAuthError={() => setAuthError(null)}
+              />
+            )
           }
         />
         
         {/* Authenticated Member & Admin Portal */}
         <Route path="/portal/*" element={
-          session ? (
+          requiresBootstrapOnboarding ? (
+            <Navigate to="/setup" replace />
+          ) : session && (profile || !isSupabaseConfigured) ? (
             <div className="min-h-screen flex bg-slate-50">
               <Sidebar 
                 role={profile?.primary_role || 'member'} 
@@ -13868,7 +13991,7 @@ const AppShell = () => {
                 </main>
               </div>
             </div>
-          ) : <Navigate to="/auth" />
+          ) : <Navigate to="/auth" replace />
         } />
 
         <Route path="*" element={<Navigate to="/" />} />

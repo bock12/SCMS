@@ -131,6 +131,8 @@ on:
       - "supabase/tests/live_broadcasting_prayer_and_stage.sql"
       - "supabase/tests/live_broadcasting_livekit_tokens.sql"
       - "supabase/tests/live_broadcasting_reliability_history.sql"
+      - "supabase/migrations/20261218000100_initial_system_setup_onboarding.sql"
+      - "supabase/tests/initial_system_setup_onboarding.sql"
       - "scripts/build-supabase-baseline.mjs"
       - "scripts/build-supabase-baseline.test.mjs"
       - ".github/workflows/test-supabase-baseline-postgres.yml"
@@ -1761,6 +1763,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214000300_public_website_ministries_rpc_boundary.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214000400_public_website_locations_rpc_boundary.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215000100_public_privacy_and_abuse_controls.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000100_initial_system_setup_onboarding.sql
 
       - name: Verify WEB-CMS-003A anonymous streams table denial and public media RPC boundary
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_media_anon_boundary.sql
@@ -1794,4 +1797,7 @@ jobs:
 
       - name: Verify broadcast reliability, LiveKit webhooks, disconnect grace recovery, recording CRUD, and termination cleanup
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_reliability_history.sql
+
+      - name: Verify ADR-0003 initial system setup and onboarding security lifecycle
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/initial_system_setup_onboarding.sql
 
