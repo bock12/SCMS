@@ -71,7 +71,8 @@ const EXTRA_MIGRATION_INSERTIONS = [
 ];
 
 const TRAILING_MIGRATIONS = [
-  "20261216000100_supabase_connectivity_alignment.sql"
+  "20261216000100_supabase_connectivity_alignment.sql",
+  "20261218000100_initial_system_setup_wizard.sql"
 ];
 
 /**
@@ -274,7 +275,6 @@ $scms_full_install_preflight$;`,
     ],
     edgeFunctions,
     bootstrapTemplates: [
-      "supabase/baseline/church-bootstrap.template.sql",
       "supabase/baseline/first-admin-bootstrap.template.sql"
     ]
   };
