@@ -19,6 +19,7 @@ import {
   supabaseIntegrationEnabled
 } from './supabaseIntegration';
 import { SupabaseConfigurationGate } from './SupabaseConfigurationGate';
+import { InitialSystemSetupWizard } from './InitialSystemSetupWizard';
 import { getMemberTransfers } from './memberTransferService';
 import type { Profile, ChurchBranch, District, MemberTransfer, Stream, StreamRecording, ChatMessage, Ministry, MinistryJoinRequest, MinistryMember, FinancialRecord, PrayerRequest, ChurchEvent, GivingConfig, DepartmentRequisition, RequisitionItem, MembershipStatus, PortalAccountStatus, AppRole } from './types';
 import AdminDashboard, { StreamDetailsPage } from './AdminDashboard';
@@ -13593,6 +13594,8 @@ const AppShell = () => {
   const [session, setSession] = useState<any>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [initialSetupAuthorized, setInitialSetupAuthorized] = useState(false);
+  const [initialSetupEmail, setInitialSetupEmail] = useState('');
   const [loading, setLoading] = useState(!isSupabaseUnconfigured);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedConsole, setSelectedConsole] = useState<ConsoleKey>(() =>
@@ -13644,6 +13647,18 @@ const AppShell = () => {
           .maybeSingle();
         if (error) throw error;
         if (!data) {
+          const { data: setupData, error: setupStatusError } = await supabase.rpc('get_initial_system_setup_status');
+          if (setupStatusError) throw setupStatusError;
+          const setupStatus = Array.isArray(setupData) ? setupData[0] : setupData;
+          if (setupStatus?.setup_required === true && setupStatus?.setup_authorized === true && setupStatus?.auth_email) {
+            setInitialSetupAuthorized(true);
+            setInitialSetupEmail(String(setupStatus.auth_email));
+            setAuthError(null);
+            setProfile(null);
+            return;
+          }
+          setInitialSetupAuthorized(false);
+          setInitialSetupEmail('');
           setAuthError('This account is not linked to a church profile. Ask a church administrator to provision portal access; matching email addresses alone do not grant access.');
           await supabase.auth.signOut();
           setSession(null);
@@ -13657,6 +13672,8 @@ const AppShell = () => {
           setProfile(null);
           return;
         }
+        setInitialSetupAuthorized(false);
+        setInitialSetupEmail('');
         const { data: assignments, error: roleError } = await supabase
           .from('profile_role_assignments')
           .select('assigned_at,expires_at,is_active,roles(name,is_active)')
@@ -13720,6 +13737,8 @@ const AppShell = () => {
       console.warn('Profile fetch issue', e);
       setAuthError(e?.message || 'Unable to load your church profile from the database.');
       setProfile(null);
+      setInitialSetupAuthorized(false);
+      setInitialSetupEmail('');
     } finally {
       setLoading(false);
     }
@@ -13766,6 +13785,8 @@ const AppShell = () => {
         }, 0);
       } else {
         setProfile(null);
+        setInitialSetupAuthorized(false);
+        setInitialSetupEmail('');
         setLoading(false);
       }
     });
@@ -13791,6 +13812,18 @@ const AppShell = () => {
           Loading FaithConnect...
         </p>
       </div>
+    );
+  }
+
+  if (session && initialSetupAuthorized) {
+    return (
+      <InitialSystemSetupWizard
+        authEmail={initialSetupEmail || String(session.user?.email || '')}
+        onComplete={async () => {
+          setLoading(true);
+          await fetchProfile(session.user.id);
+        }}
+      />
     );
   }
 

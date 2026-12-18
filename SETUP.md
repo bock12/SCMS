@@ -45,13 +45,15 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/baseline/full_schema_inst
 
 *(A built-in preflight guard aborts automatically if the database already contains SCMS tables.)*
 
-3. Edit the placeholders and run **`supabase/baseline/church-bootstrap.template.sql`** to create `church_settings`, the `MAIN` branch, and the current financial year/periods.
+3. Create or invite the first administrator in **Supabase Dashboard → Authentication → Users**. Confirm the Auth user's email and copy the exact **User UID** and email address. Public sign-ups must remain disabled.
 
-4. Create your first administrator in **Supabase Dashboard → Authentication → Users** (or invite them by email), copy their **User UID**, edit all placeholders in **`supabase/baseline/first-admin-bootstrap.template.sql`**, and execute it once in the SQL Editor.
+4. Edit the placeholders in **`supabase/baseline/first-admin-bootstrap.template.sql`** and run it once in the SQL Editor. This creates a short-lived, private authorization for that exact confirmed Auth identity; it does not create a church, branch, profile, or role assignment.
+
+5. The first administrator signs in to SCMS. The app recognizes the private authorization and opens the initial setup wizard. The administrator can review and edit the suggested church and branch details before completing setup. The database then creates `church_settings`, the main branch, the linked profile, and the church-scoped `super_admin` assignment atomically. The old `church-bootstrap.template.sql` is retired and must not be run.
 
 ### Option B: Updating an existing SCMS Supabase project
 
-Do **not** run `full_schema_install.sql` on an existing database. Apply only the unapplied migrations from `supabase/baseline/migration-manifest.json` (in particular, `supabase/migrations/20261216000100_supabase_connectivity_alignment.sql` adds the RLS-protected `prayer_requests` RPCs and the public `submit_event_survey_response` wrapper). Always back up before applying schema changes.
+Do **not** run `full_schema_install.sql` on an existing database. Apply only the unapplied migrations from `supabase/baseline/migration-manifest.json` (including `20261216000100_supabase_connectivity_alignment.sql` and `20261218000100_initial_system_setup_wizard.sql` for the prayer-wall/survey APIs and secure one-time onboarding RPCs). If the church is already initialized, the onboarding authorization remains closed. Always back up before applying schema changes.
 
 ---
 

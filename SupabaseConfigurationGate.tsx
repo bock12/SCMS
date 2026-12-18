@@ -125,8 +125,7 @@ export const SupabaseConfigurationGate: React.FC = () => {
                   <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">
                     supabase/baseline/full_schema_install.sql
                   </code>{' '}
-                  (see <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">SETUP.md</code>), then run
-                  the church and first-admin bootstrap templates.
+                  (see <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">SETUP.md</code>). Then create the first Auth user, authorize that confirmed identity with the first-admin template, sign in, and complete the church setup wizard.
                 </span>
               </li>
               <li className="flex gap-3">
