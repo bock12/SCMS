@@ -63,6 +63,24 @@ BEGIN
   END IF;
 END
 $untrusted_status$;
+
+DO $untrusted_cannot_initialize$
+DECLARE
+  v_denied boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.complete_initial_system_setup(
+      'Untrusted Church', 'Untrusted Branch', 'UNTRUSTED',
+      'Sierra Leone', 'SLE', 'No', 'Access'
+    );
+  EXCEPTION WHEN OTHERS THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'An Auth user without a private setup authorization initialized the church';
+  END IF;
+END
+$untrusted_cannot_initialize$;
 COMMIT;
 
 -- The trusted user can initialize church + main branch + own profile + church-scoped role.
@@ -114,6 +132,15 @@ BEGIN
       AND is_main_branch AND status = 'active'
   ) THEN
     RAISE EXCEPTION 'Main branch was not created and linked to the administrator';
+  END IF;
+
+  IF (
+    SELECT count(*)
+    FROM public.financial_periods fp
+    JOIN public.financial_years fy ON fy.id = fp.financial_year_id
+    WHERE fy.year_number = extract(year from current_date)::integer
+  ) <> 12 THEN
+    RAISE EXCEPTION 'Initial setup did not create the twelve periods for the current financial year';
   END IF;
 
   IF NOT EXISTS (
