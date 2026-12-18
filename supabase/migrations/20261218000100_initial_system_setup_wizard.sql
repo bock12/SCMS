@@ -249,6 +249,50 @@ begin
     now(), null, true
   );
 
+  -- Establish the current calendar financial year and its monthly periods.
+  -- Existing periods are preserved; later finance configuration can adjust the year.
+  insert into public.financial_years (year_number, start_date, end_date, status)
+  select
+    extract(year from current_date)::integer,
+    make_date(extract(year from current_date)::integer, 1, 1),
+    make_date(extract(year from current_date)::integer, 12, 31),
+    'open'
+  on conflict (year_number) do nothing;
+
+  with current_year as (
+    select id, year_number
+    from public.financial_years
+    where year_number = extract(year from current_date)::integer
+  ),
+  months as (
+    select
+      y.id as financial_year_id,
+      y.year_number,
+      g.month_number,
+      make_date(y.year_number, g.month_number, 1) as month_start,
+      (make_date(y.year_number, g.month_number, 1)
+        + interval '1 month - 1 day')::date as month_end
+    from current_year y
+    cross join generate_series(1, 12) as g(month_number)
+  )
+  insert into public.financial_periods (
+    financial_year_id, name, start_date, end_date, status
+  )
+  select
+    financial_year_id,
+    to_char(month_start, 'FMMonth YYYY'),
+    month_start,
+    month_end,
+    'open'
+  from months m
+  where not exists (
+    select 1
+    from public.financial_periods p
+    where p.financial_year_id = m.financial_year_id
+      and p.start_date = m.month_start
+      and p.end_date = m.month_end
+  );
+
   update private.initial_setup_authorizations
   set consumed_at = now()
   where auth_user_id = v_auth_user_id
