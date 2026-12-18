@@ -94,10 +94,15 @@ DECLARE
   v_branch_id uuid;
 BEGIN
   -- Clear any pre-seeded CI fixture rows cleanly inside this rolled-back tx.
+  -- Pause the last-super-admin guard only to simulate a fresh install with zero super_admins.
+  ALTER TABLE public.profile_role_assignments
+    DISABLE TRIGGER trg_prevent_last_super_admin_removal;
   UPDATE public.profile_role_assignments
   SET is_active = false
   WHERE role_id IN (SELECT id FROM public.roles WHERE name = 'super_admin')
     AND is_active = true;
+  ALTER TABLE public.profile_role_assignments
+    ENABLE TRIGGER trg_prevent_last_super_admin_removal;
   DELETE FROM public.system_installation_setup;
   INSERT INTO public.system_installation_setup (id, status, current_step, draft_payload)
   VALUES (1, 'pending_admin', 1, '{}'::jsonb);
