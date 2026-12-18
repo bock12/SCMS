@@ -6,6 +6,7 @@ on:
     paths:
       - "supabase/baseline/fresh_install.sql"
       - "supabase/tests/**"
+      - "supabase/migrations/20261218000100_initial_system_setup_wizard.sql"
       - "supabase/migrations/20261116000100_secure_profile_role_assignment_operations.sql"
       - "supabase/migrations/20261116000200_complete_authorization_permission_catalog.sql"
       - "supabase/migrations/20261116000300_require_active_role_for_branch_access.sql"
@@ -1795,3 +1796,9 @@ jobs:
       - name: Verify broadcast reliability, LiveKit webhooks, disconnect grace recovery, recording CRUD, and termination cleanup
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/live_broadcasting_reliability_history.sql
 
+
+      - name: Apply secure initial system setup RPCs
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000100_initial_system_setup_wizard.sql
+
+      - name: Verify one-time initial system setup authorization and initialization
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/initial_system_setup.sql
