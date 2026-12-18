@@ -27,7 +27,7 @@ const DEFAULT_FORM: SetupForm = {
   churchEmail: '',
   churchPhone: '',
   churchAddress: '',
-  churchCity: 'Freetown',
+  churchCity: '',
   branchName: 'Peacock Farm Branch',
   branchCode: 'MAIN',
   adminFirstName: 'Sahr Boakai',
@@ -274,7 +274,7 @@ export const InitialSystemSetupWizard: React.FC<{
                 </dl>
               </div>
               <p className="text-xs leading-relaxed text-slate-500">
-                Completing setup creates the church record, main branch, your linked profile and a church-scoped Super Admin assignment in one database transaction. This is a one-time initialization.
+                Completing setup creates the church record, main branch, your linked profile, a church-scoped Super Admin assignment, and the current calendar financial year with twelve monthly periods in one database transaction. This is a one-time initialization.
               </p>
             </div>
           )}
