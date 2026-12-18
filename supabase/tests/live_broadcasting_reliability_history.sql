@@ -289,9 +289,12 @@ BEGIN
     '{"room":{"numParticipants":64}}'::jsonb
   );
 
+  -- Inspect fixture state as the database owner, not the service_role API role.
+  RESET ROLE;
   SELECT connection_state INTO v_conn
   FROM public.stream_join_requests
   WHERE stream_id = v_stream_a AND profile_id = v_prof_member_a::uuid;
+  SET LOCAL ROLE service_role;
 
   IF v_conn <> 'connected' THEN
     RAISE EXCEPTION 'participant_joined did not set connection_state=connected, got %', v_conn;
@@ -306,10 +309,12 @@ BEGIN
     '{"room":{"numParticipants":63}}'::jsonb
   );
 
+  RESET ROLE;
   SELECT connection_state, reconnect_grace_until
   INTO v_conn, v_grace
   FROM public.stream_join_requests
   WHERE stream_id = v_stream_a AND profile_id = v_prof_member_a::uuid;
+  SET LOCAL ROLE service_role;
 
   IF v_conn <> 'grace_disconnected' OR v_grace IS NULL OR v_grace <= now() THEN
     RAISE EXCEPTION 'Unexpected disconnect did not open 90s reconnect grace window (% / %)', v_conn, v_grace;
@@ -324,9 +329,11 @@ BEGIN
     '{"egressInfo":{"egressId":"eg_001","roomName":"stream-c4000000000040008000000000000001","status":"EGRESS_COMPLETE","file":{"location":"javascript:alert(1)","size":"1024"}},"duration_seconds":120}'::jsonb
   );
 
+  RESET ROLE;
   SELECT * INTO v_rec
   FROM public.stream_recordings
   WHERE external_egress_id = 'eg_001';
+  SET LOCAL ROLE service_role;
 
   IF v_rec.playback_url IS NOT NULL OR v_rec.status <> 'processing' OR v_rec.is_published THEN
     RAISE EXCEPTION 'Unsafe egress playback URL was not stripped cleanly: %', to_jsonb(v_rec);
@@ -340,9 +347,11 @@ BEGIN
     '{"egressInfo":{"egressId":"eg_001","roomName":"stream-c4000000000040008000000000000001","status":"EGRESS_COMPLETE","file":{"location":"https://cdn.example.invalid/replays/sunday.mp4","size":"2048000"}},"duration_seconds":1850}'::jsonb
   );
 
+  RESET ROLE;
   SELECT * INTO v_rec
   FROM public.stream_recordings
   WHERE external_egress_id = 'eg_001';
+  SET LOCAL ROLE service_role;
 
   IF v_rec.playback_url <> 'https://cdn.example.invalid/replays/sunday.mp4'
      OR v_rec.status <> 'ready'
@@ -360,7 +369,10 @@ BEGIN
     '{"ingressInfo":{"ingressId":"ing_sanctuary_01","state":{"error":"RTMP upstream timeout"}}}'::jsonb
   );
 
+  RESET ROLE;
   SELECT * INTO v_dest FROM public.stream_destinations WHERE id = 'c5000000-0000-4000-8000-000000000001';
+  SET LOCAL ROLE service_role;
+
   IF v_dest.status <> 'error' OR v_dest.last_error <> 'RTMP upstream timeout' THEN
     RAISE EXCEPTION 'ingress_ended error did not propagate to stream_destinations: %', to_jsonb(v_dest);
   END IF;
