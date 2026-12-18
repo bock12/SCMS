@@ -276,7 +276,9 @@ describe('two-tier branch and leadership governance', () => {
     expect(canManageTargetRoleByScope(false, 'pastor')).toBe(true);
     expect(canManageTargetRoleByScope(false, 'finance_officer')).toBe(true);
     expect(canManageTargetRoleByScope(false, 'super_admin')).toBe(false);
-    expect(canManageTargetRoleByScope(true, 'super_admin')).toBe(true);
+    expect(canManageTargetRoleByScope(true, 'super_admin')).toBe(false);
+    expect(canManageTargetRoleByScope(true, 'super_admin', true)).toBe(true);
+    expect(canManageTargetRoleByScope(true, 'admin')).toBe(true);
   });
 
   test('ADMIN_CONSOLE_PERMISSION_KEYS includes manage_branches and view_audit_logs', () => {

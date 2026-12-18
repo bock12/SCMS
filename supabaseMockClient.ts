@@ -187,7 +187,7 @@ const initialBranchServiceSchedules: BranchServiceSchedule[] = [
 
 const initialSystemRoles = [
   { id: 'mock-role-super-admin', name: 'super_admin', description: 'Church system administrator', is_system: true, is_active: true },
-  { id: 'mock-role-admin', name: 'admin', description: 'Church administrator', is_system: true, is_active: true },
+  { id: 'mock-role-admin', name: 'admin', description: 'Operations administrator (scoped to assigned branch, district, or church)', is_system: true, is_active: true },
   { id: 'mock-role-district-admin', name: 'district_admin', description: 'District administrator', is_system: true, is_active: true },
   { id: 'mock-role-pastor', name: 'pastor', description: 'Pastoral leadership', is_system: true, is_active: true },
   { id: 'mock-role-finance-officer', name: 'finance_officer', description: 'Finance operations', is_system: true, is_active: true },
@@ -4634,7 +4634,10 @@ export const mockSupabaseClient = {
 
     const actorCanManageTargetRole = (roleName: string | undefined) => {
       if (!roleName) return false;
-      if (['super_admin', 'admin', 'district_admin'].includes(roleName)) {
+      if (roleName === 'super_admin') {
+        return isSuperAdminActor();
+      }
+      if (['admin', 'district_admin'].includes(roleName)) {
         return actorAssignments.some((assignment: any) => assignment.scope_type === 'church');
       }
       return true;
@@ -7153,6 +7156,10 @@ export const mockSupabaseClient = {
       if (!actorCanManageScope(assignment.scope_type, assignment.branch_id, assignment.district_id)) {
         return { data: null, error: { code: '42501', message: 'You do not have permission to manage roles for this scope.' } };
       }
+      const existingRole = (localDb.roles || []).find((item: any) => item.id === assignment.role_id);
+      if (!actorCanManageTargetRole(existingRole?.name)) {
+        return { data: null, error: { code: '42501', message: 'Only a church-wide Super Admin may deactivate Super Admin assignments.' } };
+      }
       localDb.profile_role_assignments = localDb.profile_role_assignments.map((item: any) =>
         item.id === assignment.id ? { ...item, is_active: false } : item
       );
@@ -7636,9 +7643,8 @@ export const mockSupabaseClient = {
 
     if (functionName === 'update_role_permissions') {
       const { p_role_id, p_permission_ids = [] } = args;
-      const canCustomizeRoles = actorAssignments.some((assignment: any) => assignment.scope_type === 'church');
-      if (!canCustomizeRoles) {
-        return { data: null, error: { code: '42501', message: 'You need church-wide manage_roles permission to customize role permissions.' } };
+      if (!isSuperAdminActor()) {
+        return { data: null, error: { code: '42501', message: 'Only a church-wide Super Admin may customize global role permissions.' } };
       }
       const role = (localDb.roles || []).find((item: any) => item.id === p_role_id && item.is_active);
       if (!role) {

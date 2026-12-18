@@ -68,8 +68,12 @@ export const BRANCH_LEADERSHIP_ROLE_NAMES = [
 
 export function canManageTargetRoleByScope(
   actorHasChurchManageRoles: boolean,
-  targetRoleName: string
+  targetRoleName: string,
+  actorIsSuperAdmin = false
 ): boolean {
+  if (targetRoleName === 'super_admin') {
+    return actorIsSuperAdmin;
+  }
   if ((HIGH_PRIVILEGE_GOVERNANCE_ROLES as readonly string[]).includes(targetRoleName)) {
     return actorHasChurchManageRoles;
   }

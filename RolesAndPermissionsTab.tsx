@@ -170,12 +170,13 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
       setActorScope(resolvedScope);
       setGovScope(resolvedGovScope);
       const canChurchRoles = resolvedScope ? resolvedScope.hasChurchRoleAccess : true;
-      const defaultRole = roleData.roles.find(r => canManageTargetRoleByScope(canChurchRoles, r.name));
+      const canManageSuperAdmin = Boolean(resolvedGovScope?.isSuperAdmin);
+      const defaultRole = roleData.roles.find(r => canManageTargetRoleByScope(canChurchRoles, r.name, canManageSuperAdmin));
       const allowedMembers = canChurchRoles
         ? memberData
         : memberData.filter(m => Boolean(m.branch_id && resolvedScope?.assignableBranchIds.includes(m.branch_id)));
       setRoleId(current => {
-        if (current && roleData.roles.some(r => r.id === current && canManageTargetRoleByScope(canChurchRoles, r.name))) {
+        if (current && roleData.roles.some(r => r.id === current && canManageTargetRoleByScope(canChurchRoles, r.name, canManageSuperAdmin))) {
           return current;
         }
         return defaultRole?.id || '';
@@ -632,7 +633,7 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
       {notice && <div role="status" className="p-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-sm">{notice}</div>}
 
       {(() => {
-        const assignableRoles = roles.filter(r => canManageTargetRoleByScope(hasChurchRoleAccess, r.name));
+        const assignableRoles = roles.filter(r => canManageTargetRoleByScope(hasChurchRoleAccess, r.name, Boolean(govScope?.isSuperAdmin)));
         const scopedBranches = hasChurchRoleAccess
           ? branches
           : branches.filter(b => actorScope?.assignableBranchIds.includes(b.id));
@@ -754,7 +755,7 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
                         )}
                       </button>
                     )}
-                    {(!actorScope || actorScope.hasChurchRoleAccess) && (
+                    {Boolean(govScope?.isSuperAdmin) && (
                       <button
                         type="button"
                         onClick={() => openCustomizer(role)}
@@ -975,7 +976,7 @@ export const RolesAndPermissionsTab: React.FC<RolesAndPermissionsTabProps> = ({
                   className="mt-1 w-full min-h-[44px] p-2.5 border border-slate-200 rounded-xl bg-white"
                 >
                   {roles
-                    .filter(role => canManageTargetRoleByScope(actorScope ? actorScope.hasChurchRoleAccess : true, role.name))
+                    .filter(role => canManageTargetRoleByScope(actorScope ? actorScope.hasChurchRoleAccess : true, role.name, Boolean(govScope?.isSuperAdmin)))
                     .map(role => (
                       <option key={role.id} value={role.id}>{formatRoleName(role.name)}</option>
                     ))}

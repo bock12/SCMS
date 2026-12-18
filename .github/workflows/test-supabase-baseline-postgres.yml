@@ -1764,6 +1764,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214000400_public_website_locations_rpc_boundary.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215000100_public_privacy_and_abuse_controls.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000100_initial_system_setup_onboarding.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000200_protect_super_admin_role_governance.sql
 
       - name: Verify WEB-CMS-003A anonymous streams table denial and public media RPC boundary
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_media_anon_boundary.sql
@@ -1800,4 +1801,7 @@ jobs:
 
       - name: Verify ADR-0003 initial system setup and onboarding security lifecycle
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/initial_system_setup_onboarding.sql
+
+      - name: Verify super_admin-only role assignment and global role-permission customization guards
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/protect_super_admin_role_governance.sql
 

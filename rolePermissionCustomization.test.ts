@@ -23,12 +23,17 @@ beforeEach(() => {
   memoryStorage.clear();
 });
 
-async function signInAsActor(scopeType: 'church' | 'district' | 'branch', branchId: string | null = null, districtId: string | null = null) {
+async function signInAsActor(
+  scopeType: 'church' | 'district' | 'branch',
+  branchId: string | null = null,
+  districtId: string | null = null,
+  roleId = 'mock-role-super-admin'
+) {
   await supabase.from('profile_role_assignments').delete().eq('profile_id', 'usr-admin-1');
   await supabase.from('profile_role_assignments').insert({
     id: 'actor-role-assignment',
     profile_id: 'usr-admin-1',
-    role_id: 'mock-role-admin',
+    role_id: roleId,
     scope_type: scopeType,
     branch_id: branchId,
     district_id: districtId,
@@ -44,8 +49,8 @@ async function signInAsActor(scopeType: 'church' | 'district' | 'branch', branch
 }
 
 describe('customizable role permissions', () => {
-  test('church-wide manage_roles admin can add and remove role permissions persistently across reloads', async () => {
-    await signInAsActor('church');
+  test('church-wide super_admin can add and remove role permissions persistently across reloads', async () => {
+    await signInAsActor('church', null, null, 'mock-role-super-admin');
 
     const { data: allPermissions } = await supabase.from('permissions').select('*');
     const permByKey = new Map((allPermissions || []).map((p: any) => [p.key, p.id]));
@@ -93,15 +98,31 @@ describe('customizable role permissions', () => {
     expect(reloadedIds).not.toContain(manageEventsId);
   });
 
-  test('branch and district scoped managers cannot customize global role permissions', async () => {
-    await signInAsActor('branch', 'branch-1', null);
+  test('church-scoped admin, branch managers, and district managers cannot customize global role permissions or assign super_admin', async () => {
+    await signInAsActor('church', null, null, 'mock-role-admin');
+    const churchAdminPermAttempt = await supabase.rpc('update_role_permissions', {
+      p_role_id: 'mock-role-member',
+      p_permission_ids: ['mock-perm-view-events']
+    });
+    expect(churchAdminPermAttempt.error?.code).toBe('42501');
+
+    const churchAdminEscalateAttempt = await supabase.rpc('assign_profile_role', {
+      p_profile_id: 'usr-admin-1',
+      p_role_id: 'mock-role-super-admin',
+      p_scope_type: 'church',
+      p_branch_id: null,
+      p_district_id: null
+    });
+    expect(churchAdminEscalateAttempt.error?.code).toBe('42501');
+
+    await signInAsActor('branch', 'branch-1', null, 'mock-role-admin');
     const branchAttempt = await supabase.rpc('update_role_permissions', {
       p_role_id: 'mock-role-member',
       p_permission_ids: ['mock-perm-view-events']
     });
     expect(branchAttempt.error?.code).toBe('42501');
 
-    await signInAsActor('district', null, 'dist-1');
+    await signInAsActor('district', null, 'dist-1', 'mock-role-district-admin');
     const districtAttempt = await supabase.rpc('update_role_permissions', {
       p_role_id: 'mock-role-member',
       p_permission_ids: ['mock-perm-view-events']
@@ -110,7 +131,7 @@ describe('customizable role permissions', () => {
   });
 
   test('super_admin must retain manage_roles permission', async () => {
-    await signInAsActor('church');
+    await signInAsActor('church', null, null, 'mock-role-super-admin');
     const attempt = await supabase.rpc('update_role_permissions', {
       p_role_id: 'mock-role-super-admin',
       p_permission_ids: ['mock-perm-view-members']
