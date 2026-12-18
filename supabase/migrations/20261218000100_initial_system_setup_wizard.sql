@@ -250,90 +250,11 @@ commit;
   v_currency_code := upper(btrim(p_base_currency_code))::char(3);
 
   if nullif(btrim(coalesce(p_church_email, '')), '') is not null
-     and btrim(p_church_email) !~* '^[A-Z0-9.!#$%&''*+/=?^_`{|}~-]+@[A-Z0-9.-]+\\.[A-Z]{2,}
-    select 1 from public.currencies c
-    where c.code = v_currency_code and c.is_active
-  ) then
-    raise exception 'Select an active three-letter base currency';
-  end if;
-
-  select id into v_role_id
-  from public.roles
-  where name = 'super_admin' and is_active
-  limit 1;
-
-  if v_role_id is null then
-    raise exception 'The active Super Admin role is unavailable';
-  end if;
-
-  insert into public.church_settings (
-    id, church_name, email, phone, address, city, country, base_currency_code
-  )
-  values (
-    1,
-    v_church_name,
-    nullif(lower(btrim(coalesce(p_church_email, ''))), ''),
-    nullif(btrim(coalesce(p_church_phone, '')), ''),
-    nullif(btrim(coalesce(p_church_address, '')), ''),
-    nullif(btrim(coalesce(p_church_city, '')), ''),
-    v_country,
-    v_currency_code
-  );
-
-  insert into public.church_branches (
-    name, code, country, is_main_branch, status,
-    address, city, phone, email
-  )
-  values (
-    v_branch_name,
-    v_branch_code,
-    v_country,
-    true,
-    'active',
-    nullif(btrim(coalesce(p_church_address, '')), ''),
-    nullif(btrim(coalesce(p_church_city, '')), ''),
-    nullif(btrim(coalesce(p_church_phone, '')), ''),
-    nullif(lower(btrim(coalesce(p_church_email, ''))), '')
-  )
-  returning id into v_branch_id;
-
-  insert into public.profiles (
-    auth_user_id, branch_id, first_name, last_name, email,
-    membership_status, record_status, portal_access_status
-  )
-  values (
-    v_auth_user_id, v_branch_id, v_first_name, v_last_name, v_auth_email,
-    'active', 'active', 'active'
-  )
-  returning id into v_profile_id;
-
-  insert into public.profile_role_assignments (
-    profile_id, role_id, scope_type, branch_id, district_id,
-    assigned_at, expires_at, is_active
-  )
-  values (
-    v_profile_id, v_role_id, 'church', null, null,
-    now(), null, true
-  );
-
-  update private.initial_setup_authorizations
-  set consumed_at = now()
-  where auth_user_id = v_auth_user_id
-    and consumed_at is null;
-
-  return v_profile_id;
-end;
-$fn$;
-
-revoke all on function public.complete_initial_system_setup(
-  text, text, text, text, text, text, text, text, text, text, text
-) from public, anon, authenticated, service_role;
-grant execute on function public.complete_initial_system_setup(
-  text, text, text, text, text, text, text, text, text, text, text
-) to authenticated;
-
-commit;
- then
+     and (
+       position('@' in btrim(p_church_email)) < 2
+       or position(' ' in btrim(p_church_email)) > 0
+       or position('.' in split_part(btrim(p_church_email), '@', 2)) < 2
+     ) then
     raise exception 'Enter a valid church contact email address';
   end if;
 
