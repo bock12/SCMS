@@ -44,9 +44,9 @@ BEGIN
     RAISE EXCEPTION 'Required roles admin / district_admin not found.';
   END IF;
 
-  INSERT INTO public.districts (id, name, code, status) VALUES
-    (v_dist_a, 'Scope Test District A', 'STDA-' || substr(v_dist_a::text, 1, 6), 'active'),
-    (v_dist_b, 'Scope Test District B', 'STDB-' || substr(v_dist_b::text, 1, 6), 'active');
+  INSERT INTO public.districts (id, name, region, country, status) VALUES
+    (v_dist_a, 'Scope Test District A', 'West', 'Sierra Leone', 'active'),
+    (v_dist_b, 'Scope Test District B', 'North', 'Sierra Leone', 'active');
 
   INSERT INTO public.church_branches (id, name, code, district_id, status, is_main_branch) VALUES
     (v_branch_a1, 'Scope Branch A1', 'SBA1-' || substr(v_branch_a1::text, 1, 6), v_dist_a, 'active', false),
@@ -208,11 +208,14 @@ BEGIN
     RAISE EXCEPTION 'District admin leaked archived member from home branch outside assigned district.';
   END IF;
 
-  -- Home branch peer in District B has personal fields masked.
+  -- Home branch peer in District B is visible as active peer, with personal fields masked.
   v_dist_b := public.search_member_directory('B1', NULL, NULL, current_setting('scms.s_branch_b1')::uuid, current_setting('scms.s_dist_b')::uuid, false, NULL, NULL, NULL, false, 100, 0);
   SELECT e->>'date_of_birth' INTO v_b1_dob
   FROM jsonb_array_elements(v_dist_b->'items') AS e
   WHERE (e->>'id')::uuid = current_setting('scms.s_member_b1')::uuid;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'District admin did not see active peer in home branch B1.';
+  END IF;
   IF v_b1_dob IS NOT NULL THEN
     RAISE EXCEPTION 'District admin saw date_of_birth for peer in home branch outside managed district.';
   END IF;
