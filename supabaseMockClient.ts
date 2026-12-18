@@ -7089,6 +7089,46 @@ export const mockSupabaseClient = {
       return { data: updated, error: null };
     }
 
+    const appendGovernanceAuditLog = (
+      action: string,
+      entityType: string,
+      entityId: string | null,
+      branchId: string | null,
+      details: Record<string, any>
+    ) => {
+      localDb.audit_logs = [
+        ...(localDb.audit_logs || []),
+        {
+          id: createMockUuid(),
+          actor_profile_id: actor.id,
+          action,
+          entity_type: entityType,
+          entity_id: entityId,
+          branch_id: branchId,
+          details,
+          created_at: new Date().toISOString()
+        }
+      ];
+    };
+
+    const isActiveChurchSuperAdminAssignment = (assignment: any) => {
+      if (!assignment?.is_active) return false;
+      if (assignment.scope_type !== 'church' || assignment.branch_id || assignment.district_id) return false;
+      if (assignment.expires_at && new Date(assignment.expires_at).getTime() <= Date.now()) return false;
+      return (localDb.roles || []).some(
+        (role: any) => role.id === assignment.role_id && role.is_active && role.name === 'super_admin'
+      );
+    };
+
+    const hasOtherActiveChurchSuperAdmin = (excludedAssignmentId: string) =>
+      (localDb.profile_role_assignments || []).some((item: any) => {
+        if (item.id === excludedAssignmentId) return false;
+        if (!isActiveChurchSuperAdminAssignment(item)) return false;
+        if (item.assigned_at && new Date(item.assigned_at).getTime() > Date.now()) return false;
+        const member = (localDb.profiles || []).find((p: any) => p.id === item.profile_id);
+        return Boolean(member && (!member.record_status || member.record_status === 'active') && member.status !== 'archived');
+      });
+
     if (functionName === 'assign_profile_role') {
       const { p_profile_id, p_role_id, p_scope_type = 'church', p_branch_id = null, p_district_id = null } = args;
       const targetExists = (localDb.profiles || []).some(
@@ -7101,6 +7141,9 @@ export const mockSupabaseClient = {
         (p_scope_type === 'district' && Boolean(p_district_id) && p_branch_id === null);
       if (!actorCanManageScope(p_scope_type, p_branch_id, p_district_id)) {
         return { data: null, error: { code: '42501', message: 'You do not have permission to manage roles for this scope.' } };
+      }
+      if (p_profile_id === actor.id) {
+        return { data: null, error: { code: '42501', message: 'You cannot assign roles to your own account. Ask another authorized administrator.' } };
       }
       if (
         p_scope_type === 'branch' &&
@@ -7118,7 +7161,7 @@ export const mockSupabaseClient = {
         return { data: null, error: { code: '22023', message: 'The selected member, role, or assignment scope is invalid.' } };
       }
       if (!actorCanManageTargetRole(role.name)) {
-        return { data: null, error: { code: '42501', message: 'Only church-wide administrators may assign Super Admin, Admin, or District Admin roles.' } };
+        return { data: null, error: { code: '42501', message: 'Only authorized administrators may assign this role.' } };
       }
       const existing = (localDb.profile_role_assignments || []).find((item: any) =>
         item.profile_id === p_profile_id &&
@@ -7128,7 +7171,14 @@ export const mockSupabaseClient = {
         item.district_id === p_district_id &&
         item.is_active
       );
-      if (existing) return { data: existing, error: null };
+      if (existing) {
+        const assignedMs = new Date(existing.assigned_at || 0).getTime();
+        const expired = existing.expires_at && new Date(existing.expires_at).getTime() <= Date.now();
+        if (assignedMs <= Date.now() && !expired) {
+          return { data: existing, error: null };
+        }
+        return { data: null, error: { code: '23505', message: 'An active role assignment with the same role and scope already exists for this member.' } };
+      }
 
       const assignment = {
         id: createMockUuid(),
@@ -7143,6 +7193,16 @@ export const mockSupabaseClient = {
         is_active: true
       };
       localDb.profile_role_assignments = [...(localDb.profile_role_assignments || []), assignment];
+      appendGovernanceAuditLog('role_assignment.created', 'profile_role_assignment', assignment.id, assignment.branch_id, {
+        profile_id: assignment.profile_id,
+        role_id: assignment.role_id,
+        role_name: role.name,
+        scope_type: assignment.scope_type,
+        branch_id: assignment.branch_id,
+        district_id: assignment.district_id,
+        is_active: true,
+        expires_at: null
+      });
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('profile_role_assignments_updated'));
       return { data: assignment, error: null };
@@ -7156,13 +7216,38 @@ export const mockSupabaseClient = {
       if (!actorCanManageScope(assignment.scope_type, assignment.branch_id, assignment.district_id)) {
         return { data: null, error: { code: '42501', message: 'You do not have permission to manage roles for this scope.' } };
       }
+      if (assignment.profile_id === actor.id) {
+        return { data: null, error: { code: '42501', message: 'You cannot deactivate your own role assignment. Ask another authorized administrator.' } };
+      }
       const existingRole = (localDb.roles || []).find((item: any) => item.id === assignment.role_id);
       if (!actorCanManageTargetRole(existingRole?.name)) {
         return { data: null, error: { code: '42501', message: 'Only a church-wide Super Admin may deactivate Super Admin assignments.' } };
       }
+      if (isActiveChurchSuperAdminAssignment(assignment) && !hasOtherActiveChurchSuperAdmin(assignment.id)) {
+        return { data: null, error: { code: '42501', message: 'Cannot remove, deactivate, expire, or downgrade the last active church-wide Super Admin assignment.' } };
+      }
       localDb.profile_role_assignments = localDb.profile_role_assignments.map((item: any) =>
         item.id === assignment.id ? { ...item, is_active: false } : item
       );
+      appendGovernanceAuditLog('role_assignment.deactivated', 'profile_role_assignment', assignment.id, assignment.branch_id, {
+        profile_id: assignment.profile_id,
+        role_id: assignment.role_id,
+        role_name: existingRole?.name ?? null,
+        scope_type: assignment.scope_type,
+        branch_id: assignment.branch_id,
+        district_id: assignment.district_id,
+        is_active: false,
+        expires_at: assignment.expires_at ?? null,
+        previous: {
+          role_id: assignment.role_id,
+          role_name: existingRole?.name ?? null,
+          scope_type: assignment.scope_type,
+          branch_id: assignment.branch_id,
+          district_id: assignment.district_id,
+          is_active: true,
+          expires_at: assignment.expires_at ?? null
+        }
+      });
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('profile_role_assignments_updated'));
       return { data: true, error: null };
@@ -7175,6 +7260,9 @@ export const mockSupabaseClient = {
       }
       if (!actorCanManageScope(assignment.scope_type, assignment.branch_id, assignment.district_id)) {
         return { data: null, error: { code: '42501', message: 'You do not have permission to manage roles for this scope.' } };
+      }
+      if (assignment.profile_id === actor.id) {
+        return { data: null, error: { code: '42501', message: 'You cannot reactivate your own role assignment. Ask another authorized administrator.' } };
       }
       const profile = (localDb.profiles || []).find((item: any) => item.id === assignment.profile_id);
       if (!profile || (profile.record_status && profile.record_status !== 'active') || profile.status === 'archived') {
@@ -7200,7 +7288,19 @@ export const mockSupabaseClient = {
         return { data: null, error: { code: '23503', message: 'The assigned role is no longer active.' } };
       }
       if (!actorCanManageTargetRole(role.name)) {
-        return { data: null, error: { code: '42501', message: 'Only church-wide administrators may reactivate Super Admin, Admin, or District Admin roles.' } };
+        return { data: null, error: { code: '42501', message: 'Only authorized administrators may reactivate this role.' } };
+      }
+      const duplicateActive = (localDb.profile_role_assignments || []).some((item: any) =>
+        item.id !== assignment.id &&
+        item.is_active &&
+        item.profile_id === assignment.profile_id &&
+        item.role_id === assignment.role_id &&
+        item.scope_type === assignment.scope_type &&
+        (item.branch_id ?? null) === (assignment.branch_id ?? null) &&
+        (item.district_id ?? null) === (assignment.district_id ?? null)
+      );
+      if (duplicateActive) {
+        return { data: null, error: { code: '23505', message: 'An active role assignment with the same role and scope already exists for this member.' } };
       }
       const nowIso = new Date().toISOString();
       const updated = {
@@ -7211,6 +7311,31 @@ export const mockSupabaseClient = {
       };
       localDb.profile_role_assignments = localDb.profile_role_assignments.map((item: any) =>
         item.id === assignment.id ? updated : item
+      );
+      appendGovernanceAuditLog(
+        assignment.is_active ? 'role_assignment.updated' : 'role_assignment.reactivated',
+        'profile_role_assignment',
+        updated.id,
+        updated.branch_id ?? null,
+        {
+          profile_id: updated.profile_id,
+          role_id: updated.role_id,
+          role_name: role.name,
+          scope_type: updated.scope_type,
+          branch_id: updated.branch_id ?? null,
+          district_id: updated.district_id ?? null,
+          is_active: true,
+          expires_at: updated.expires_at ?? null,
+          previous: {
+            role_id: assignment.role_id,
+            role_name: role.name,
+            scope_type: assignment.scope_type,
+            branch_id: assignment.branch_id ?? null,
+            district_id: assignment.district_id ?? null,
+            is_active: Boolean(assignment.is_active),
+            expires_at: assignment.expires_at ?? null
+          }
+        }
       );
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('profile_role_assignments_updated'));
@@ -7242,19 +7367,36 @@ export const mockSupabaseClient = {
       if (!actorCanManageScope(p_scope_type, p_branch_id, p_district_id)) {
         return { data: null, error: { code: '42501', message: 'You do not have permission to assign roles for the target scope.' } };
       }
+      if (existing.profile_id === actor.id) {
+        return { data: null, error: { code: '42501', message: 'You cannot modify your own role assignment. Ask another authorized administrator.' } };
+      }
       const existingRole = (localDb.roles || []).find((item: any) => item.id === existing.role_id);
       const role = (localDb.roles || []).find((item: any) => item.id === p_role_id && item.is_active);
       if (!role) {
         return { data: null, error: { code: '23503', message: 'The selected role is unavailable.' } };
       }
       if (!actorCanManageTargetRole(existingRole?.name) || !actorCanManageTargetRole(role.name)) {
-        return { data: null, error: { code: '42501', message: 'Only church-wide administrators may modify Super Admin, Admin, or District Admin role assignments.' } };
+        return { data: null, error: { code: '42501', message: 'Only authorized administrators may modify this role assignment.' } };
       }
       if (p_scope_type === 'branch' && !(localDb.church_branches || []).some((b: any) => b.id === p_branch_id)) {
         return { data: null, error: { code: '23503', message: 'The selected branch does not exist.' } };
       }
       if (p_scope_type === 'district' && !(localDb.districts || []).some((d: any) => d.id === p_district_id)) {
         return { data: null, error: { code: '23503', message: 'The selected district does not exist.' } };
+      }
+      if (existing.is_active) {
+        const duplicateActive = (localDb.profile_role_assignments || []).some((item: any) =>
+          item.id !== existing.id &&
+          item.is_active &&
+          item.profile_id === existing.profile_id &&
+          item.role_id === p_role_id &&
+          item.scope_type === p_scope_type &&
+          (item.branch_id ?? null) === (p_branch_id ?? null) &&
+          (item.district_id ?? null) === (p_district_id ?? null)
+        );
+        if (duplicateActive) {
+          return { data: null, error: { code: '23505', message: 'An active role assignment with the same role and scope already exists for this member.' } };
+        }
       }
       const updated = {
         ...existing,
@@ -7264,9 +7406,35 @@ export const mockSupabaseClient = {
         district_id: p_district_id,
         assigned_by_profile_id: actor.id
       };
+      if (
+        isActiveChurchSuperAdminAssignment(existing) &&
+        !isActiveChurchSuperAdminAssignment(updated) &&
+        !hasOtherActiveChurchSuperAdmin(existing.id)
+      ) {
+        return { data: null, error: { code: '42501', message: 'Cannot remove, deactivate, expire, or downgrade the last active church-wide Super Admin assignment.' } };
+      }
       localDb.profile_role_assignments = localDb.profile_role_assignments.map((item: any) =>
         item.id === existing.id ? updated : item
       );
+      appendGovernanceAuditLog('role_assignment.updated', 'profile_role_assignment', updated.id, updated.branch_id ?? existing.branch_id ?? null, {
+        profile_id: updated.profile_id,
+        role_id: updated.role_id,
+        role_name: role.name,
+        scope_type: updated.scope_type,
+        branch_id: updated.branch_id ?? null,
+        district_id: updated.district_id ?? null,
+        is_active: Boolean(updated.is_active),
+        expires_at: updated.expires_at ?? null,
+        previous: {
+          role_id: existing.role_id,
+          role_name: existingRole?.name ?? null,
+          scope_type: existing.scope_type,
+          branch_id: existing.branch_id ?? null,
+          district_id: existing.district_id ?? null,
+          is_active: Boolean(existing.is_active),
+          expires_at: existing.expires_at ?? null
+        }
+      });
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('profile_role_assignments_updated'));
       return { data: updated, error: null };
@@ -7278,11 +7446,27 @@ export const mockSupabaseClient = {
       if (!actorCanManageScope(assignment.scope_type, assignment.branch_id, assignment.district_id)) {
         return { data: null, error: { code: '42501', message: 'You do not have permission to manage roles for this scope.' } };
       }
+      if (assignment.profile_id === actor.id) {
+        return { data: null, error: { code: '42501', message: 'You cannot delete your own role assignment. Ask another authorized administrator.' } };
+      }
       const existingRole = (localDb.roles || []).find((item: any) => item.id === assignment.role_id);
       if (!actorCanManageTargetRole(existingRole?.name)) {
-        return { data: null, error: { code: '42501', message: 'Only church-wide administrators may remove Super Admin, Admin, or District Admin role assignments.' } };
+        return { data: null, error: { code: '42501', message: 'Only authorized administrators may remove this role assignment.' } };
+      }
+      if (isActiveChurchSuperAdminAssignment(assignment) && !hasOtherActiveChurchSuperAdmin(assignment.id)) {
+        return { data: null, error: { code: '42501', message: 'Cannot remove, deactivate, expire, or downgrade the last active church-wide Super Admin assignment.' } };
       }
       localDb.profile_role_assignments = localDb.profile_role_assignments.filter((item: any) => item.id !== assignment.id);
+      appendGovernanceAuditLog('role_assignment.deleted', 'profile_role_assignment', assignment.id, assignment.branch_id ?? null, {
+        profile_id: assignment.profile_id,
+        role_id: assignment.role_id,
+        role_name: existingRole?.name ?? null,
+        scope_type: assignment.scope_type,
+        branch_id: assignment.branch_id ?? null,
+        district_id: assignment.district_id ?? null,
+        is_active: Boolean(assignment.is_active),
+        expires_at: assignment.expires_at ?? null
+      });
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('profile_role_assignments_updated'));
       return { data: true, error: null };
@@ -7667,6 +7851,20 @@ export const mockSupabaseClient = {
         };
       }
 
+      const previousKeys = Array.from(new Set(
+        (localDb.role_permissions || [])
+          .filter((link: any) => link.role_id === p_role_id)
+          .map((link: any) => (localDb.permissions || []).find((perm: any) => perm.id === link.permission_id)?.key)
+          .filter((key: unknown): key is string => typeof key === 'string')
+      )).sort();
+      const newKeys = Array.from(new Set(
+        uniquePermissionIds
+          .map(pid => (localDb.permissions || []).find((perm: any) => perm.id === pid)?.key)
+          .filter((key: unknown): key is string => typeof key === 'string')
+      )).sort();
+      const addedKeys = newKeys.filter(key => !previousKeys.includes(key));
+      const removedKeys = previousKeys.filter(key => !newKeys.includes(key));
+
       const preservedLinks = (localDb.role_permissions || []).filter((link: any) => link.role_id !== p_role_id);
       const updatedLinks = uniquePermissionIds.map(permissionId => ({
         role_id: p_role_id,
@@ -7676,6 +7874,14 @@ export const mockSupabaseClient = {
       const customized = new Set<string>(Array.isArray(localDb.customized_role_permission_ids) ? localDb.customized_role_permission_ids : []);
       customized.add(p_role_id);
       localDb.customized_role_permission_ids = Array.from(customized);
+      if (addedKeys.length > 0 || removedKeys.length > 0) {
+        appendGovernanceAuditLog('role_permissions.updated', 'role', p_role_id, null, {
+          role_name: role.name,
+          added_permissions: addedKeys,
+          removed_permissions: removedKeys,
+          resulting_permissions: newKeys
+        });
+      }
       saveLocalDatabase(localDb);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('role_permissions_updated'));
       return { data: updatedLinks, error: null };

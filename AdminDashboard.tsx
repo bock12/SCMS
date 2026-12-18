@@ -407,12 +407,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ profile }) => {
           {currentTab === 'users' && (
             can('manage_members') 
               ? <UsersTab canManageRoles={can('manage_roles')} isSuperAdmin={Boolean(resolution?.isSuperAdmin)} actorBranchId={profile?.branch_id || null} /> 
-              : <PermissionRestrictedCard requiredPermission="manage_roles" profile={profile} resolution={resolution} />
+              : <PermissionRestrictedCard requiredPermission="manage_members" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'roles' && (
             can('manage_roles') 
               ? <RolesAndPermissionsTab profile={profile} refreshTrigger={rolesRefreshTick} onRefreshingChange={setRolesRefreshing} /> 
-              : <PermissionRestrictedCard requiredPermission="manage_members" profile={profile} resolution={resolution} />
+              : <PermissionRestrictedCard requiredPermission="manage_roles" profile={profile} resolution={resolution} />
           )}
           {currentTab === 'ministries' && (
             can('manage_ministries') 

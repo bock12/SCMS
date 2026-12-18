@@ -101,7 +101,7 @@ describe('MEM-INT-004A branch, district & congregation membership alignment', ()
     await supabase.from('profile_role_assignments').insert([
       {
         id: 'mem4a-reactivation-inactive-scope',
-        profile_id: 'usr-admin-1',
+        profile_id: 'usr-pastor-1',
         role_id: 'mock-role-member',
         scope_type: 'branch',
         branch_id: inactiveBranchId,
@@ -112,7 +112,7 @@ describe('MEM-INT-004A branch, district & congregation membership alignment', ()
       },
       {
         id: 'mem4a-reactivation-expired',
-        profile_id: 'usr-admin-1',
+        profile_id: 'usr-pastor-1',
         role_id: 'mock-role-member',
         scope_type: 'branch',
         branch_id: 'branch-1',

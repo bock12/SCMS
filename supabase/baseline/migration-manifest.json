@@ -3,8 +3,8 @@
   "postgresVersion": 17,
   "baseline": "supabase/baseline/fresh_install.sql",
   "authTriggerAnchor": "supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql",
-  "includedCount": 113,
-  "workflowOrderedCount": 99,
+  "includedCount": 114,
+  "workflowOrderedCount": 100,
   "extraIncludedCount": 14,
   "skippedCount": 11,
   "migrations": [
@@ -120,6 +120,7 @@
     "supabase/migrations/20261215000100_public_privacy_and_abuse_controls.sql",
     "supabase/migrations/20261218000100_initial_system_setup_onboarding.sql",
     "supabase/migrations/20261218000200_protect_super_admin_role_governance.sql",
+    "supabase/migrations/20261218000300_harden_role_governance_audit_and_guards.sql",
     "supabase/migrations/20261216000100_supabase_connectivity_alignment.sql"
   ],
   "skippedMigrations": {
