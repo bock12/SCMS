@@ -226,7 +226,7 @@ begin
     nullif(btrim(coalesce(p_church_address, '')), ''),
     nullif(btrim(coalesce(p_church_city, '')), ''),
     nullif(btrim(coalesce(p_church_phone, '')), ''),
-    nullif(lower(btrim(coalesce(p_church_email, '')), '')
+    nullif(lower(btrim(coalesce(p_church_email, ''))), '')
   )
   returning id into v_branch_id;
 
