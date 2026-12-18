@@ -13737,6 +13737,8 @@ const AppShell = () => {
       console.warn('Profile fetch issue', e);
       setAuthError(e?.message || 'Unable to load your church profile from the database.');
       setProfile(null);
+      setInitialSetupAuthorized(false);
+      setInitialSetupEmail('');
     } finally {
       setLoading(false);
     }
@@ -13818,8 +13820,7 @@ const AppShell = () => {
       <InitialSystemSetupWizard
         authEmail={initialSetupEmail || String(session.user?.email || '')}
         onComplete={async () => {
-          setInitialSetupAuthorized(false);
-          setInitialSetupEmail('');
+          setLoading(true);
           await fetchProfile(session.user.id);
         }}
       />
