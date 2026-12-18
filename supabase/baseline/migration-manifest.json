@@ -3,9 +3,9 @@
   "postgresVersion": 17,
   "baseline": "supabase/baseline/fresh_install.sql",
   "authTriggerAnchor": "supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql",
-  "includedCount": 111,
+  "includedCount": 112,
   "workflowOrderedCount": 97,
-  "extraIncludedCount": 14,
+  "extraIncludedCount": 15,
   "skippedCount": 11,
   "migrations": [
     "supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql",
@@ -118,7 +118,8 @@
     "supabase/migrations/20261214000300_public_website_ministries_rpc_boundary.sql",
     "supabase/migrations/20261214000400_public_website_locations_rpc_boundary.sql",
     "supabase/migrations/20261215000100_public_privacy_and_abuse_controls.sql",
-    "supabase/migrations/20261216000100_supabase_connectivity_alignment.sql"
+    "supabase/migrations/20261216000100_supabase_connectivity_alignment.sql",
+    "supabase/migrations/20261218000100_initial_system_setup_wizard.sql"
   ],
   "skippedMigrations": {
     "supabase/migrations/20261110000100_expand_member_records.sql": "Pre-baseline legacy migration predating 2026-11-14 fresh_install.sql.",
@@ -151,7 +152,6 @@
     "send-giving-receipt-email"
   ],
   "bootstrapTemplates": [
-    "supabase/baseline/church-bootstrap.template.sql",
     "supabase/baseline/first-admin-bootstrap.template.sql"
   ]
 }
