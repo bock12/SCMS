@@ -35428,7 +35428,24 @@ create policy "Authorized users can view stream recordings"
             stream_recordings.is_published = true
             and stream_recordings.status in ('ready', 'archived')
             and s.status in ('ended', 'archived', 'live')
-            and private.can_participate_in_stream(s, private.current_profile_id())
+            and private.current_profile_id() is not null
+            and (
+              private.has_permission('view_private_prayer_requests', s.branch_id)
+              or (
+                s.visibility <> 'private'
+                and (
+                  s.branch_id is null
+                  or exists (
+                    select 1
+                    from public.profiles as mp
+                    where mp.id = private.current_profile_id()
+                      and mp.branch_id = s.branch_id
+                  )
+                  or private.can_access_branch(s.branch_id)
+                  or private.has_permission('view_streams', s.branch_id)
+                )
+              )
+            )
           )
         )
     )
