@@ -435,7 +435,7 @@ describe('CORE-WEL-001 protected department welfare APIs & RLS (mock parity)', (
       first_name: 'Archived',
       last_name: 'Member',
       email: 'archived@faithconnect.church',
-      portal_access_status: 'disabled',
+      portal_access_status: 'not_invited',
       membership_status: 'archived',
       record_status: 'archived',
       membership_date: '2026-01-01'

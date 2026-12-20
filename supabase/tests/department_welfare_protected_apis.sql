@@ -111,7 +111,7 @@ BEGIN
     (v_member_1_prof, v_member_1_auth, v_branch_a, 'Grace', 'MemberOne', 'wel-member-1@example.invalid', 'active', 'active', 'active', CURRENT_DATE),
     (v_member_2_prof, v_member_2_auth, v_branch_a, 'David', 'MemberTwo', 'wel-member-2@example.invalid', 'active', 'active', 'active', CURRENT_DATE),
     (v_outsider_prof, v_outsider_auth, v_branch_b, 'Out', 'Sider', 'wel-outsider@example.invalid', 'active', 'active', 'active', CURRENT_DATE),
-    (v_archived_prof, NULL, v_branch_a, 'Archived', 'Member', 'wel-archived@example.invalid', 'disabled', 'inactive', 'archived', CURRENT_DATE);
+    (v_archived_prof, NULL, v_branch_a, 'Archived', 'Member', 'wel-archived@example.invalid', 'not_invited', 'archived', 'archived', CURRENT_DATE);
 
   INSERT INTO public.profile_role_assignments (profile_id, role_id, scope_type, branch_id, district_id, is_active) VALUES
     (v_officer_a_prof, v_welfare_role_id, 'branch', v_branch_a, NULL, true),

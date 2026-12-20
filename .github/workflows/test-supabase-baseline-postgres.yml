@@ -62,6 +62,8 @@ on:
       - "supabase/tests/event_member_self_check_in.sql"
       - "supabase/migrations/20261124031522_scope_event_attendance_sessions_by_branch.sql"
       - "supabase/migrations/20261124031837_secure_welfare_case_campaign_finance_apis.sql"
+      - "supabase/migrations/20261130120000_general_church_welfare_and_passbooks.sql"
+      - "supabase/migrations/20261220000200_migrate_department_welfare_to_protected_apis.sql"
       - "supabase/migrations/20261124032240_scope_transfer_manager_reads.sql"
       - "supabase/migrations/20261124032413_least_privilege_transfer_directory_rpc.sql"
       - "supabase/migrations/20261124032502_require_both_scopes_for_managed_transfer_requests.sql"
@@ -1769,6 +1771,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000400_enable_communications_and_welfare_roles.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000500_align_directory_scope_and_district_helper.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000100_fix_contact_inquiry_district_permission_checks.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261130120000_general_church_welfare_and_passbooks.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000200_migrate_department_welfare_to_protected_apis.sql
 
       - name: Verify WEB-CMS-003A anonymous streams table denial and public media RPC boundary
