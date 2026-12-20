@@ -1768,6 +1768,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000300_harden_role_governance_audit_and_guards.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000400_enable_communications_and_welfare_roles.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000500_align_directory_scope_and_district_helper.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000100_fix_contact_inquiry_district_permission_checks.sql
 
       - name: Verify WEB-CMS-003A anonymous streams table denial and public media RPC boundary
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_media_anon_boundary.sql
@@ -1816,4 +1817,7 @@ jobs:
 
       - name: Verify church/district/branch member directory scoping and consolidated district helper
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/align_directory_scope_and_district_helper.sql
+
+      - name: Verify district-scoped public contact inquiry view and update authorization
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/fix_contact_inquiry_district_permission_checks.sql
 
