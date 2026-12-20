@@ -4,8 +4,8 @@
   "baseline": "supabase/baseline/fresh_install.sql",
   "authTriggerAnchor": "supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql",
   "includedCount": 118,
-  "workflowOrderedCount": 104,
-  "extraIncludedCount": 14,
+  "workflowOrderedCount": 105,
+  "extraIncludedCount": 13,
   "skippedCount": 11,
   "migrations": [
     "supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql",
@@ -63,7 +63,6 @@
     "supabase/migrations/20261124031237_secure_event_registration_and_attendance_api.sql",
     "supabase/migrations/20261124031522_scope_event_attendance_sessions_by_branch.sql",
     "supabase/migrations/20261124031837_secure_welfare_case_campaign_finance_apis.sql",
-    "supabase/migrations/20261130120000_general_church_welfare_and_passbooks.sql",
     "supabase/migrations/20261124032240_scope_transfer_manager_reads.sql",
     "supabase/migrations/20261124032413_least_privilege_transfer_directory_rpc.sql",
     "supabase/migrations/20261124032502_require_both_scopes_for_managed_transfer_requests.sql",
@@ -124,6 +123,7 @@
     "supabase/migrations/20261218000400_enable_communications_and_welfare_roles.sql",
     "supabase/migrations/20261218000500_align_directory_scope_and_district_helper.sql",
     "supabase/migrations/20261220000100_fix_contact_inquiry_district_permission_checks.sql",
+    "supabase/migrations/20261130120000_general_church_welfare_and_passbooks.sql",
     "supabase/migrations/20261220000200_migrate_department_welfare_to_protected_apis.sql",
     "supabase/migrations/20261216000100_supabase_connectivity_alignment.sql"
   ],

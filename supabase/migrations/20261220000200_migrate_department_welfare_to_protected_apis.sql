@@ -165,6 +165,59 @@ REVOKE ALL ON FUNCTION private.has_ministry_welfare_permission(uuid, boolean)
 GRANT EXECUTE ON FUNCTION private.has_ministry_welfare_permission(uuid, boolean)
   TO authenticated;
 
+-- SECURITY DEFINER lookup breaks mutual RLS recursion between welfare_campaigns
+-- and welfare_campaign_branch_quotas policies.
+CREATE OR REPLACE FUNCTION private.has_welfare_campaign_scope_permission(
+  p_campaign_id uuid,
+  p_require_write boolean DEFAULT false
+)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_campaign public.welfare_campaigns;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL OR p_campaign_id IS NULL THEN
+    RETURN false;
+  END IF;
+
+  IF private.current_profile_id() IS NULL THEN
+    RETURN false;
+  END IF;
+
+  SELECT *
+  INTO v_campaign
+  FROM public.welfare_campaigns wc
+  WHERE wc.id = p_campaign_id;
+
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
+  IF v_campaign.scope_type = 'ministry' THEN
+    RETURN private.has_ministry_welfare_permission(v_campaign.ministry_id, p_require_write);
+  END IF;
+
+  RETURN private.has_welfare_scope_permission(
+    v_campaign.scope_type,
+    CASE v_campaign.scope_type
+      WHEN 'branch' THEN v_campaign.branch_id
+      WHEN 'district' THEN v_campaign.district_id
+      ELSE NULL
+    END,
+    p_require_write
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.has_welfare_campaign_scope_permission(uuid, boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.has_welfare_campaign_scope_permission(uuid, boolean)
+  TO authenticated;
+
 -- 4. Update RLS policies to cover ministry welfare campaigns and member-private passbook entries.
 DROP POLICY IF EXISTS welfare_campaigns_authenticated_read ON public.welfare_campaigns;
 CREATE POLICY welfare_campaigns_authenticated_read
@@ -242,6 +295,21 @@ USING (
       )
     )
   END
+);
+
+DROP POLICY IF EXISTS welfare_campaign_branch_quotas_read ON public.welfare_campaign_branch_quotas;
+CREATE POLICY welfare_campaign_branch_quotas_read
+ON public.welfare_campaign_branch_quotas
+FOR SELECT
+TO authenticated
+USING (
+  private.has_welfare_scope_permission('branch', branch_id, false)
+  OR EXISTS (
+    SELECT 1 FROM public.profiles mp
+    WHERE mp.id = private.current_profile_id()
+      AND mp.branch_id = welfare_campaign_branch_quotas.branch_id
+  )
+  OR private.has_welfare_campaign_scope_permission(welfare_campaign_branch_quotas.campaign_id, false)
 );
 
 DROP POLICY IF EXISTS welfare_passbook_entries_read ON public.welfare_passbook_entries;
