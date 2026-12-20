@@ -961,6 +961,7 @@ export interface GeneralWelfarePassbookEntry {
 
 export interface WelfareCampaignDrive {
   id: string;
+  ministry_id?: string | null;
   department_name: string;
   beneficiary_member_id?: string;
   beneficiary_member_name: string;
@@ -977,6 +978,7 @@ export interface WelfareCampaignDrive {
 
 export interface MemberContribution {
   id: string;
+  ministry_id?: string | null;
   department_name: string;
   campaign_id?: string; // Optional link to dedicated WelfareCampaignDrive
   member_id: string;
@@ -992,6 +994,7 @@ export interface MemberContribution {
   date: string;
   payment_method: 'cash' | 'mobile_money' | 'bank_transfer' | 'card';
   transaction_ref?: string;
+  financial_document_id?: string | null;
   recorded_by: string;
   notes?: string;
 }

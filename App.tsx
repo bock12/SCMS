@@ -69,19 +69,20 @@ import { getChurchProfile } from './churchProfileService';
 import { getMembers, getMembersPage, hasPortalAccess, registerUnifiedMember, updateSelfProfile, updateUnifiedMember, updateMembershipStatus, updatePortalAccountStatus, enablePortalAccess, resendPortalInvitation, disablePortalAccess, type PortalInvitationInfo } from './memberService';
 import { MemberWelfarePassbookModal } from './MemberWelfarePassbookModal';
 import { MemberWelfarePassbookPortalPage } from './MemberWelfarePassbookPortalPage';
-import { 
-  getMemberContributions, 
-  saveMemberContribution, 
-  getMemberWelfareCard, 
+import {
+  DEPT_WELFARE_UPDATED_EVENT,
+  loadDepartmentWelfareData,
+  createDepartmentWelfareCampaign,
+  recordDepartmentWelfareContribution,
+  doesContributionMatchMember,
+  getCurrentBillingCycle,
+  getMemberWelfareCard,
   getMemberPassbookDetails,
   matchesWelfareCardSearch,
-  getDeptWelfareSummary, 
-  getWelfareReasonLabel, 
-  getCategoryBadgeColor, 
+  getDeptWelfareSummary,
+  getWelfareReasonLabel,
+  getCategoryBadgeColor,
   generateWelfareCardNumber,
-  getWelfareCampaigns,
-  saveWelfareCampaign,
-  getCampaignProgress,
   getMemberReciprocityRating,
   getMemberActionableTasks
 } from './welfareContributionService';
@@ -4947,9 +4948,13 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
   };
   const [financeSectionFilter, setFinanceSectionFilter] = useState<'all' | 'proposals' | 'ledger'>('all');
 
-  // Member Welfare & Contributions Module State
-  const [memberContributions, setMemberContributions] = useState<MemberContribution[]>(() => getMemberContributions(activeDept));
-  const [welfareCampaigns, setWelfareCampaigns] = useState<WelfareCampaignDrive[]>(() => getWelfareCampaigns(activeDept));
+  // Member Welfare & Contributions Module State (protected database records)
+  const [memberContributions, setMemberContributions] = useState<MemberContribution[]>([]);
+  const [welfareCampaigns, setWelfareCampaigns] = useState<WelfareCampaignDrive[]>([]);
+  const [welfareLoading, setWelfareLoading] = useState(false);
+  const [welfareSaving, setWelfareSaving] = useState(false);
+  const [welfareActionError, setWelfareActionError] = useState<string | null>(null);
+  const [selectedDuesCycle, setSelectedDuesCycle] = useState<string>(() => getCurrentBillingCycle());
   const [activeWelfareTab, setActiveWelfareTab] = useState<'drives' | 'monthly_dues' | 'cards' | 'ledger'>('drives');
   const [selectedCampaignDriveId, setSelectedCampaignDriveId] = useState<string>('');
   const [welfareFilterCategory, setWelfareFilterCategory] = useState<string>('all');
@@ -4964,7 +4969,11 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
   const [campDesc, setCampDesc] = useState('');
   const [campExpectedPerMember, setCampExpectedPerMember] = useState<string | number>(200);
   const [campTargetTotal, setCampTargetTotal] = useState<string | number>(2000);
-  const [campDeadline, setCampDeadline] = useState('2026-11-28');
+  const [campDeadline, setCampDeadline] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d.toISOString().slice(0, 10);
+  });
 
   // Record Member Contribution Modal State
   const [showRecordContribModal, setShowRecordContribModal] = useState(false);
@@ -4974,7 +4983,7 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
   const [contribCategory, setContribCategory] = useState<ContributionCategory>('welfare');
   const [contribWelfareReason, setContribWelfareReason] = useState<WelfareReason>('marriage');
   const [contribSpecialPurpose, setContribSpecialPurpose] = useState('');
-  const [contribMonthYear, setContribMonthYear] = useState('2026-11');
+  const [contribMonthYear, setContribMonthYear] = useState(() => getCurrentBillingCycle());
   const [contribAmount, setContribAmount] = useState<string | number>('');
   const [contribPaymentMethod, setContribPaymentMethod] = useState<'cash' | 'mobile_money' | 'bank_transfer'>('mobile_money');
   const [contribRef, setContribRef] = useState('');
@@ -4992,93 +5001,120 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
   const [memberTaskFilter, setMemberTaskFilter] = useState<'all' | 'pending_contrib' | 'duty' | 'profile'>('all');
   const [dismissedTaskIds, setDismissedTaskIds] = useState<string[]>([]);
 
-  useEffect(() => {
-    setMemberContributions(getMemberContributions(activeDept));
-    setWelfareCampaigns(getWelfareCampaigns(activeDept));
-
-    const handleWelfareUpd = (e: any) => {
-      if (!e.detail || e.detail.department === activeDept) {
-        setMemberContributions(getMemberContributions(activeDept));
-        setWelfareCampaigns(getWelfareCampaigns(activeDept));
-      }
-    };
-    window.addEventListener('dept_welfare_updated', handleWelfareUpd);
-    window.addEventListener('dept_welfare_campaigns_updated', handleWelfareUpd);
-    return () => {
-      window.removeEventListener('dept_welfare_updated', handleWelfareUpd);
-      window.removeEventListener('dept_welfare_campaigns_updated', handleWelfareUpd);
-    };
-  }, [activeDept]);
-
-  const handleSaveWelfareCampaign = (e: React.FormEvent) => {
+  const handleSaveWelfareCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!campBeneficiaryName.trim() || !campTitle.trim() || !campExpectedPerMember) return;
+    setWelfareActionError(null);
+    if (!activeMinistryObj?.id) {
+      setWelfareActionError('Select a linked ministry record before launching a welfare drive.');
+      return;
+    }
+    const rosterBeneficiary = deptRoster.find(r => r.id === campBeneficiaryId);
+    if (!rosterBeneficiary || !campTitle.trim() || !campExpectedPerMember || Number(campExpectedPerMember) <= 0) {
+      setWelfareActionError('Select a beneficiary from the ministry roster and enter valid drive details.');
+      return;
+    }
 
-    const newCamp: WelfareCampaignDrive = {
-      id: `camp-${Date.now()}`,
-      department_name: activeDept,
-      beneficiary_member_id: campBeneficiaryId || undefined,
-      beneficiary_member_name: campBeneficiaryName.trim(),
-      reason: campReason,
-      title: campTitle.trim(),
-      description: campDesc.trim() || undefined,
-      expected_amount_per_member: Number(campExpectedPerMember),
-      target_total_amount: Number(campTargetTotal) || (Number(campExpectedPerMember) * Math.max(1, deptRoster.length)),
-      deadline: campDeadline || '2026-11-28',
-      status: 'active',
-      created_at: new Date().toISOString(),
-      created_by: profile ? `${profile.first_name} ${profile.last_name}` : 'Ministry Leader'
-    };
+    setWelfareSaving(true);
+    try {
+      const result = await createDepartmentWelfareCampaign({
+        ministry_id: activeMinistryObj.id,
+        department_name: activeMinistryObj.name || activeDept,
+        beneficiary_member_id: rosterBeneficiary.id,
+        reason: campReason,
+        title: campTitle.trim(),
+        description: campDesc.trim() || undefined,
+        expected_amount_per_member: Number(campExpectedPerMember),
+        target_total_amount:
+          Number(campTargetTotal) || Number(campExpectedPerMember) * Math.max(1, deptRoster.length),
+        currency_code: passbookCurrency,
+        deadline: campDeadline || null,
+        status: 'active'
+      });
 
-    saveWelfareCampaign(newCamp);
-    setWelfareCampaigns(getWelfareCampaigns(activeDept));
-    setShowLaunchCampaignModal(false);
-    setProposalSuccessToast(`Launched Dedicated Welfare Support Drive: "${newCamp.title}"`);
-    setTimeout(() => setProposalSuccessToast(null), 4000);
+      if (result.error || !result.data) {
+        setWelfareActionError(result.error?.message || 'Unable to launch welfare drive.');
+        return;
+      }
+
+      const refreshed = await loadDepartmentWelfareData(activeMinistryObj.id, activeMinistryObj.name || activeDept);
+      if (!refreshed.error) {
+        setMemberContributions(refreshed.contributions);
+        setWelfareCampaigns(refreshed.campaigns);
+      }
+      setShowLaunchCampaignModal(false);
+      setProposalSuccessToast(`Launched Dedicated Welfare Support Drive: "${result.data.title}"`);
+      setTimeout(() => setProposalSuccessToast(null), 4000);
+    } finally {
+      setWelfareSaving(false);
+    }
   };
 
-  const handleSaveMemberContribution = (e: React.FormEvent) => {
+  const handleSaveMemberContribution = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contribMemberName.trim() || !contribAmount || Number(contribAmount) <= 0) return;
+    setWelfareActionError(null);
+    if (!activeMinistryObj?.id) {
+      setWelfareActionError('Select a linked ministry record before recording contributions.');
+      return;
+    }
+    const rosterMember = deptRoster.find(r => r.id === contribMemberId);
+    if (!rosterMember || !contribAmount || Number(contribAmount) <= 0) {
+      setWelfareActionError('Select a member from the ministry roster and enter a positive contribution amount.');
+      return;
+    }
 
-    const mId = contribMemberId || `m_${Date.now()}`;
-    const cardNumber = generateWelfareCardNumber(activeDept, mId);
+    setWelfareSaving(true);
+    try {
+      const cardNumber = generateWelfareCardNumber(activeMinistryObj.name || activeDept, rosterMember.id);
+      const result = await recordDepartmentWelfareContribution({
+        ministry_id: activeMinistryObj.id,
+        department_name: activeMinistryObj.name || activeDept,
+        member_id: rosterMember.id,
+        campaign_id: contribCategory === 'welfare' && contribCampaignId ? contribCampaignId : null,
+        category: contribCategory,
+        welfare_reason: contribCategory === 'welfare' ? contribWelfareReason : null,
+        special_support_purpose:
+          contribCategory === 'special_support'
+            ? contribSpecialPurpose.trim() || 'Special Support Task'
+            : null,
+        period_month_year:
+          contribCategory === 'monthly_dues' ? (contribMonthYear || selectedDuesCycle).trim() : null,
+        amount: Number(contribAmount),
+        currency_code: passbookCurrency,
+        payment_method: contribPaymentMethod,
+        transaction_ref: contribRef.trim() || null,
+        notes: contribNotes.trim() || null,
+        welfare_card_number: cardNumber
+      });
 
-    const newContrib: MemberContribution = {
-      id: `contrib-${Date.now()}`,
-      department_name: activeDept,
-      campaign_id: contribCampaignId || undefined,
-      member_id: mId,
-      member_name: contribMemberName.trim(),
-      welfare_card_number: cardNumber,
-      category: contribCategory,
-      welfare_reason: contribCategory === 'welfare' ? contribWelfareReason : undefined,
-      special_support_purpose: contribCategory === 'special_support' ? (contribSpecialPurpose.trim() || 'Special Support Task') : undefined,
-      period_month_year: contribCategory === 'monthly_dues' ? (contribMonthYear || '2026-11') : undefined,
-      amount: Number(contribAmount),
-      currency: 'SLE',
-      date: new Date().toISOString(),
-      payment_method: contribPaymentMethod as any,
-      transaction_ref: contribRef.trim() || undefined,
-      recorded_by: profile ? `${profile.first_name} ${profile.last_name}` : 'Ministry Secretary',
-      notes: contribNotes.trim() || undefined
-    };
+      if (result.error || !result.data) {
+        setWelfareActionError(result.error?.message || 'Unable to record contribution.');
+        return;
+      }
 
-    saveMemberContribution(newContrib);
-    setMemberContributions(getMemberContributions(activeDept));
-    setDeptLedgerRecords(getDepartmentLedgerRecords(activeDept));
-    setShowRecordContribModal(false);
-    setProposalSuccessToast(`Recorded SLE ${newContrib.amount.toLocaleString()} contribution for ${contribMemberName.trim()}!`);
-    setTimeout(() => setProposalSuccessToast(null), 4000);
+      const refreshed = await loadDepartmentWelfareData(activeMinistryObj.id, activeMinistryObj.name || activeDept);
+      if (!refreshed.error) {
+        setMemberContributions(refreshed.contributions);
+        setWelfareCampaigns(refreshed.campaigns);
+      }
+      setShowRecordContribModal(false);
+      setProposalSuccessToast(
+        `Recorded ${passbookCurrency} ${result.data.amount.toLocaleString()} contribution for ${rosterMember.name}!`
+      );
+      setTimeout(() => setProposalSuccessToast(null), 4000);
+    } finally {
+      setWelfareSaving(false);
+    }
   };
 
   const openRecordContribForMember = (member: any) => {
+    setWelfareActionError(null);
+    setContribCampaignId('');
     setContribMemberId(member.id);
     setContribMemberName(member.name);
     setContribCategory('welfare');
     setContribWelfareReason('marriage');
     setContribSpecialPurpose('');
-    setContribMonthYear('2026-11');
+    setContribMonthYear(selectedDuesCycle);
     setContribAmount('');
     setContribPaymentMethod('mobile_money');
     setContribRef('');
@@ -5095,9 +5131,17 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
   const passbookChurchName = `FaithConnect · ${getChurchProfile().name || 'Grace Cathedral'}`;
   const selectedPassbookDetail =
     showWelfareCardModal && selectedPassbookTarget
-      ? getMemberPassbookDetails(selectedPassbookTarget.id, selectedPassbookTarget.name, activeDept, {
-          currency: passbookCurrency
-        })
+      ? getMemberPassbookDetails(
+          selectedPassbookTarget.id,
+          selectedPassbookTarget.name,
+          activeDept,
+          memberContributions,
+          welfareCampaigns,
+          {
+            currency: passbookCurrency,
+            currentCycle: selectedDuesCycle
+          }
+        )
       : null;
 
   // Enforce department console isolation for assigned Department Leaders
@@ -5610,14 +5654,52 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
     };
     syncDeptNotifications();
     window.addEventListener('dept_notification_sent', syncDeptNotifications);
-    window.addEventListener('dept_welfare_updated', syncDeptNotifications);
-    window.addEventListener('dept_welfare_campaigns_updated', syncDeptNotifications);
+    window.addEventListener(DEPT_WELFARE_UPDATED_EVENT, syncDeptNotifications);
     window.addEventListener(MINISTRY_JOIN_REQUESTS_UPDATED_EVENT, syncDeptNotifications);
     return () => {
       window.removeEventListener('dept_notification_sent', syncDeptNotifications);
-      window.removeEventListener('dept_welfare_updated', syncDeptNotifications);
-      window.removeEventListener('dept_welfare_campaigns_updated', syncDeptNotifications);
+      window.removeEventListener(DEPT_WELFARE_UPDATED_EVENT, syncDeptNotifications);
       window.removeEventListener(MINISTRY_JOIN_REQUESTS_UPDATED_EVENT, syncDeptNotifications);
+    };
+  }, [activeDept, activeMinistryObj?.id, activeMinistryObj?.name]);
+
+  // Load department welfare campaigns and contributions from protected database APIs
+  useEffect(() => {
+    let cancelled = false;
+    const loadWelfare = async () => {
+      if (!activeMinistryObj?.id) {
+        setMemberContributions([]);
+        setWelfareCampaigns([]);
+        setWelfareActionError(null);
+        setWelfareLoading(false);
+        return;
+      }
+      setWelfareLoading(true);
+      setWelfareActionError(null);
+      const res = await loadDepartmentWelfareData(activeMinistryObj.id, activeMinistryObj.name || activeDept);
+      if (cancelled) return;
+      if (res.error) {
+        setMemberContributions([]);
+        setWelfareCampaigns([]);
+        setWelfareActionError(res.error.message);
+      } else {
+        setMemberContributions(res.contributions);
+        setWelfareCampaigns(res.campaigns);
+      }
+      setWelfareLoading(false);
+    };
+
+    void loadWelfare();
+    const handleWelfareUpd = (e: Event) => {
+      const detail = (e as CustomEvent<{ ministry_id?: string; department?: string }>).detail;
+      if (!detail || detail.ministry_id === activeMinistryObj?.id || detail.department === activeDept) {
+        void loadWelfare();
+      }
+    };
+    window.addEventListener(DEPT_WELFARE_UPDATED_EVENT, handleWelfareUpd);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(DEPT_WELFARE_UPDATED_EVENT, handleWelfareUpd);
     };
   }, [activeDept, activeMinistryObj?.id, activeMinistryObj?.name]);
 
@@ -6479,7 +6561,13 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
           name: req.applicant_name,
           note: req.note || `Preferred: ${req.preferred_roles.join(', ')} (${req.availability})`
         }));
-        const allTasks = getMemberActionableTasks(activeDept, deptRoster, mappedJoinVolunteers)
+        const allTasks = getMemberActionableTasks(
+          deptRoster,
+          memberContributions,
+          welfareCampaigns,
+          mappedJoinVolunteers,
+          { currentCycle: selectedDuesCycle, currency: passbookCurrency }
+        )
           .filter(t => !dismissedTaskIds.includes(t.id));
         const urgentCount = allTasks.filter(t => t.priority === 'urgent' || t.priority === 'high').length;
 
@@ -7568,9 +7656,19 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
       ) : leaderConsoleSubTab === 'welfare' ? (
         /* MODULE 4: WELFARE, DUES & MEMBER PASSBOOKS VIEW */
         <div className="space-y-6">
+          {welfareActionError && (
+            <div role="alert" className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+              {welfareActionError}
+            </div>
+          )}
+          {welfareLoading && (
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-semibold">
+              Loading department welfare records…
+            </div>
+          )}
           {/* Top Welfare Header KPI Summary */}
           {(() => {
-            const summary = getDeptWelfareSummary(activeDept);
+            const summary = getDeptWelfareSummary(memberContributions, welfareCampaigns);
             return (
               <div className="space-y-4">
                 <div className="grid grid-cols-3 gap-2 sm:gap-4">
@@ -7743,7 +7841,7 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
               {/* List of Dedicated Welfare Campaign Drives */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {welfareCampaigns.map(camp => {
-                  const campContribs = memberContributions.filter(c => c.campaign_id === camp.id || (c.welfare_reason === camp.reason && c.category === 'welfare'));
+                  const campContribs = memberContributions.filter(c => c.campaign_id === camp.id);
                   const totalRaised = campContribs.reduce((s, c) => s + Number(c.amount), 0);
                   const progressPct = Math.min(100, Math.round((totalRaised / (camp.target_total_amount || 1)) * 100));
                   const isSelected = selectedCampaignDriveId === camp.id;
@@ -7789,7 +7887,7 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                         </div>
                         <div className="flex justify-between items-center text-[10px] text-slate-500 pt-0.5">
                           <span>Target Per Member: <strong className="text-slate-800 font-mono font-bold">SLE {camp.expected_amount_per_member.toLocaleString()}</strong></span>
-                          <span>{campContribs.length} Donors Participated</span>
+                          <span>{new Set(campContribs.map(c => c.member_id).filter(Boolean)).size} Donors Participated</span>
                         </div>
                       </div>
 
@@ -7809,7 +7907,7 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                           type="button"
                           onClick={() => {
                             const pendingList = deptRoster.filter(m => {
-                              const paidSum = campContribs.filter(c => c.member_id === m.id || c.member_name.toLowerCase() === m.name.toLowerCase()).reduce((s, c) => s + Number(c.amount), 0);
+                              const paidSum = campContribs.filter(c => doesContributionMatchMember(c, m.id)).reduce((s, c) => s + Number(c.amount), 0);
                               return paidSum < camp.expected_amount_per_member;
                             });
                             const count = sendDriveReminderToPendingMembers(activeDept, camp, pendingList, profile ? `${profile.first_name} ${profile.last_name}` : 'Ministry Leader');
@@ -7853,7 +7951,7 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
 
                           <div className="space-y-2">
                             {deptRoster.map(m => {
-                              const paidList = campContribs.filter(c => c.member_id === m.id || c.member_name.toLowerCase() === m.name.toLowerCase());
+                              const paidList = campContribs.filter(c => doesContributionMatchMember(c, m.id));
                               const paidSum = paidList.reduce((s, c) => s + Number(c.amount), 0);
                               const isFull = paidSum >= camp.expected_amount_per_member;
                               const isPartial = paidSum > 0 && paidSum < camp.expected_amount_per_member;
@@ -7868,7 +7966,7 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                                       <div className="flex items-center gap-1.5">
                                         <span className="font-extrabold text-slate-900">{m.name}</span>
                                         {(() => {
-                                          const standing = getMemberReciprocityRating(m.id, m.name, activeDept);
+                                          const standing = getMemberReciprocityRating(m.id, m.name, memberContributions, welfareCampaigns);
                                           return (
                                             <span 
                                               className={`px-1.5 py-0.2 rounded-full text-[8px] font-black border uppercase ${standing.badge_color}`}
@@ -7969,14 +8067,19 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                     onClick={() => {
                       const pendingMembers = deptRoster.filter(m => {
                         const paidSum = memberContributions
-                          .filter(c => c.category === 'monthly_dues' && (c.member_id === m.id || c.member_name.toLowerCase() === m.name.toLowerCase()))
+                          .filter(
+                            c =>
+                              c.category === 'monthly_dues' &&
+                              doesContributionMatchMember(c, m.id) &&
+                              (c.period_month_year || c.date.slice(0, 7)) === selectedDuesCycle
+                          )
                           .reduce((s, c) => s + Number(c.amount), 0);
                         return paidSum <= 0;
                       });
                       const count = sendMonthlyDuesReminderToPendingMembers(
                         activeDept,
                         pendingMembers,
-                        'November 2026',
+                        selectedDuesCycle,
                         200,
                         profile ? `${profile.first_name} ${profile.last_name}` : 'Ministry Leader'
                       );
@@ -7993,11 +8096,17 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                     <span className="text-xs font-bold text-slate-500">Cycle:</span>
                     <select
                       className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none cursor-pointer"
-                      defaultValue="2026-11"
+                      value={selectedDuesCycle}
+                      onChange={e => setSelectedDuesCycle(e.target.value)}
                     >
-                      <option value="2026-11">November 2026</option>
-                      <option value="2026-10">October 2026</option>
-                      <option value="2026-09">September 2026</option>
+                      {Array.from(new Set([getCurrentBillingCycle(), selectedDuesCycle, '2026-12', '2026-11', '2026-10', '2026-09']))
+                        .sort()
+                        .reverse()
+                        .map(cycle => (
+                          <option key={cycle} value={cycle}>
+                            {cycle}
+                          </option>
+                        ))}
                     </select>
                   </div>
                 </div>
@@ -8005,7 +8114,12 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {deptRoster.map(m => {
-                  const duesContribs = memberContributions.filter(c => c.category === 'monthly_dues' && (c.member_id === m.id || c.member_name.toLowerCase() === m.name.toLowerCase()));
+                  const duesContribs = memberContributions.filter(
+                    c =>
+                      c.category === 'monthly_dues' &&
+                      doesContributionMatchMember(c, m.id) &&
+                      (c.period_month_year || c.date.slice(0, 7)) === selectedDuesCycle
+                  );
                   const totalPaid = duesContribs.reduce((s, c) => s + Number(c.amount), 0);
                   const isPaid = totalPaid > 0;
 
@@ -8060,8 +8174,9 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                             setContribMemberId(m.id);
                             setContribMemberName(m.name);
                             setContribCategory('monthly_dues');
-                            setContribMonthYear('2026-11');
+                            setContribMonthYear(selectedDuesCycle);
                             setContribAmount(200);
+                            setWelfareActionError(null);
                             setShowRecordContribModal(true);
                           }}
                           className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-[11px] shadow-2xs cursor-pointer"
@@ -8106,7 +8221,14 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                 const matchingPassbooks = deptRoster
                   .map(member => ({
                     member,
-                    card: getMemberWelfareCard(member.id, member.name, activeDept, { currency: passbookCurrency })
+                    card: getMemberWelfareCard(
+                      member.id,
+                      member.name,
+                      activeDept,
+                      memberContributions,
+                      welfareCampaigns,
+                      { currency: passbookCurrency, currentCycle: selectedDuesCycle }
+                    )
                   }))
                   .filter(({ member, card }) => matchesWelfareCardSearch(member.name, card, welfareSearchQuery));
 
@@ -9995,6 +10117,16 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
             </div>
 
             <form onSubmit={handleSaveWelfareCampaign} className="space-y-4 text-xs">
+              {welfareActionError && (
+                <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
+                  {welfareActionError}
+                </div>
+              )}
+              {(!activeMinistryObj?.id || deptRoster.length === 0) && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+                  Add at least one member to this ministry roster before launching a welfare drive.
+                </div>
+              )}
               <div>
                 <label className="font-extrabold text-slate-700 block mb-1">Select Beneficiary Member *</label>
                 <select
@@ -10007,6 +10139,8 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                     if (found) {
                       setCampBeneficiaryName(found.name);
                       setCampTitle(`${found.name}'s Welfare Support Drive`);
+                    } else {
+                      setCampBeneficiaryName('');
                     }
                   }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-purple-500"
@@ -10019,25 +10153,6 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                   ))}
                 </select>
               </div>
-
-              {!campBeneficiaryId && (
-                <div>
-                  <label className="font-extrabold text-slate-700 block mb-1">Or Type Beneficiary Full Name *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Bro. David Koroma"
-                    value={campBeneficiaryName}
-                    onChange={e => {
-                      setCampBeneficiaryName(e.target.value);
-                      if (!campTitle || campTitle.includes('Welfare Support Drive')) {
-                        setCampTitle(`${e.target.value}'s Welfare Support Drive`);
-                      }
-                    }}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-purple-500"
-                  />
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -10135,9 +10250,10 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5"
+                  disabled={welfareSaving || !activeMinistryObj?.id || !campBeneficiaryId}
+                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
-                  <Heart size={16} /> Launch Drive
+                  <Heart size={16} /> {welfareSaving ? 'Launching…' : 'Launch Drive'}
                 </button>
               </div>
             </form>
@@ -10163,6 +10279,16 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
             </div>
 
             <form onSubmit={handleSaveMemberContribution} className="space-y-4 text-xs">
+              {welfareActionError && (
+                <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
+                  {welfareActionError}
+                </div>
+              )}
+              {(!activeMinistryObj?.id || deptRoster.length === 0) && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+                  Add at least one member to this ministry roster before recording contributions.
+                </div>
+              )}
               <div>
                 <label className="font-extrabold text-slate-700 block mb-1">Select Member from Roster *</label>
                 <select
@@ -10172,7 +10298,7 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                     const mId = e.target.value;
                     setContribMemberId(mId);
                     const found = deptRoster.find(r => r.id === mId);
-                    if (found) setContribMemberName(found.name);
+                    setContribMemberName(found ? found.name : '');
                   }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-purple-500"
                 >
@@ -10184,20 +10310,6 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                   ))}
                 </select>
               </div>
-
-              {!contribMemberId && (
-                <div>
-                  <label className="font-extrabold text-slate-700 block mb-1">Or Type Member Full Name *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. David Koroma"
-                    value={contribMemberName}
-                    onChange={e => setContribMemberName(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-purple-500"
-                  />
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -10320,9 +10432,10 @@ const LeaderConsolePage = ({ profile }: { profile: Profile | null }) => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5"
+                  disabled={welfareSaving || !activeMinistryObj?.id || !contribMemberId}
+                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
-                  <Check size={16} /> Save Contribution
+                  <Check size={16} /> {welfareSaving ? 'Saving…' : 'Save Contribution'}
                 </button>
               </div>
             </form>

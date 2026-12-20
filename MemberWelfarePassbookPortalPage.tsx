@@ -17,7 +17,9 @@ import { getGivingConfig } from './givingConfig';
 import { resolveMemberMinistryStatus } from './ministryMemberService';
 import {
   buildPassbookCsv,
+  DEPT_WELFARE_UPDATED_EVENT,
   getPassbooksForMember,
+  loadMemberMinistryWelfareData,
   type MemberPassbookDetail
 } from './welfareContributionService';
 import {
@@ -31,9 +33,11 @@ import type {
   District,
   GeneralWelfareCampaign,
   GeneralWelfarePassbookEntry,
+  MemberContribution,
   Ministry,
   MinistryMember,
-  Profile
+  Profile,
+  WelfareCampaignDrive
 } from './types';
 
 export interface MemberWelfarePassbookPortalPageProps {
@@ -56,6 +60,8 @@ export const MemberWelfarePassbookPortalPage: React.FC<MemberWelfarePassbookPort
 }) => {
   const [ministries, setMinistries] = useState<Ministry[]>([]);
   const [memberships, setMemberships] = useState<MinistryMember[]>([]);
+  const [ministryCampaigns, setMinistryCampaigns] = useState<WelfareCampaignDrive[]>([]);
+  const [ministryContributions, setMinistryContributions] = useState<MemberContribution[]>([]);
   const [branches, setBranches] = useState<ChurchBranch[]>([]);
   const [districts, setDistricts] = useState<District[]>([]);
   const [generalCampaigns, setGeneralCampaigns] = useState<GeneralWelfareCampaign[]>([]);
@@ -87,8 +93,27 @@ export const MemberWelfarePassbookPortalPage: React.FC<MemberWelfarePassbookPort
       if (memRes.error) throw memRes.error;
       if (generalRaw.error) throw new Error(generalRaw.error.message);
 
-      setMinistries((minRes.data || []) as Ministry[]);
-      setMemberships(((memRes.data || []) as MinistryMember[]).filter(m => m.status !== 'inactive'));
+      const loadedMinistries = (minRes.data || []) as Ministry[];
+      const activeMemberships = ((memRes.data || []) as MinistryMember[]).filter(m => m.status !== 'inactive');
+      const canonicalMinistries: Array<{ id: string; name: string }> = [];
+      loadedMinistries.forEach(ministry => {
+        const status = resolveMemberMinistryStatus({
+          ministry,
+          profile,
+          activeMemberships
+        });
+        if (status && ministry.id) {
+          canonicalMinistries.push({ id: ministry.id, name: ministry.name });
+        }
+      });
+
+      const minWelfareRes = await loadMemberMinistryWelfareData(profile.id, canonicalMinistries);
+      if (minWelfareRes.error) throw new Error(minWelfareRes.error.message);
+
+      setMinistries(loadedMinistries);
+      setMemberships(activeMemberships);
+      setMinistryCampaigns(minWelfareRes.campaigns);
+      setMinistryContributions(minWelfareRes.contributions);
       setBranches(generalRaw.branches);
       setDistricts(generalRaw.districts);
       setGeneralCampaigns(generalRaw.campaigns);
@@ -105,26 +130,22 @@ export const MemberWelfarePassbookPortalPage: React.FC<MemberWelfarePassbookPort
   }, [loadPassbookSources]);
 
   useEffect(() => {
-    const handleMinistryRefresh = () => {
-      setRefreshTick(prev => prev + 1);
-    };
-    const handleGeneralRefresh = () => {
+    const handleRefresh = () => {
       void loadPassbookSources();
       setRefreshTick(prev => prev + 1);
     };
-    window.addEventListener('dept_welfare_updated', handleMinistryRefresh);
-    window.addEventListener('dept_welfare_campaigns_updated', handleMinistryRefresh);
-    window.addEventListener(GENERAL_WELFARE_UPDATED_EVENT, handleGeneralRefresh);
+    window.addEventListener(DEPT_WELFARE_UPDATED_EVENT, handleRefresh);
+    window.addEventListener(GENERAL_WELFARE_UPDATED_EVENT, handleRefresh);
     return () => {
-      window.removeEventListener('dept_welfare_updated', handleMinistryRefresh);
-      window.removeEventListener('dept_welfare_campaigns_updated', handleMinistryRefresh);
-      window.removeEventListener(GENERAL_WELFARE_UPDATED_EVENT, handleGeneralRefresh);
+      window.removeEventListener(DEPT_WELFARE_UPDATED_EVENT, handleRefresh);
+      window.removeEventListener(GENERAL_WELFARE_UPDATED_EVENT, handleRefresh);
     };
   }, [loadPassbookSources]);
 
-  const memberDepartmentNames = useMemo(() => {
-    if (!profile) return [];
-    const names = new Set<string>();
+  const memberMinistries = useMemo(() => {
+    if (!profile) return [] as Array<{ id: string; name: string }>;
+    const seen = new Set<string>();
+    const list: Array<{ id: string; name: string }> = [];
 
     ministries.forEach(ministry => {
       const status = resolveMemberMinistryStatus({
@@ -132,19 +153,13 @@ export const MemberWelfarePassbookPortalPage: React.FC<MemberWelfarePassbookPort
         profile,
         activeMemberships: memberships
       });
-      if (status) {
-        names.add(ministry.name);
+      if (status && ministry.id && !seen.has(ministry.id)) {
+        seen.add(ministry.id);
+        list.push({ id: ministry.id, name: ministry.name });
       }
     });
 
-    if (profile.assigned_department?.trim()) {
-      names.add(profile.assigned_department.trim());
-    }
-    if (profile.department_name?.trim()) {
-      names.add(profile.department_name.trim());
-    }
-
-    return Array.from(names);
+    return list;
   }, [memberships, ministries, profile]);
 
   const generalPassbooks = useMemo<UnifiedPassbookCardItem[]>(() => {
@@ -178,18 +193,20 @@ export const MemberWelfarePassbookPortalPage: React.FC<MemberWelfarePassbookPort
       {
         id: profile.id,
         name: fullName,
-        departmentNames: memberDepartmentNames
+        ministries: memberMinistries
       },
+      ministryContributions,
+      ministryCampaigns,
       { currency }
     ).map(detail => ({
-      key: `ministry:${detail.card.department_name}`,
+      key: `ministry:${detail.card.scope_id || detail.card.department_name}`,
       group: 'ministry',
       scopeLabel: 'Ministry / Department',
       detail,
       openObligationsCount: detail.reciprocity.outstanding_drives.length,
       pledgeBalance: 0
     }));
-  }, [currency, memberDepartmentNames, profile, refreshTick]);
+  }, [currency, memberMinistries, ministryCampaigns, ministryContributions, profile, refreshTick]);
 
   const allPassbooks = useMemo(
     () => [...generalPassbooks, ...ministryPassbooks],

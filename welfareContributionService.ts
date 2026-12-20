@@ -1,11 +1,15 @@
-import { MemberContribution, MemberWelfareCard, ContributionCategory, WelfareReason, WelfareCampaignDrive } from './types';
-import { saveDepartmentLedgerRecord } from './departmentLedgerService';
+import { supabase } from './supabaseClient';
 import { getGivingConfig } from './givingConfig';
+import type {
+  ContributionCategory,
+  MemberContribution,
+  MemberWelfareCard,
+  WelfareCampaignDrive,
+  WelfareReason
+} from './types';
 
 export const DEFAULT_MONTHLY_DUES_AMOUNT = 200;
-
-const getStorageKey = (deptName: string) => `faithconnect_welfare_contrib_${deptName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
-const getCampaignKey = (deptName: string) => `faithconnect_welfare_campaigns_${deptName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+export const DEPT_WELFARE_UPDATED_EVENT = 'dept_welfare_updated';
 
 export const getDefaultWelfareCurrency = (): string => {
   try {
@@ -21,33 +25,46 @@ export const getCurrentBillingCycle = (referenceDate: Date = new Date()): string
   return `${year}-${month}`;
 };
 
+/**
+ * Canonical ID matching only — name-based fallback matching is intentionally
+ * excluded from operational identity resolution.
+ */
 export const doesContributionMatchMember = (
-  contrib: MemberContribution,
-  memberId: string,
-  memberName: string
+  contrib: Pick<MemberContribution, 'member_id'>,
+  memberId: string
 ): boolean => {
-  if (memberId && contrib.member_id && contrib.member_id === memberId) return true;
-  const normalizedTarget = memberName.trim().toLowerCase();
-  return Boolean(normalizedTarget && contrib.member_name.trim().toLowerCase() === normalizedTarget);
+  const normalizedTarget = String(memberId || '').trim();
+  const normalizedEntry = String(contrib.member_id || '').trim();
+  return Boolean(normalizedTarget && normalizedEntry && normalizedEntry === normalizedTarget);
 };
 
 export const getWelfareReasonLabel = (reason?: WelfareReason): string => {
   switch (reason) {
-    case 'marriage': return '💍 Wedding & Marriage Celebration';
-    case 'burial_bereavement': return '🕊️ Burial & Bereavement Support';
-    case 'sickness_medical': return '🏥 Sickness & Medical Relief';
-    case 'naming_ceremony': return '👶 Child Naming Ceremony';
-    case 'emergency_hardship': return '🚨 Emergency Welfare Relief';
-    default: return '🤝 General Welfare Contribution';
+    case 'marriage':
+      return '💍 Wedding & Marriage Celebration';
+    case 'burial_bereavement':
+      return '🕊️ Burial & Bereavement Support';
+    case 'sickness_medical':
+      return '🏥 Sickness & Medical Relief';
+    case 'naming_ceremony':
+      return '👶 Child Naming Ceremony';
+    case 'emergency_hardship':
+      return '🚨 Emergency Welfare Relief';
+    default:
+      return '🤝 General Welfare Contribution';
   }
 };
 
 export const getCategoryBadgeColor = (category: ContributionCategory): string => {
   switch (category) {
-    case 'welfare': return 'bg-purple-100 text-purple-900 border-purple-200';
-    case 'monthly_dues': return 'bg-emerald-100 text-emerald-900 border-emerald-200';
-    case 'special_support': return 'bg-blue-100 text-blue-900 border-blue-200';
-    case 'pledge': return 'bg-amber-100 text-amber-900 border-amber-200';
+    case 'welfare':
+      return 'bg-purple-100 text-purple-900 border-purple-200';
+    case 'monthly_dues':
+      return 'bg-emerald-100 text-emerald-900 border-emerald-200';
+    case 'special_support':
+      return 'bg-blue-100 text-blue-900 border-blue-200';
+    case 'pledge':
+      return 'bg-amber-100 text-amber-900 border-amber-200';
   }
 };
 
@@ -56,8 +73,15 @@ export const generateWelfareCardNumber = (
   memberId: string,
   issuedYear: number = new Date().getFullYear()
 ): string => {
-  const acronym = deptName.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 4) || 'DEPT';
-  const cleanId = memberId.replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase() || '001';
+  const acronym =
+    deptName
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(w => w[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 4) || 'DEPT';
+  const cleanId = memberId.replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase() || '0001';
   return `WEL-${acronym}-${issuedYear}-${cleanId}`;
 };
 
@@ -76,197 +100,292 @@ export const generatePassbookVerificationCode = (
   return `FC-PB-${(hash >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
 };
 
-const getSeedCampaigns = (deptName: string): WelfareCampaignDrive[] => [
-  {
-    id: `camp-1-${Date.now()}`,
-    department_name: deptName,
-    beneficiary_member_id: 'r-1',
-    beneficiary_member_name: 'Brother David Koroma',
-    reason: 'marriage',
-    title: "David Koroma's Wedding Celebration Support Drive",
-    description: "Blessing drive for Brother David Koroma's upcoming church wedding and family gift basket.",
-    expected_amount_per_member: 200,
-    target_total_amount: 3000,
-    deadline: new Date(Date.now() + 86400000 * 14).toISOString().slice(0, 10),
-    status: 'active',
-    created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
-    created_by: 'Ministry Secretary'
-  },
-  {
-    id: `camp-2-${Date.now()}`,
-    department_name: deptName,
-    beneficiary_member_id: 'r-2',
-    beneficiary_member_name: 'Sister Sarah Bangura',
-    reason: 'naming_ceremony',
-    title: "Sarah Bangura's Newborn Child Naming Gift Drive",
-    description: "Department welfare token and gift support for Sister Sarah's newborn baby naming ceremony.",
-    expected_amount_per_member: 150,
-    target_total_amount: 1800,
-    deadline: new Date(Date.now() + 86400000 * 7).toISOString().slice(0, 10),
-    status: 'active',
-    created_at: new Date(Date.now() - 86400000 * 8).toISOString(),
-    created_by: 'Ministry Lead'
+function mapCampaignRow(row: any, ministryNameById: Map<string, string>, fallbackName = ''): WelfareCampaignDrive {
+  const ministryId = row.ministry_id ?? null;
+  const resolvedName = (ministryId && ministryNameById.get(ministryId)) || fallbackName || 'Department';
+  const rawStatus = String(row.status || 'active').toLowerCase();
+  const status: WelfareCampaignDrive['status'] =
+    rawStatus === 'completed'
+      ? 'completed'
+      : rawStatus === 'cancelled' || rawStatus === 'archived' || rawStatus === 'closed'
+      ? 'closed'
+      : 'active';
+
+  return {
+    id: row.id,
+    ministry_id: ministryId,
+    department_name: resolvedName,
+    beneficiary_member_id: row.beneficiary_member_id || undefined,
+    beneficiary_member_name: row.beneficiary || 'Church Member',
+    reason: (row.welfare_reason || 'general_welfare') as WelfareReason,
+    title: row.campaign_name || 'Welfare Drive',
+    description: row.purpose || undefined,
+    expected_amount_per_member: Number(row.expected_contribution ?? 0),
+    target_total_amount: Number(row.target_amount ?? 0),
+    deadline: row.deadline || '',
+    status,
+    created_at: row.created_at || new Date().toISOString(),
+    created_by: row.created_by_name || 'Department Welfare Lead'
+  };
+}
+
+function mapContributionRow(
+  row: any,
+  ministryNameById: Map<string, string>,
+  fallbackName = ''
+): MemberContribution {
+  const ministryId = row.ministry_id ?? null;
+  const resolvedName = (ministryId && ministryNameById.get(ministryId)) || fallbackName || 'Department';
+
+  return {
+    id: row.id,
+    ministry_id: ministryId,
+    department_name: resolvedName,
+    campaign_id: row.campaign_id || undefined,
+    member_id: row.member_id || '',
+    member_name: row.member_name || '',
+    welfare_card_number: row.welfare_card_number || undefined,
+    category: (row.category || 'welfare') as ContributionCategory,
+    welfare_reason: (row.welfare_reason || undefined) as WelfareReason | undefined,
+    special_support_purpose: row.special_support_purpose || undefined,
+    period_month_year: row.period_month_year || undefined,
+    pledged_amount:
+      row.pledged_amount !== null && row.pledged_amount !== undefined
+        ? Number(row.pledged_amount)
+        : undefined,
+    amount: Number(row.amount ?? 0),
+    currency: row.currency_code || row.currency || getDefaultWelfareCurrency(),
+    date: row.entry_date || row.created_at || new Date().toISOString(),
+    payment_method: row.payment_method || 'cash',
+    transaction_ref: row.transaction_ref || undefined,
+    financial_document_id: row.financial_document_id || null,
+    recorded_by: row.recorded_by_name || 'Welfare Officer',
+    notes: row.notes || undefined
+  };
+}
+
+export async function loadDepartmentWelfareData(
+  ministryId: string,
+  ministryName: string
+): Promise<{
+  campaigns: WelfareCampaignDrive[];
+  contributions: MemberContribution[];
+  error: { message: string } | null;
+}> {
+  if (!ministryId) {
+    return { campaigns: [], contributions: [], error: null };
   }
-];
 
-export const getWelfareCampaigns = (deptName: string): WelfareCampaignDrive[] => {
-  try {
-    const key = getCampaignKey(deptName);
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      return JSON.parse(raw);
-    }
-    const seed = getSeedCampaigns(deptName);
-    localStorage.setItem(key, JSON.stringify(seed));
-    return seed;
-  } catch (e) {
-    console.error('Error fetching welfare campaign drives:', e);
-    return getSeedCampaigns(deptName);
+  const [campRes, entryRes] = await Promise.all([
+    supabase
+      .from('welfare_campaigns')
+      .select('*')
+      .eq('scope_type', 'ministry')
+      .eq('ministry_id', ministryId),
+    supabase
+      .from('welfare_passbook_entries')
+      .select('*')
+      .eq('scope_type', 'ministry')
+      .eq('ministry_id', ministryId)
+  ]);
+
+  const firstError = campRes.error || entryRes.error;
+  if (firstError) {
+    return {
+      campaigns: [],
+      contributions: [],
+      error: { message: firstError.message || 'Unable to load department welfare records.' }
+    };
   }
-};
 
-export const saveWelfareCampaign = (campaign: WelfareCampaignDrive): void => {
-  try {
-    const key = getCampaignKey(campaign.department_name);
-    const existing = getWelfareCampaigns(campaign.department_name);
-    const updated = [campaign, ...existing];
-    localStorage.setItem(key, JSON.stringify(updated));
-    window.dispatchEvent(new CustomEvent('dept_welfare_updated', { detail: { department: campaign.department_name } }));
-  } catch (e) {
-    console.error('Error saving welfare campaign:', e);
+  const nameMap = new Map<string, string>([[ministryId, ministryName]]);
+  const campaigns = ((campRes.data || []) as any[])
+    .filter(r => r.status !== 'draft' && r.status !== 'archived' && r.status !== 'cancelled')
+    .map(r => mapCampaignRow(r, nameMap, ministryName))
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+  const contributions = ((entryRes.data || []) as any[])
+    .map(r => mapContributionRow(r, nameMap, ministryName))
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+  return { campaigns, contributions, error: null };
+}
+
+export async function loadMemberMinistryWelfareData(
+  memberId: string,
+  ministries: Array<{ id: string; name: string }>
+): Promise<{
+  campaigns: WelfareCampaignDrive[];
+  contributions: MemberContribution[];
+  error: { message: string } | null;
+}> {
+  if (!memberId || ministries.length === 0) {
+    return { campaigns: [], contributions: [], error: null };
   }
-};
 
-const getSeedContributions = (deptName: string): MemberContribution[] => [
-  {
-    id: `contrib-1-${Date.now()}`,
-    department_name: deptName,
-    campaign_id: `camp-1-${Date.now()}`,
-    member_id: 'r-1',
-    member_name: 'David Koroma',
-    welfare_card_number: generateWelfareCardNumber(deptName, 'r-1'),
-    category: 'welfare',
-    welfare_reason: 'marriage',
-    amount: 500,
-    currency: 'SLE',
-    date: new Date(Date.now() - 86400000 * 4).toISOString(),
-    payment_method: 'mobile_money',
-    transaction_ref: 'MM-WEL-8812',
-    recorded_by: 'Ministry Secretary',
-    notes: "Member contribution towards David Koroma's wedding gift drive."
-  },
-  {
-    id: `contrib-2-${Date.now()}`,
-    department_name: deptName,
-    member_id: 'r-1',
-    member_name: 'David Koroma',
-    welfare_card_number: generateWelfareCardNumber(deptName, 'r-1'),
-    category: 'monthly_dues',
-    period_month_year: '2026-11',
-    amount: 200,
-    currency: 'SLE',
-    date: new Date(Date.now() - 86400000 * 2).toISOString(),
-    payment_method: 'cash',
-    recorded_by: 'Department Financial Lead',
-    notes: 'November 2026 official monthly dues.'
-  },
-  {
-    id: `contrib-3-${Date.now()}`,
-    department_name: deptName,
-    campaign_id: `camp-2-${Date.now()}`,
-    member_id: 'r-2',
-    member_name: 'Sarah Bangura',
-    welfare_card_number: generateWelfareCardNumber(deptName, 'r-2'),
-    category: 'welfare',
-    welfare_reason: 'naming_ceremony',
-    amount: 350,
-    currency: 'SLE',
-    date: new Date(Date.now() - 86400000 * 6).toISOString(),
-    payment_method: 'mobile_money',
-    transaction_ref: 'MM-WEL-9901',
-    recorded_by: 'Ministry Lead',
-    notes: "Welfare gift support for Sister Sarah's newborn baby naming ceremony drive."
-  },
-  {
-    id: `contrib-4-${Date.now()}`,
-    department_name: deptName,
-    member_id: 'r-2',
-    member_name: 'Sarah Bangura',
-    welfare_card_number: generateWelfareCardNumber(deptName, 'r-2'),
-    category: 'special_support',
-    special_support_purpose: 'Sanctuary Audio Equipment Upgrade Pledge',
-    amount: 600,
-    currency: 'SLE',
-    date: new Date(Date.now() - 86400000 * 1).toISOString(),
-    payment_method: 'bank_transfer',
-    transaction_ref: 'BANK-PLG-0021',
-    recorded_by: 'Ministry Secretary',
-    notes: 'Special task pledge fulfillment for department audio equipment.'
+  const ministryNameById = new Map<string, string>();
+  ministries.forEach(m => {
+    if (m.id) ministryNameById.set(m.id, m.name);
+  });
+
+  const [campRes, entryRes] = await Promise.all([
+    supabase
+      .from('welfare_campaigns')
+      .select('*')
+      .eq('scope_type', 'ministry'),
+    supabase
+      .from('welfare_passbook_entries')
+      .select('*')
+      .eq('scope_type', 'ministry')
+      .eq('member_id', memberId)
+  ]);
+
+  const firstError = campRes.error || entryRes.error;
+  if (firstError) {
+    return {
+      campaigns: [],
+      contributions: [],
+      error: { message: firstError.message || 'Unable to load ministry welfare passbooks.' }
+    };
   }
-];
 
-export const getMemberContributions = (deptName: string): MemberContribution[] => {
-  try {
-    const key = getStorageKey(deptName);
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      return JSON.parse(raw);
-    }
-    const seed = getSeedContributions(deptName);
-    localStorage.setItem(key, JSON.stringify(seed));
-    return seed;
-  } catch (e) {
-    console.error('Error fetching member contributions:', e);
-    return getSeedContributions(deptName);
+  const campaigns = ((campRes.data || []) as any[])
+    .filter(r => r.ministry_id && ministryNameById.has(r.ministry_id))
+    .filter(r => r.status === 'active' || r.status === 'completed')
+    .map(r => mapCampaignRow(r, ministryNameById))
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+  const contributions = ((entryRes.data || []) as any[])
+    .filter(r => r.member_id === memberId && r.ministry_id && ministryNameById.has(r.ministry_id))
+    .map(r => mapContributionRow(r, ministryNameById))
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+  return { campaigns, contributions, error: null };
+}
+
+export interface CreateDepartmentWelfareCampaignInput {
+  ministry_id: string;
+  department_name?: string;
+  beneficiary_member_id: string;
+  reason: WelfareReason;
+  title: string;
+  description?: string;
+  expected_amount_per_member: number;
+  target_total_amount: number;
+  currency_code?: string;
+  deadline?: string | null;
+  status?: 'draft' | 'active' | 'completed' | 'cancelled' | 'archived';
+}
+
+export async function createDepartmentWelfareCampaign(
+  input: CreateDepartmentWelfareCampaignInput
+): Promise<{ data: WelfareCampaignDrive | null; error: { message: string } | null }> {
+  const { data, error } = await supabase.rpc('manage_department_welfare_campaign', {
+    p_action: 'create',
+    p_ministry_id: input.ministry_id,
+    p_campaign_id: null,
+    p_beneficiary_member_id: input.beneficiary_member_id,
+    p_welfare_reason: input.reason,
+    p_campaign_name: input.title.trim(),
+    p_purpose: input.description?.trim() || null,
+    p_target_amount: Number(input.target_total_amount),
+    p_expected_contribution: Number(input.expected_amount_per_member),
+    p_currency_code: input.currency_code || getDefaultWelfareCurrency(),
+    p_deadline: input.deadline || null,
+    p_status: input.status || 'active'
+  });
+
+  if (error) {
+    return { data: null, error: { message: error.message || 'Unable to launch welfare drive.' } };
   }
-};
 
-export const saveMemberContribution = (contrib: MemberContribution): void => {
-  try {
-    const key = getStorageKey(contrib.department_name);
-    const existing = getMemberContributions(contrib.department_name);
-    const updated = [contrib, ...existing];
-    localStorage.setItem(key, JSON.stringify(updated));
+  const mapped = data
+    ? mapCampaignRow(
+        data,
+        new Map([[input.ministry_id, input.department_name || 'Department']]),
+        input.department_name
+      )
+    : null;
 
-    // Automatically sync into Department Income Ledger
-    let categoryTitle = 'Member Contributions & Welfare';
-    let desc = `${contrib.member_name} — `;
-    if (contrib.category === 'welfare') {
-      categoryTitle = 'Welfare Contributions';
-      desc += getWelfareReasonLabel(contrib.welfare_reason);
-    } else if (contrib.category === 'monthly_dues') {
-      categoryTitle = 'Monthly Membership Dues';
-      desc += `Monthly Dues (${contrib.period_month_year || 'Current Month'})`;
-    } else {
-      categoryTitle = 'Special Task & Project Support';
-      desc += contrib.special_support_purpose || 'Special Support';
-    }
-
-    saveDepartmentLedgerRecord({
-      id: `drec-auto-${contrib.id}`,
-      department_name: contrib.department_name,
-      type: 'income',
-      category: categoryTitle,
-      description: desc,
-      amount: contrib.amount,
-      currency: contrib.currency || 'SLE',
-      date: contrib.date,
-      recorded_by: contrib.recorded_by,
-      payment_method: contrib.payment_method,
-      notes: contrib.notes,
-      member_id: contrib.member_id,
-      member_name: contrib.member_name,
-      contribution_category: contrib.category,
-      welfare_reason: contrib.welfare_reason,
-      welfare_card_number: contrib.welfare_card_number,
-      drive_id: contrib.campaign_id
-    });
-
-    window.dispatchEvent(new CustomEvent('dept_welfare_updated', { detail: { department: contrib.department_name } }));
-  } catch (e) {
-    console.error('Error saving member contribution:', e);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(DEPT_WELFARE_UPDATED_EVENT, {
+        detail: { ministry_id: input.ministry_id, department: input.department_name }
+      })
+    );
   }
-};
+  return { data: mapped, error: null };
+}
+
+export interface RecordDepartmentWelfareContributionInput {
+  ministry_id: string;
+  department_name?: string;
+  member_id: string;
+  campaign_id?: string | null;
+  category: ContributionCategory;
+  welfare_reason?: WelfareReason | null;
+  special_support_purpose?: string | null;
+  period_month_year?: string | null;
+  pledged_amount?: number | null;
+  amount: number;
+  currency_code?: string;
+  payment_method: 'cash' | 'mobile_money' | 'bank_transfer' | 'card';
+  transaction_ref?: string | null;
+  financial_document_id?: string | null;
+  notes?: string | null;
+  entry_date?: string;
+  welfare_card_number?: string | null;
+}
+
+export async function recordDepartmentWelfareContribution(
+  input: RecordDepartmentWelfareContributionInput
+): Promise<{ data: MemberContribution | null; error: { message: string } | null }> {
+  const { data, error } = await supabase.rpc('record_department_welfare_contribution', {
+    p_ministry_id: input.ministry_id,
+    p_member_id: input.member_id,
+    p_category: input.category,
+    p_amount: Number(input.amount),
+    p_currency_code: input.currency_code || getDefaultWelfareCurrency(),
+    p_payment_method: input.payment_method,
+    p_campaign_id: input.campaign_id || null,
+    p_welfare_reason: input.welfare_reason || null,
+    p_special_support_purpose: input.special_support_purpose?.trim() || null,
+    p_period_month_year: input.period_month_year?.trim() || null,
+    p_pledged_amount:
+      input.pledged_amount !== undefined && input.pledged_amount !== null
+        ? Number(input.pledged_amount)
+        : null,
+    p_transaction_ref: input.transaction_ref?.trim() || null,
+    p_financial_document_id: input.financial_document_id?.trim() || null,
+    p_notes: input.notes?.trim() || null,
+    p_entry_date: input.entry_date || new Date().toISOString(),
+    p_welfare_card_number: input.welfare_card_number?.trim() || null
+  });
+
+  if (error) {
+    return {
+      data: null,
+      error: { message: error.message || 'Unable to record welfare contribution.' }
+    };
+  }
+
+  const mapped = data
+    ? mapContributionRow(
+        data,
+        new Map([[input.ministry_id, input.department_name || 'Department']]),
+        input.department_name
+      )
+    : null;
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(DEPT_WELFARE_UPDATED_EVENT, {
+        detail: { ministry_id: input.ministry_id, department: input.department_name }
+      })
+    );
+  }
+  return { data: mapped, error: null };
+}
 
 export interface PassbookResolutionOptions {
   currency?: string;
@@ -291,255 +410,6 @@ export interface MemberPassbookDetail {
   campaigns: WelfareCampaignDrive[];
 }
 
-export const getMemberWelfareCard = (
-  memberId: string,
-  memberName: string,
-  deptName: string,
-  options: PassbookResolutionOptions = {}
-): MemberWelfareCard => {
-  const allContribs = getMemberContributions(deptName);
-  const memberContribs = allContribs
-    .filter(c => doesContributionMatchMember(c, memberId, memberName))
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-
-  const totalWelfare = memberContribs.filter(c => c.category === 'welfare').reduce((s, c) => s + Number(c.amount), 0);
-  const totalDues = memberContribs.filter(c => c.category === 'monthly_dues').reduce((s, c) => s + Number(c.amount), 0);
-  const totalSupport = memberContribs.filter(c => c.category === 'special_support').reduce((s, c) => s + Number(c.amount), 0);
-
-  const currentCycle = options.currentCycle || getCurrentBillingCycle();
-  const expectedMonthlyDues = options.expectedMonthlyDues ?? DEFAULT_MONTHLY_DUES_AMOUNT;
-  const currency = options.currency || memberContribs[0]?.currency || getDefaultWelfareCurrency();
-
-  const currentCycleDuesPaid = memberContribs
-    .filter(c => c.category === 'monthly_dues' && (c.period_month_year || c.date.slice(0, 7)) === currentCycle)
-    .reduce((s, c) => s + Number(c.amount), 0);
-
-  const duesMonthsPaid = Array.from(
-    new Set(
-      memberContribs
-        .filter(c => c.category === 'monthly_dues')
-        .map(c => c.period_month_year || c.date.slice(0, 7))
-        .filter(Boolean)
-    )
-  ).sort();
-
-  const reciprocity = getMemberReciprocityRating(memberId, memberName, deptName);
-  const lastContrib = memberContribs[0];
-  const cardNumber = lastContrib?.welfare_card_number || generateWelfareCardNumber(deptName, memberId);
-  const totalAll = totalWelfare + totalDues + totalSupport;
-  const issuedDate = options.issuedDate || `${currentCycle.slice(0, 4)}-01-10`;
-
-  let status: MemberWelfareCard['status'] = 'Dues Pending';
-  if (reciprocity.total_drives_count > 0 && reciprocity.participation_rate < 50) {
-    status = 'Restricted Standing';
-  } else if (currentCycleDuesPaid >= expectedMonthlyDues) {
-    status = 'Good Standing';
-  }
-
-  return {
-    card_number: cardNumber,
-    member_id: memberId,
-    member_name: memberName,
-    department_name: deptName,
-    issued_date: issuedDate,
-    status,
-    total_welfare_paid: totalWelfare,
-    total_dues_paid: totalDues,
-    total_support_paid: totalSupport,
-    last_contribution_date: lastContrib?.date,
-    currency,
-    current_cycle: currentCycle,
-    current_cycle_dues_paid: currentCycleDuesPaid,
-    expected_monthly_dues: expectedMonthlyDues,
-    dues_months_paid: duesMonthsPaid,
-    reciprocity_rate: reciprocity.participation_rate,
-    reciprocity_label: reciprocity.standing_label,
-    verification_code: generatePassbookVerificationCode(cardNumber, memberId, totalAll, memberContribs.length),
-    entry_count: memberContribs.length
-  };
-};
-
-const MONTH_SHORT_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-export const getMemberPassbookDetails = (
-  memberId: string,
-  memberName: string,
-  deptName: string,
-  options: PassbookResolutionOptions & { year?: number } = {}
-): MemberPassbookDetail => {
-  const currentCycle = options.currentCycle || getCurrentBillingCycle();
-  const targetYear = options.year ?? Number(currentCycle.slice(0, 4));
-  const expectedAmount = options.expectedMonthlyDues ?? DEFAULT_MONTHLY_DUES_AMOUNT;
-
-  const card = getMemberWelfareCard(memberId, memberName, deptName, {
-    ...options,
-    currentCycle,
-    expectedMonthlyDues: expectedAmount
-  });
-
-  const allContribs = getMemberContributions(deptName);
-  const entries = allContribs
-    .filter(c => doesContributionMatchMember(c, memberId, memberName))
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-
-  const reciprocity = getMemberReciprocityRating(memberId, memberName, deptName);
-  const campaigns = getWelfareCampaigns(deptName);
-
-  const duesMatrix: AnnualDuesMonthCell[] = MONTH_SHORT_LABELS.map((label, idx) => {
-    const monthKey = `${targetYear}-${String(idx + 1).padStart(2, '0')}`;
-    const paidAmount = entries
-      .filter(e => e.category === 'monthly_dues' && (e.period_month_year || e.date.slice(0, 7)) === monthKey)
-      .reduce((sum, e) => sum + Number(e.amount), 0);
-
-    let cellStatus: AnnualDuesMonthCell['status'] = 'pending';
-    if (paidAmount >= expectedAmount) {
-      cellStatus = 'paid';
-    } else if (paidAmount > 0) {
-      cellStatus = 'partial';
-    } else if (monthKey > currentCycle) {
-      cellStatus = 'upcoming';
-    }
-
-    return {
-      monthKey,
-      label,
-      paidAmount,
-      expectedAmount,
-      status: cellStatus
-    };
-  });
-
-  return {
-    card,
-    entries,
-    reciprocity,
-    duesMatrix,
-    campaigns
-  };
-};
-
-export const getPassbooksForMember = (
-  member: { id: string; name: string; departmentNames: string[] },
-  options: PassbookResolutionOptions & { year?: number } = {}
-): MemberPassbookDetail[] => {
-  const seen = new Set<string>();
-  const uniqueDepts: string[] = [];
-
-  member.departmentNames.forEach(dept => {
-    const trimmed = dept.trim();
-    const key = trimmed.toLowerCase();
-    if (trimmed && !seen.has(key)) {
-      seen.add(key);
-      uniqueDepts.push(trimmed);
-    }
-  });
-
-  return uniqueDepts.map(deptName =>
-    getMemberPassbookDetails(member.id, member.name, deptName, options)
-  );
-};
-
-export const matchesWelfareCardSearch = (
-  memberName: string,
-  card: Pick<MemberWelfareCard, 'card_number' | 'verification_code'>,
-  rawQuery: string
-): boolean => {
-  const query = rawQuery.trim().toLowerCase();
-  if (!query) return true;
-  return (
-    memberName.toLowerCase().includes(query) ||
-    card.card_number.toLowerCase().includes(query) ||
-    (card.verification_code || '').toLowerCase().includes(query)
-  );
-};
-
-export const sanitizeCsvCell = (value: unknown): string => {
-  const raw = String(value ?? '');
-  const trimmedStart = raw.replace(/^[\u0000-\u001F\s]+/, '');
-  const safe = /^[=+\-@\t\r]/.test(trimmedStart) ? `'${raw}` : raw;
-  return `"${safe.replace(/"/g, '""')}"`;
-};
-
-export const buildPassbookCsv = (detail: MemberPassbookDetail): string => {
-  const header = [
-    'Date',
-    'Card Number',
-    'Member Name',
-    'Department',
-    'Category',
-    'Period / Purpose',
-    'Payment Method',
-    'Transaction Ref',
-    'Recorded By',
-    'Currency',
-    'Amount',
-    'Notes'
-  ].map(sanitizeCsvCell).join(',');
-
-  const rows = detail.entries.map(entry => {
-    const periodOrPurpose =
-      entry.category === 'monthly_dues'
-        ? entry.period_month_year || entry.date.slice(0, 7)
-        : entry.category === 'pledge'
-        ? `${entry.special_support_purpose || 'Pledge Commitment'}${
-            entry.pledged_amount ? ` (Target ${entry.currency || detail.card.currency || 'SLE'} ${Number(entry.pledged_amount).toLocaleString()})` : ''
-          }`
-        : entry.category === 'special_support'
-        ? entry.special_support_purpose || 'Special Support'
-        : getWelfareReasonLabel(entry.welfare_reason);
-
-    return [
-      entry.date.slice(0, 10),
-      entry.welfare_card_number || detail.card.card_number,
-      entry.member_name,
-      entry.department_name,
-      entry.category,
-      periodOrPurpose,
-      entry.payment_method,
-      entry.transaction_ref || '',
-      entry.recorded_by,
-      entry.currency || detail.card.currency || 'SLE',
-      Number(entry.amount).toFixed(2),
-      entry.notes || ''
-    ]
-      .map(sanitizeCsvCell)
-      .join(',');
-  });
-
-  return [header, ...rows].join('\n');
-};
-
-export const getDeptWelfareSummary = (deptName: string) => {
-  const contribs = getMemberContributions(deptName);
-  const campaigns = getWelfareCampaigns(deptName);
-  const totalWelfare = contribs.filter(c => c.category === 'welfare').reduce((s, c) => s + Number(c.amount), 0);
-  const totalMonthlyDues = contribs.filter(c => c.category === 'monthly_dues').reduce((s, c) => s + Number(c.amount), 0);
-  const totalSpecialSupport = contribs.filter(c => c.category === 'special_support').reduce((s, c) => s + Number(c.amount), 0);
-
-  return {
-    totalContributions: totalWelfare + totalMonthlyDues + totalSpecialSupport,
-    totalWelfare,
-    totalMonthlyDues,
-    totalSpecialSupport,
-    recordCount: contribs.length,
-    activeCampaignsCount: campaigns.filter(c => c.status === 'active').length
-  };
-};
-
-export const getCampaignProgress = (campaign: WelfareCampaignDrive, deptName: string) => {
-  const contribs = getMemberContributions(deptName).filter(c => c.campaign_id === campaign.id);
-  const totalRaised = contribs.reduce((s, c) => s + Number(c.amount), 0);
-  const contributorsCount = new Set(contribs.map(c => c.member_id || c.member_name)).size;
-  const percentage = campaign.target_total_amount > 0 ? Math.min(100, Math.round((totalRaised / campaign.target_total_amount) * 100)) : 100;
-
-  return {
-    totalRaised,
-    contributorsCount,
-    percentage,
-    contribs
-  };
-};
-
 export interface MemberReciprocityStanding {
   member_id: string;
   member_name: string;
@@ -555,22 +425,19 @@ export interface MemberReciprocityStanding {
 export const getMemberReciprocityRating = (
   memberId: string,
   memberName: string,
-  deptName: string
+  contributions: MemberContribution[],
+  campaigns: WelfareCampaignDrive[]
 ): MemberReciprocityStanding => {
-  const campaigns = getWelfareCampaigns(deptName);
-  const contribs = getMemberContributions(deptName);
-
-  // Filter out drives where this member themselves is the beneficiary
   const applicableDrives = campaigns.filter(
-    c => c.beneficiary_member_id !== memberId && c.beneficiary_member_name.toLowerCase() !== memberName.toLowerCase()
+    c => c.status !== 'closed' && (!c.beneficiary_member_id || c.beneficiary_member_id !== memberId)
   );
 
   let drivesParticipated = 0;
   const outstandingDrives: WelfareCampaignDrive[] = [];
 
   applicableDrives.forEach(camp => {
-    const memberPaid = contribs
-      .filter(c => (c.campaign_id === camp.id || c.welfare_reason === camp.reason) && (c.member_id === memberId || c.member_name.toLowerCase() === memberName.toLowerCase()))
+    const memberPaid = contributions
+      .filter(c => c.campaign_id === camp.id && doesContributionMatchMember(c, memberId))
       .reduce((s, c) => s + Number(c.amount), 0);
 
     if (memberPaid >= camp.expected_amount_per_member) {
@@ -614,6 +481,305 @@ export const getMemberReciprocityRating = (
   };
 };
 
+export const getMemberWelfareCard = (
+  memberId: string,
+  memberName: string,
+  deptName: string,
+  contributions: MemberContribution[],
+  campaigns: WelfareCampaignDrive[],
+  options: PassbookResolutionOptions = {}
+): MemberWelfareCard => {
+  const memberContribs = contributions
+    .filter(c => doesContributionMatchMember(c, memberId))
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+  const totalWelfare = memberContribs
+    .filter(c => c.category === 'welfare')
+    .reduce((s, c) => s + Number(c.amount), 0);
+  const totalDues = memberContribs
+    .filter(c => c.category === 'monthly_dues')
+    .reduce((s, c) => s + Number(c.amount), 0);
+  const totalSupport = memberContribs
+    .filter(c => c.category === 'special_support')
+    .reduce((s, c) => s + Number(c.amount), 0);
+  const totalPledge = memberContribs
+    .filter(c => c.category === 'pledge')
+    .reduce((s, c) => s + Number(c.amount), 0);
+
+  const currentCycle = options.currentCycle || getCurrentBillingCycle();
+  const expectedMonthlyDues = options.expectedMonthlyDues ?? DEFAULT_MONTHLY_DUES_AMOUNT;
+  const currency = options.currency || memberContribs[0]?.currency || getDefaultWelfareCurrency();
+
+  const currentCycleDuesPaid = memberContribs
+    .filter(
+      c =>
+        c.category === 'monthly_dues' &&
+        (c.period_month_year || c.date.slice(0, 7)) === currentCycle
+    )
+    .reduce((s, c) => s + Number(c.amount), 0);
+
+  const duesMonthsPaid = Array.from(
+    new Set(
+      memberContribs
+        .filter(c => c.category === 'monthly_dues')
+        .map(c => c.period_month_year || c.date.slice(0, 7))
+        .filter(Boolean)
+    )
+  ).sort() as string[];
+
+  const reciprocity = getMemberReciprocityRating(memberId, memberName, contributions, campaigns);
+  const lastContrib = memberContribs[0];
+  const cardNumber = lastContrib?.welfare_card_number || generateWelfareCardNumber(deptName, memberId);
+  const totalAll = totalWelfare + totalDues + totalSupport + totalPledge;
+  const issuedDate = options.issuedDate || `${currentCycle.slice(0, 4)}-01-10`;
+
+  let status: MemberWelfareCard['status'] = 'Dues Pending';
+  if (reciprocity.total_drives_count > 0 && reciprocity.participation_rate < 50) {
+    status = 'Restricted Standing';
+  } else if (currentCycleDuesPaid >= expectedMonthlyDues) {
+    status = 'Good Standing';
+  }
+
+  return {
+    card_number: cardNumber,
+    member_id: memberId,
+    member_name: memberName,
+    department_name: deptName,
+    issued_date: issuedDate,
+    status,
+    total_welfare_paid: totalWelfare,
+    total_dues_paid: totalDues,
+    total_support_paid: totalSupport,
+    total_pledge_paid: totalPledge,
+    last_contribution_date: lastContrib?.date,
+    currency,
+    current_cycle: currentCycle,
+    current_cycle_dues_paid: currentCycleDuesPaid,
+    expected_monthly_dues: expectedMonthlyDues,
+    dues_months_paid: duesMonthsPaid,
+    reciprocity_rate: reciprocity.participation_rate,
+    reciprocity_label: reciprocity.standing_label,
+    verification_code: generatePassbookVerificationCode(cardNumber, memberId, totalAll, memberContribs.length),
+    entry_count: memberContribs.length
+  };
+};
+
+const MONTH_SHORT_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export const getMemberPassbookDetails = (
+  memberId: string,
+  memberName: string,
+  deptName: string,
+  contributions: MemberContribution[],
+  campaigns: WelfareCampaignDrive[],
+  options: PassbookResolutionOptions & { year?: number } = {}
+): MemberPassbookDetail => {
+  const currentCycle = options.currentCycle || getCurrentBillingCycle();
+  const targetYear = options.year ?? Number(currentCycle.slice(0, 4));
+  const expectedAmount = options.expectedMonthlyDues ?? DEFAULT_MONTHLY_DUES_AMOUNT;
+
+  const card = getMemberWelfareCard(memberId, memberName, deptName, contributions, campaigns, {
+    ...options,
+    currentCycle,
+    expectedMonthlyDues: expectedAmount
+  });
+
+  const entries = contributions
+    .filter(c => doesContributionMatchMember(c, memberId))
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+  const reciprocity = getMemberReciprocityRating(memberId, memberName, contributions, campaigns);
+
+  const duesMatrix: AnnualDuesMonthCell[] = MONTH_SHORT_LABELS.map((label, idx) => {
+    const monthKey = `${targetYear}-${String(idx + 1).padStart(2, '0')}`;
+    const paidAmount = entries
+      .filter(e => e.category === 'monthly_dues' && (e.period_month_year || e.date.slice(0, 7)) === monthKey)
+      .reduce((sum, e) => sum + Number(e.amount), 0);
+
+    let cellStatus: AnnualDuesMonthCell['status'] = 'pending';
+    if (paidAmount >= expectedAmount) {
+      cellStatus = 'paid';
+    } else if (paidAmount > 0) {
+      cellStatus = 'partial';
+    } else if (monthKey > currentCycle) {
+      cellStatus = 'upcoming';
+    }
+
+    return {
+      monthKey,
+      label,
+      paidAmount,
+      expectedAmount,
+      status: cellStatus
+    };
+  });
+
+  return {
+    card,
+    entries,
+    reciprocity,
+    duesMatrix,
+    campaigns
+  };
+};
+
+export const getPassbooksForMember = (
+  member: { id: string; name: string; ministries: Array<{ id: string; name: string }> },
+  contributions: MemberContribution[],
+  campaigns: WelfareCampaignDrive[],
+  options: PassbookResolutionOptions & { year?: number } = {}
+): MemberPassbookDetail[] => {
+  const seen = new Set<string>();
+  const uniqueMinistries: Array<{ id: string; name: string }> = [];
+
+  member.ministries.forEach(ministry => {
+    const trimmedId = ministry.id.trim();
+    if (trimmedId && !seen.has(trimmedId)) {
+      seen.add(trimmedId);
+      uniqueMinistries.push({ id: trimmedId, name: ministry.name.trim() || 'Ministry' });
+    }
+  });
+
+  return uniqueMinistries.map(ministry => {
+    const minContribs = contributions.filter(c => c.ministry_id === ministry.id);
+    const minCampaigns = campaigns.filter(c => c.ministry_id === ministry.id);
+    const detail = getMemberPassbookDetails(
+      member.id,
+      member.name,
+      ministry.name,
+      minContribs,
+      minCampaigns,
+      options
+    );
+    return {
+      ...detail,
+      card: {
+        ...detail.card,
+        scope_type: 'ministry',
+        scope_id: ministry.id
+      }
+    };
+  });
+};
+
+export const matchesWelfareCardSearch = (
+  memberName: string,
+  card: Pick<MemberWelfareCard, 'card_number' | 'verification_code'>,
+  rawQuery: string
+): boolean => {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return true;
+  return (
+    memberName.toLowerCase().includes(query) ||
+    card.card_number.toLowerCase().includes(query) ||
+    (card.verification_code || '').toLowerCase().includes(query)
+  );
+};
+
+export const sanitizeCsvCell = (value: unknown): string => {
+  const raw = String(value ?? '');
+  const trimmedStart = raw.replace(/^[\u0000-\u001F\s]+/, '');
+  const safe = /^[=+\-@\t\r]/.test(trimmedStart) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+};
+
+export const buildPassbookCsv = (detail: MemberPassbookDetail): string => {
+  const header = [
+    'Date',
+    'Card Number',
+    'Member Name',
+    'Department',
+    'Category',
+    'Period / Purpose',
+    'Payment Method',
+    'Transaction Ref',
+    'Recorded By',
+    'Currency',
+    'Amount',
+    'Notes'
+  ]
+    .map(sanitizeCsvCell)
+    .join(',');
+
+  const rows = detail.entries.map(entry => {
+    const periodOrPurpose =
+      entry.category === 'monthly_dues'
+        ? entry.period_month_year || entry.date.slice(0, 7)
+        : entry.category === 'pledge'
+        ? `${entry.special_support_purpose || 'Pledge Commitment'}${
+            entry.pledged_amount
+              ? ` (Target ${entry.currency || detail.card.currency || 'SLE'} ${Number(entry.pledged_amount).toLocaleString()})`
+              : ''
+          }`
+        : entry.category === 'special_support'
+        ? entry.special_support_purpose || 'Special Support'
+        : getWelfareReasonLabel(entry.welfare_reason);
+
+    return [
+      entry.date.slice(0, 10),
+      entry.welfare_card_number || detail.card.card_number,
+      entry.member_name,
+      entry.department_name,
+      entry.category,
+      periodOrPurpose,
+      entry.payment_method,
+      entry.transaction_ref || '',
+      entry.recorded_by,
+      entry.currency || detail.card.currency || 'SLE',
+      Number(entry.amount).toFixed(2),
+      entry.notes || ''
+    ]
+      .map(sanitizeCsvCell)
+      .join(',');
+  });
+
+  return [header, ...rows].join('\n');
+};
+
+export const getDeptWelfareSummary = (
+  contributions: MemberContribution[],
+  campaigns: WelfareCampaignDrive[]
+) => {
+  const totalWelfare = contributions
+    .filter(c => c.category === 'welfare')
+    .reduce((s, c) => s + Number(c.amount), 0);
+  const totalMonthlyDues = contributions
+    .filter(c => c.category === 'monthly_dues')
+    .reduce((s, c) => s + Number(c.amount), 0);
+  const totalSpecialSupport = contributions
+    .filter(c => c.category === 'special_support')
+    .reduce((s, c) => s + Number(c.amount), 0);
+
+  return {
+    totalContributions: totalWelfare + totalMonthlyDues + totalSpecialSupport,
+    totalWelfare,
+    totalMonthlyDues,
+    totalSpecialSupport,
+    recordCount: contributions.length,
+    activeCampaignsCount: campaigns.filter(c => c.status === 'active').length
+  };
+};
+
+export const getCampaignProgress = (
+  campaign: WelfareCampaignDrive,
+  contributions: MemberContribution[]
+) => {
+  const contribs = contributions.filter(c => c.campaign_id === campaign.id);
+  const totalRaised = contribs.reduce((s, c) => s + Number(c.amount), 0);
+  const contributorsCount = new Set(contribs.map(c => c.member_id).filter(Boolean)).size;
+  const percentage =
+    campaign.target_total_amount > 0
+      ? Math.min(100, Math.round((totalRaised / campaign.target_total_amount) * 100))
+      : 100;
+
+  return {
+    totalRaised,
+    contributorsCount,
+    percentage,
+    contribs
+  };
+};
+
 export interface MemberWidgetTask {
   id: string;
   member_id: string;
@@ -629,66 +795,74 @@ export interface MemberWidgetTask {
 }
 
 export const getMemberActionableTasks = (
-  deptName: string,
   deptRoster: { id: string; name: string; role?: string; email?: string; phone?: string; duty?: string }[],
-  volunteers: { id: string; name: string; note?: string }[] = []
+  contributions: MemberContribution[],
+  campaigns: WelfareCampaignDrive[],
+  volunteers: { id: string; name: string; note?: string }[] = [],
+  options: { currentCycle?: string; expectedMonthlyDues?: number; currency?: string } = {}
 ): MemberWidgetTask[] => {
-  const campaigns = getWelfareCampaigns(deptName);
-  const contribs = getMemberContributions(deptName);
   const tasks: MemberWidgetTask[] = [];
-
+  const currentCycle = options.currentCycle || getCurrentBillingCycle();
+  const expectedDues = options.expectedMonthlyDues ?? DEFAULT_MONTHLY_DUES_AMOUNT;
+  const currency = options.currency || getDefaultWelfareCurrency();
   const todayStr = new Date().toISOString().slice(0, 10);
 
-  // 1. Check for Pending Welfare Contributions / Past Deadlines
   deptRoster.forEach(member => {
-    campaigns.forEach(camp => {
-      if (camp.beneficiary_member_id === member.id || camp.beneficiary_member_name.toLowerCase() === member.name.toLowerCase()) return;
+    campaigns
+      .filter(camp => camp.status === 'active')
+      .forEach(camp => {
+        if (camp.beneficiary_member_id && camp.beneficiary_member_id === member.id) return;
 
-      const paidSum = contribs
-        .filter(c => (c.campaign_id === camp.id || c.welfare_reason === camp.reason) && (c.member_id === member.id || c.member_name.toLowerCase() === member.name.toLowerCase()))
-        .reduce((s, c) => s + Number(c.amount), 0);
+        const paidSum = contributions
+          .filter(c => c.campaign_id === camp.id && doesContributionMatchMember(c, member.id))
+          .reduce((s, c) => s + Number(c.amount), 0);
 
-      if (paidSum < camp.expected_amount_per_member) {
-        const isPastDeadline = camp.deadline < todayStr;
-        const remaining = camp.expected_amount_per_member - paidSum;
+        if (paidSum < camp.expected_amount_per_member) {
+          const isPastDeadline = Boolean(camp.deadline && camp.deadline < todayStr);
+          const remaining = camp.expected_amount_per_member - paidSum;
 
-        tasks.push({
-          id: `task-contrib-${member.id}-${camp.id}`,
-          member_id: member.id,
-          member_name: member.name,
-          task_type: 'pending_contribution',
-          title: isPastDeadline ? `🚨 Past Deadline Contribution: ${camp.title}` : `💰 Drive Contribution Due: ${camp.title}`,
-          description: `Outstanding balance of SLE ${remaining.toLocaleString()} for ${camp.beneficiary_member_name}'s welfare drive.`,
-          due_date: camp.deadline,
-          amount: remaining,
-          campaign_id: camp.id,
-          priority: isPastDeadline ? 'urgent' : 'high',
-          badge_color: isPastDeadline ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'
-        });
-      }
-    });
+          tasks.push({
+            id: `task-contrib-${member.id}-${camp.id}`,
+            member_id: member.id,
+            member_name: member.name,
+            task_type: 'pending_contribution',
+            title: isPastDeadline
+              ? `🚨 Past Deadline Contribution: ${camp.title}`
+              : `💰 Drive Contribution Due: ${camp.title}`,
+            description: `Outstanding balance of ${currency} ${remaining.toLocaleString()} for ${camp.beneficiary_member_name}'s welfare drive.`,
+            due_date: camp.deadline,
+            amount: remaining,
+            campaign_id: camp.id,
+            priority: isPastDeadline ? 'urgent' : 'high',
+            badge_color: isPastDeadline ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'
+          });
+        }
+      });
 
-    // 2. Check for Monthly Membership Dues
-    const duesPaid = contribs
-      .filter(c => c.category === 'monthly_dues' && (c.member_id === member.id || c.member_name.toLowerCase() === member.name.toLowerCase()))
+    const duesPaid = contributions
+      .filter(
+        c =>
+          c.category === 'monthly_dues' &&
+          doesContributionMatchMember(c, member.id) &&
+          (c.period_month_year || c.date.slice(0, 7)) === currentCycle
+      )
       .reduce((s, c) => s + Number(c.amount), 0);
 
-    if (duesPaid <= 0) {
+    if (duesPaid < expectedDues) {
       tasks.push({
-        id: `task-dues-${member.id}`,
+        id: `task-dues-${member.id}-${currentCycle}`,
         member_id: member.id,
         member_name: member.name,
         task_type: 'pending_contribution',
-        title: '📅 November 2026 Monthly Dues Pending',
-        description: `Regular monthly membership dues of SLE 200 pending for ${member.name}.`,
-        due_date: '2026-11-30',
-        amount: 200,
+        title: `📅 ${currentCycle} Monthly Dues Pending`,
+        description: `Regular monthly membership dues of ${currency} ${expectedDues.toLocaleString()} pending for ${member.name}.`,
+        due_date: `${currentCycle}-28`,
+        amount: expectedDues - duesPaid,
         priority: 'normal',
         badge_color: 'bg-emerald-100 text-emerald-800'
       });
     }
 
-    // 3. Check for Duty Reminders
     if (member.duty && member.duty !== 'Department Member') {
       tasks.push({
         id: `task-duty-${member.id}`,
@@ -696,14 +870,12 @@ export const getMemberActionableTasks = (
         member_name: member.name,
         task_type: 'duty_reminder',
         title: `🎙️ Upcoming Duty: ${member.duty}`,
-        description: `Scheduled roster duty assignment for upcoming Sunday Sanctuary Service.`,
-        due_date: '2026-11-15',
+        description: 'Scheduled roster duty assignment for upcoming Sunday Sanctuary Service.',
         priority: 'normal',
         badge_color: 'bg-indigo-100 text-indigo-800'
       });
     }
 
-    // 4. Check for Profile Incompleteness
     if (!member.email || !member.phone) {
       tasks.push({
         id: `task-profile-${member.id}`,
@@ -718,7 +890,6 @@ export const getMemberActionableTasks = (
     }
   });
 
-  // 5. Check for Volunteer Inquiries
   volunteers.forEach(vol => {
     tasks.push({
       id: `task-vol-${vol.id}`,
@@ -734,4 +905,3 @@ export const getMemberActionableTasks = (
 
   return tasks;
 };
-

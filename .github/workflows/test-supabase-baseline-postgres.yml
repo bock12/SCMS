@@ -1769,6 +1769,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000400_enable_communications_and_welfare_roles.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000500_align_directory_scope_and_district_helper.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000100_fix_contact_inquiry_district_permission_checks.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000200_migrate_department_welfare_to_protected_apis.sql
 
       - name: Verify WEB-CMS-003A anonymous streams table denial and public media RPC boundary
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_media_anon_boundary.sql
@@ -1821,3 +1822,5 @@ jobs:
       - name: Verify district-scoped public contact inquiry view and update authorization
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/fix_contact_inquiry_district_permission_checks.sql
 
+      - name: Verify CORE-WEL-001 department welfare protected APIs, RLS, canonical IDs, and audit logs
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/department_welfare_protected_apis.sql
