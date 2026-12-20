@@ -667,7 +667,7 @@ const OverviewTab = ({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) =>
         supabase.from('streams').select('*', { count: 'exact', head: true }),
         getMonthToDatePostedGivingTotal(),
         supabase.from('church_resources').select('*', { count: 'exact', head: true }).eq('status', 'published'),
-        supabase.from('event_surveys').select('*', { count: 'exact', head: true }).eq('status', 'published'),
+        supabase.from('event_surveys').select('*', { count: 'exact', head: true }).in('status', ['active', 'published']),
         supabase.from('event_survey_responses').select('*', { count: 'exact', head: true })
       ]);
       

@@ -210,7 +210,7 @@ export function EventSurveysAdminTab({ profile }: { profile: Profile }) {
                 <div><h4 className="font-bold text-slate-900">{survey.title}</h4><p className="text-xs text-slate-500 mt-1">{survey.questions.length} questions · {survey.respondent_scope.replace('_', ' ')} · {survey.status}</p><p className="text-sm text-slate-600 mt-1">{survey.description}</p></div>
                 <div className="flex gap-2 shrink-0">
                   {survey.status === 'draft' && <button type="button" disabled={saving} onClick={() => void changeStatus(survey, 'published')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white">Publish</button>}
-                  {survey.status === 'published' && <button type="button" disabled={saving} onClick={() => void changeStatus(survey, 'closed')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700">Close</button>}
+                  {(survey.status === 'published' || survey.status === 'active') && <button type="button" disabled={saving} onClick={() => void changeStatus(survey, 'closed')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700">Close</button>}
                   <button type="button" disabled={reportLoading} onClick={() => void viewResponses(survey)} className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold text-indigo-700">View responses</button>
                 </div>
               </article>

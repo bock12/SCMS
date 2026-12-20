@@ -5,13 +5,15 @@ import type {
   EventSurveyResponse
 } from './types';
 import { supabase } from './supabaseClient';
+import { resolveDataClient } from './supabaseIntegration';
 
 export interface EventSurveyWithQuestions extends EventSurvey {
   questions: EventSurveyQuestion[];
 }
 
 export async function getEventSurveys(eventId: string): Promise<EventSurveyWithQuestions[]> {
-  const { data: surveys, error } = await supabase
+  const client = resolveDataClient(supabase);
+  const { data: surveys, error } = await client
     .from('event_surveys')
     .select('*')
     .eq('event_id', eventId)
@@ -22,7 +24,7 @@ export async function getEventSurveys(eventId: string): Promise<EventSurveyWithQ
   if (surveyRows.length === 0) return [];
 
   const questionResults = await Promise.all(surveyRows.map(async survey => {
-    const { data, error: questionError } = await supabase
+    const { data, error: questionError } = await client
       .from('event_survey_questions')
       .select('*')
       .eq('survey_id', survey.id)
@@ -37,102 +39,80 @@ export async function saveEventSurvey(
   survey: Omit<EventSurvey, 'id' | 'created_at' | 'updated_at'> & { id?: string },
   questions: Array<Omit<EventSurveyQuestion, 'id' | 'survey_id' | 'created_at'>>
 ): Promise<EventSurveyWithQuestions> {
-  const now = new Date().toISOString();
+  const client = resolveDataClient(supabase);
+  const { data: savedSurvey, error } = await client.rpc('save_event_survey', {
+    p_survey_id: survey.id ?? null,
+    p_event_id: survey.event_id,
+    p_title: survey.title.trim(),
+    p_description: (survey.description || '').trim(),
+    p_respondent_scope: survey.respondent_scope,
+    p_status: survey.status === 'published' ? 'active' : survey.status,
+    p_opens_at: survey.opens_at ?? null,
+    p_closes_at: survey.closes_at ?? null,
+    p_questions: questions.map((question, index) => ({
+      question_text: question.question_text,
+      question_type: question.question_type,
+      is_required: Boolean(question.is_required),
+      options: Array.isArray(question.options) ? question.options : [],
+      sort_order: question.sort_order ?? index
+    }))
+  });
 
-  // Preserve question IDs and submitted answers after the first response.
-  const existingResponseCount = survey.id ? await getEventSurveyResponseCount(survey.id) : 0;
-  const payload = { ...survey, updated_at: now };
-  const surveyQuery = survey.id
-    ? supabase.from('event_surveys').update(payload).eq('id', survey.id).select('*').single()
-    : supabase.from('event_surveys').insert({ ...payload, created_at: now }).select('*').single();
-  const { data: savedSurvey, error } = await surveyQuery;
-  if (error) throw error;
-  const normalizedSurvey = Array.isArray(savedSurvey) ? savedSurvey[0] : savedSurvey;
-  if (!normalizedSurvey) throw new Error('The event survey could not be saved.');
+  if (error) throw new Error(error.message || 'The event survey could not be saved.');
+  const saved = (Array.isArray(savedSurvey) ? savedSurvey[0] : savedSurvey) as EventSurvey | undefined;
+  if (!saved) throw new Error('The event survey could not be saved.');
 
-  const saved = normalizedSurvey as EventSurvey;
-  if (existingResponseCount > 0) {
-    const { data, error: questionError } = await supabase
-      .from('event_survey_questions')
-      .select('*')
-      .eq('survey_id', saved.id)
-      .order('sort_order', { ascending: true });
-    if (questionError) throw questionError;
-    return { ...saved, questions: (data || []) as EventSurveyQuestion[] };
-  }
-
-  const { data: previousQuestions, error: previousError } = await supabase
+  const { data: savedQuestions, error: questionError } = await client
     .from('event_survey_questions')
     .select('*')
-    .eq('survey_id', saved.id);
-  if (previousError) throw previousError;
+    .eq('survey_id', saved.id)
+    .order('sort_order', { ascending: true });
+  if (questionError) throw questionError;
 
-  let savedQuestions: EventSurveyQuestion[] = [];
-  if (questions.length > 0) {
-    const questionRows = questions.map((question, index) => ({
-      ...question,
-      survey_id: saved.id,
-      sort_order: question.sort_order ?? index
-    }));
-    const { data, error: questionError } = await supabase
-      .from('event_survey_questions')
-      .insert(questionRows)
-      .select('*');
-    if (questionError) throw questionError;
-    savedQuestions = (data || []) as EventSurveyQuestion[];
-  }
-
-  // Insert the replacement set first, then remove old rows to avoid losing
-  // the current question set if the replacement insert fails.
-  for (const oldQuestion of (previousQuestions || []) as EventSurveyQuestion[]) {
-    const { error: deleteError } = await supabase
-      .from('event_survey_questions')
-      .delete()
-      .eq('id', oldQuestion.id);
-    if (deleteError) throw deleteError;
-  }
-
-  return { ...saved, questions: savedQuestions };
+  return { ...saved, questions: (savedQuestions || []) as EventSurveyQuestion[] };
 }
 
+export async function deleteDraftEventSurvey(surveyId: string): Promise<boolean> {
+  const client = resolveDataClient(supabase);
+  const { data, error } = await client.rpc('delete_draft_event_survey', {
+    p_survey_id: surveyId
+  });
+  if (error) throw new Error(error.message || 'The draft survey could not be deleted.');
+  return Boolean(data);
+}
+
+/**
+ * Submit a survey response strictly via the atomic submit_event_survey_response RPC.
+ * Direct table INSERT / compensating DELETE fallback has been removed.
+ */
 export async function submitEventSurveyResponse(
   surveyId: string,
-  memberId: string,
+  _memberId: string,
   answers: Array<Pick<EventSurveyAnswer, 'question_id' | 'answer_value'>>
 ): Promise<EventSurveyResponse> {
-  const { data: response, error } = await supabase
-    .from('event_survey_responses')
-    .insert({ survey_id: surveyId, member_id: memberId, submitted_at: new Date().toISOString() })
-    .select('*')
-    .single();
-  if (error) throw error;
-  const normalizedResponse = Array.isArray(response) ? response[0] : response;
-  if (!normalizedResponse) throw new Error('The survey response could not be recorded.');
-
-  if (answers.length > 0) {
-    const answerRows = answers.map(answer => ({
-      response_id: (normalizedResponse as EventSurveyResponse).id,
+  const client = resolveDataClient(supabase);
+  const { data, error } = await client.rpc('submit_event_survey_response', {
+    p_survey_id: surveyId,
+    p_answers: answers.map(answer => ({
       question_id: answer.question_id,
       answer_value: answer.answer_value
-    }));
-    const { error: answerError } = await supabase.from('event_survey_answers').insert(answerRows);
-    if (answerError) {
-      await supabase.from('event_survey_responses').delete().eq('id', (normalizedResponse as EventSurveyResponse).id);
-      throw answerError;
-    }
-  }
-  return normalizedResponse as EventSurveyResponse;
+    }))
+  });
+  if (error) throw new Error(error.message || 'The survey response could not be recorded.');
+  const normalized = (Array.isArray(data) ? data[0] : data) as EventSurveyResponse | undefined;
+  if (!normalized) throw new Error('The survey response could not be recorded.');
+  return normalized;
 }
 
 export async function getEventSurveyResponseCount(surveyId: string): Promise<number> {
-  const { count, error } = await supabase
+  const client = resolveDataClient(supabase);
+  const { count, error } = await client
     .from('event_survey_responses')
     .select('*', { count: 'exact', head: true })
     .eq('survey_id', surveyId);
   if (error) throw error;
   return count || 0;
 }
-
 
 export interface EventSurveyReportRow {
   response: EventSurveyResponse;
@@ -145,9 +125,10 @@ export interface EventSurveyReportRow {
 }
 
 export async function getEventSurveyResponseReport(surveyId: string): Promise<EventSurveyReportRow[]> {
+  const client = resolveDataClient(supabase);
   const [questionsResult, responsesResult] = await Promise.all([
-    supabase.from('event_survey_questions').select('*').eq('survey_id', surveyId).order('sort_order', { ascending: true }),
-    supabase.from('event_survey_responses').select('*').eq('survey_id', surveyId).order('submitted_at', { ascending: false })
+    client.from('event_survey_questions').select('*').eq('survey_id', surveyId).order('sort_order', { ascending: true }),
+    client.from('event_survey_responses').select('*').eq('survey_id', surveyId).order('submitted_at', { ascending: false })
   ]);
   if (questionsResult.error) throw questionsResult.error;
   if (responsesResult.error) throw responsesResult.error;
@@ -159,8 +140,8 @@ export async function getEventSurveyResponseReport(surveyId: string): Promise<Ev
   const responseIds = responses.map(response => response.id);
   const memberIds = [...new Set(responses.map(response => response.member_id))];
   const [answersResult, profilesResult] = await Promise.all([
-    supabase.from('event_survey_answers').select('*').in('response_id', responseIds),
-    supabase.from('profiles').select('*').in('id', memberIds)
+    client.from('event_survey_answers').select('*').in('response_id', responseIds),
+    client.from('profiles').select('*').in('id', memberIds)
   ]);
   if (answersResult.error) throw answersResult.error;
   if (profilesResult.error) throw profilesResult.error;

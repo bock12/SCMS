@@ -39,7 +39,11 @@ export function MemberResourcesPage() {
               </div>
               <h2 className="font-extrabold text-slate-900 mt-4">{resource.title}</h2>
               {resource.description && <p className="text-sm text-slate-600 mt-2 flex-1">{resource.description}</p>}
-              <a href={resource.resource_url} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700">Open resource</a>
+              {/^https?:\/\//i.test(resource.resource_url) ? (
+                <a href={resource.resource_url} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700">Open resource</a>
+              ) : (
+                <span className="mt-5 inline-flex items-center justify-center rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-500">Link unavailable</span>
+              )}
             </article>
           ))}
         </div>

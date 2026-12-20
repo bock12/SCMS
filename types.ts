@@ -1159,7 +1159,7 @@ export interface EventBudgetApproval {
 
 // RES-INT-001: Church resource library
 export type ChurchResourceType = 'document' | 'video' | 'audio' | 'image' | 'link';
-export type ChurchResourceVisibility = 'public' | 'members_only';
+export type ChurchResourceVisibility = 'public' | 'members_only' | 'staff_only';
 export type ChurchResourceStatus = 'draft' | 'published' | 'archived';
 
 export interface ChurchResource {
@@ -1173,18 +1173,22 @@ export interface ChurchResource {
   visibility: ChurchResourceVisibility;
   status: ChurchResourceStatus;
   created_by?: string;
+  created_by_profile_id?: string | null;
   created_at: string;
   updated_at: string;
 }
 
 // RES-INT-001: Event-linked feedback surveys
-export type EventSurveyStatus = 'draft' | 'published' | 'closed';
+export type EventSurveyStatus = 'draft' | 'active' | 'published' | 'closed' | 'archived';
 export type EventSurveyRespondentScope = 'all_members' | 'registrants' | 'attendees';
 export type EventSurveyQuestionType =
   | 'short_text'
   | 'long_text'
   | 'single_choice'
   | 'multiple_choice'
+  | 'checkbox'
+  | 'number'
+  | 'date'
   | 'rating'
   | 'yes_no';
 

@@ -1710,6 +1710,8 @@ function loadLocalDatabase() {
         seededCells = true;
       }
       if (!Array.isArray(parsed.church_resources)) parsed.church_resources = [];
+      if (!Array.isArray(parsed.facility_resources)) parsed.facility_resources = [];
+      if (!Array.isArray(parsed.resource_reservations)) parsed.resource_reservations = [];
       if (!Array.isArray(parsed.event_surveys)) parsed.event_surveys = [];
       if (!Array.isArray(parsed.event_survey_questions)) parsed.event_survey_questions = [];
       if (!Array.isArray(parsed.event_survey_responses)) parsed.event_survey_responses = [];
@@ -1753,6 +1755,7 @@ function loadLocalDatabase() {
         seededNewsViews = true;
       }
       if (!Array.isArray(parsed.notifications)) parsed.notifications = [];
+      if (!Array.isArray(parsed.notification_recipients)) parsed.notification_recipients = [];
       if (!Array.isArray(parsed.audit_logs)) parsed.audit_logs = [];
       if (!Array.isArray(parsed.church_settings)) parsed.church_settings = [];
       if (!Array.isArray(parsed.currencies) || parsed.currencies.length === 0) {
@@ -1869,6 +1872,8 @@ function loadLocalDatabase() {
     cell_members: initialCellMembers,
     cells_seeded_v1: true,
     church_resources: [],
+    facility_resources: [],
+    resource_reservations: [],
     event_surveys: [],
     event_survey_questions: [],
     event_survey_responses: [],
@@ -1906,6 +1911,7 @@ function loadLocalDatabase() {
     financial_periods: [],
     system_installation_setup: createDefaultMockSetupRow(),
     notifications: [],
+    notification_recipients: [],
     audit_logs: []
   };
 
@@ -2328,7 +2334,64 @@ class LocalQueryBuilder {
     if (this.tableName === 'notifications' && (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)) {
       resolve({
         data: null,
-        error: { code: '42501', message: 'Use save_notification / delete_draft_notification RPCs to manage notifications.' }
+        error: { code: '42501', message: 'Use save_notification / publish_notification / delete_draft_notification RPCs to manage notifications.' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'notification_recipients' && (this.pendingDelete || this.pendingInsertData)) {
+      resolve({
+        data: null,
+        error: { code: '42501', message: 'Direct inserts and deletes on notification_recipients are disabled.' }
+      });
+      return;
+    }
+
+    if (this.tableName === 'notification_recipients' && this.pendingUpdateData) {
+      const updateKeys = Object.keys(this.pendingUpdateData);
+      if (updateKeys.some(key => key !== 'read_at')) {
+        resolve({
+          data: null,
+          error: { code: '42501', message: 'Only read_at may be updated directly on notification_recipients.' }
+        });
+        return;
+      }
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      if (!caller) {
+        resolve({ data: null, error: { code: '42501', message: 'Authentication is required.' } });
+        return;
+      }
+      this.filters.push((row: any) => row.profile_id === caller.id);
+    }
+
+    if (
+      ['church_resources', 'facility_resources', 'resource_reservations'].includes(this.tableName) &&
+      (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)
+    ) {
+      resolve({
+        data: null,
+        error: {
+          code: '42501',
+          message: `Direct writes to ${this.tableName} are disabled. Use protected resource RPCs.`
+        }
+      });
+      return;
+    }
+
+    if (
+      ['event_surveys', 'event_survey_questions', 'event_survey_responses', 'event_survey_answers'].includes(this.tableName) &&
+      (this.pendingDelete || this.pendingUpdateData || this.pendingInsertData)
+    ) {
+      resolve({
+        data: null,
+        error: {
+          code: '42501',
+          message: `Direct writes to ${this.tableName} are disabled. Use protected survey RPCs.`
+        }
       });
       return;
     }
@@ -2534,11 +2597,111 @@ class LocalQueryBuilder {
           }
           return false;
         });
+      const recipientNotificationIds = new Set(
+        (localDb.notification_recipients || [])
+          .filter((nr: any) => nr.profile_id === caller.id)
+          .map((nr: any) => nr.notification_id)
+      );
       const visibleNotifications = rows.filter((row: any) =>
         canManageBranch(row.branch_id ?? null) ||
-        (row.status === 'published' && (!row.branch_id || row.branch_id === caller.branch_id))
+        (row.status === 'published' && (
+          !row.branch_id ||
+          row.branch_id === caller.branch_id ||
+          recipientNotificationIds.has(row.id)
+        ))
       );
       let result = visibleNotifications.filter(row => this.filters.every(f => f(row)));
+      if (this.orderClauses.length > 0) {
+        const clauses = [...this.orderClauses];
+        result.sort((a, b) => {
+          for (const { field, ascending } of clauses) {
+            if (a[field] === b[field]) continue;
+            if (a[field] == null) return ascending ? -1 : 1;
+            if (b[field] == null) return ascending ? 1 : -1;
+            return ascending ? (a[field] > b[field] ? 1 : -1) : (a[field] < b[field] ? 1 : -1);
+          }
+          return 0;
+        });
+      }
+      const totalCount = result.length;
+      if (this.isSingle) {
+        if (result.length === 0) resolve({ data: null, error: { message: 'Row not found', code: 'PGRST116' }, count: totalCount });
+        else resolve({ data: result[0], error: null, count: totalCount });
+      } else if (this.isMaybeSingle) {
+        resolve({ data: result[0] || null, error: null, count: totalCount });
+      } else {
+        resolve({ data: result, error: null, count: totalCount });
+      }
+      return;
+    }
+
+    if (this.tableName === 'notification_recipients') {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      if (!authId || !caller) {
+        resolve({ data: [], error: null, count: 0 });
+        return;
+      }
+      const result = rows
+        .filter((row: any) => row.profile_id === caller.id)
+        .filter(row => this.filters.every(f => f(row)));
+      resolve({
+        data: this.isSingle ? (result[0] || null) : this.isMaybeSingle ? (result[0] || null) : result,
+        error: this.isSingle && result.length === 0 ? { message: 'Row not found', code: 'PGRST116' } : null,
+        count: result.length
+      });
+      return;
+    }
+
+    if (this.tableName === 'church_resources') {
+      const session = getCurrentSession();
+      const authId = session?.user?.id || null;
+      const caller = authId
+        ? (localDb.profiles || []).find((p: any) => p.auth_user_id === authId || p.id === authId)
+        : null;
+      const isActiveMember = Boolean(
+        caller &&
+        (caller.record_status || 'active') === 'active' &&
+        (caller.membership_status || 'active') === 'active'
+      );
+      const managePerm = (localDb.permissions || []).find((p: any) => p.key === 'manage_resources');
+      const roleIdsWithManage = new Set(
+        (localDb.role_permissions || [])
+          .filter((rp: any) => rp.permission_id === managePerm?.id)
+          .map((rp: any) => rp.role_id)
+      );
+      const activeRoleIds = new Set((localDb.roles || []).filter((r: any) => r.is_active).map((r: any) => r.id));
+      const callerAssignments = caller
+        ? (localDb.profile_role_assignments || []).filter((a: any) => {
+            if (a.profile_id !== caller.id || !a.is_active || !activeRoleIds.has(a.role_id) || !roleIdsWithManage.has(a.role_id)) return false;
+            if (a.assigned_at && Date.parse(a.assigned_at) > Date.now()) return false;
+            if (a.expires_at && Date.parse(a.expires_at) <= Date.now()) return false;
+            return true;
+          })
+        : [];
+      const canManageResBranch = (targetBranchId: string | null) =>
+        callerAssignments.some((a: any) => {
+          if (a.scope_type === 'church' && !a.branch_id && !a.district_id) return true;
+          if (!targetBranchId) return false;
+          if (a.scope_type === 'branch') return a.branch_id === targetBranchId;
+          if (a.scope_type === 'district') {
+            const branch = (localDb.church_branches || []).find((b: any) => b.id === targetBranchId);
+            return Boolean(branch?.district_id && a.district_id === branch.district_id);
+          }
+          return false;
+        });
+      const visibleResources = rows.filter((row: any) => {
+        if (canManageResBranch(row.branch_id ?? null)) return true;
+        if (row.status !== 'published') return false;
+        if (row.visibility === 'staff_only') return false;
+        if (row.visibility === 'members_only' && !isActiveMember) return false;
+        if (!caller) return row.visibility === 'public' && !row.branch_id;
+        return !row.branch_id || row.branch_id === caller.branch_id || row.visibility === 'public';
+      });
+      let result = visibleResources.filter(row => this.filters.every(f => f(row)));
       if (this.orderClauses.length > 0) {
         const clauses = [...this.orderClauses];
         result.sort((a, b) => {
@@ -8546,6 +8709,866 @@ export const mockSupabaseClient = {
       });
       saveLocalDatabase(localDb);
       return { data: true, error: null };
+    }
+
+    // Helper for branch-scoped permission checks used by CORE-RES-001, CORE-SUR-001, CORE-COMM-001.
+    const canActorUsePermissionForBranch = (permKey: string, targetBranchId: string | null) => {
+      const assignments = getActorAssignmentsForPermission(permKey);
+      return assignments.some((a: any) => {
+        if (a.scope_type === 'church' && !a.branch_id && !a.district_id) return true;
+        if (!targetBranchId) return false;
+        if (a.scope_type === 'branch') return a.branch_id === targetBranchId;
+        if (a.scope_type === 'district') {
+          const branch = (localDb.church_branches || []).find((b: any) => b.id === targetBranchId);
+          return Boolean(branch?.district_id && a.district_id === branch.district_id);
+        }
+        return false;
+      });
+    };
+
+    const canActorUsePermissionForDistrict = (permKey: string, targetDistrictId: string) => {
+      const assignments = getActorAssignmentsForPermission(permKey);
+      return assignments.some((a: any) => {
+        if (a.scope_type === 'church' && !a.branch_id && !a.district_id) return true;
+        if (a.scope_type === 'district' && a.district_id === targetDistrictId) return true;
+        return false;
+      });
+    };
+
+    if (functionName === 'save_church_resource') {
+      const {
+        p_resource_id = null,
+        p_branch_id = null,
+        p_title = '',
+        p_description = '',
+        p_category = 'General',
+        p_resource_type = 'document',
+        p_resource_url = '',
+        p_visibility = 'members_only',
+        p_status = 'draft'
+      } = args;
+      const title = String(p_title || '').trim();
+      const description = String(p_description || '').trim();
+      const category = String(p_category || '').trim() || 'General';
+      const resourceType = String(p_resource_type || 'document').trim().toLowerCase();
+      const resourceUrl = String(p_resource_url || '').trim();
+      const visibility = String(p_visibility || 'members_only').trim().toLowerCase();
+      const status = String(p_status || 'draft').trim().toLowerCase();
+
+      if (title.length < 1 || title.length > 160) {
+        return { data: null, error: { code: '22023', message: 'Resource title must be between 1 and 160 characters.' } };
+      }
+      if (!['document', 'video', 'audio', 'image', 'link'].includes(resourceType)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported resource type.' } };
+      }
+      if (!['public', 'members_only', 'staff_only'].includes(visibility)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported resource visibility.' } };
+      }
+      if (!['draft', 'published', 'archived'].includes(status)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported resource status.' } };
+      }
+      if (!/^https?:\/\/\S+$/i.test(resourceUrl) || resourceUrl.length > 2048) {
+        return { data: null, error: { code: '22023', message: 'Resource URL must be a valid http:// or https:// address.' } };
+      }
+      if (
+        p_branch_id !== null &&
+        !(localDb.church_branches || []).some((b: any) => b.id === p_branch_id && (b.status || 'active') === 'active')
+      ) {
+        return { data: null, error: { code: '23503', message: 'The selected branch does not exist or is inactive.' } };
+      }
+      if (!canActorUsePermissionForBranch('manage_resources', p_branch_id)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to manage resources for this scope.' } };
+      }
+
+      const nowIso = new Date().toISOString();
+      let saved: any;
+      let action = 'resource.created';
+      if (!p_resource_id) {
+        saved = {
+          id: createMockUuid(),
+          branch_id: p_branch_id,
+          title,
+          description: description || '',
+          category,
+          resource_type: resourceType,
+          resource_url: resourceUrl,
+          visibility,
+          status,
+          created_by_profile_id: actor.id,
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+        localDb.church_resources = [saved, ...(localDb.church_resources || [])];
+        action = status === 'published' ? 'resource.published' : status === 'archived' ? 'resource.archived' : 'resource.created';
+      } else {
+        const existing = (localDb.church_resources || []).find((r: any) => r.id === p_resource_id);
+        if (!existing) {
+          return { data: null, error: { code: 'P0002', message: 'The selected resource does not exist.' } };
+        }
+        if (!canActorUsePermissionForBranch('manage_resources', existing.branch_id ?? null)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to edit this resource.' } };
+        }
+        saved = {
+          ...existing,
+          branch_id: p_branch_id,
+          title,
+          description: description || '',
+          category,
+          resource_type: resourceType,
+          resource_url: resourceUrl,
+          visibility,
+          status,
+          updated_at: nowIso
+        };
+        localDb.church_resources = (localDb.church_resources || []).map((r: any) => (r.id === existing.id ? saved : r));
+        action = existing.status !== 'published' && status === 'published'
+          ? 'resource.published'
+          : existing.status !== 'archived' && status === 'archived'
+          ? 'resource.archived'
+          : 'resource.updated';
+      }
+      appendGovernanceAuditLog(action, 'church_resource', saved.id, saved.branch_id, {
+        title: saved.title,
+        category: saved.category,
+        resource_type: saved.resource_type,
+        visibility: saved.visibility,
+        status: saved.status
+      });
+      saveLocalDatabase(localDb);
+      return { data: saved, error: null };
+    }
+
+    if (functionName === 'delete_church_resource') {
+      const existing = (localDb.church_resources || []).find((r: any) => r.id === args.p_resource_id);
+      if (!existing) return { data: false, error: null };
+      if (!canActorUsePermissionForBranch('manage_resources', existing.branch_id ?? null)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to delete this resource.' } };
+      }
+      localDb.church_resources = (localDb.church_resources || []).filter((r: any) => r.id !== existing.id);
+      appendGovernanceAuditLog('resource.deleted', 'church_resource', existing.id, existing.branch_id ?? null, {
+        title: existing.title,
+        visibility: existing.visibility,
+        status: existing.status
+      });
+      saveLocalDatabase(localDb);
+      return { data: true, error: null };
+    }
+
+    if (functionName === 'save_facility_resource') {
+      const {
+        p_resource_id = null,
+        p_branch_id = null,
+        p_name = '',
+        p_category = 'Venue & Rooms',
+        p_total_quantity = 1,
+        p_unit_rental_cost_sle = 0,
+        p_location = '',
+        p_status = 'available'
+      } = args;
+      const name = String(p_name || '').trim();
+      const totalQty = Number(p_total_quantity);
+      const unitCost = Number(p_unit_rental_cost_sle);
+      const status = String(p_status || 'available').trim().toLowerCase();
+      if (!name || name.length > 160) {
+        return { data: null, error: { code: '22023', message: 'Resource name must be between 1 and 160 characters.' } };
+      }
+      if (!Number.isInteger(totalQty) || totalQty < 1) {
+        return { data: null, error: { code: '22023', message: 'Total quantity must be at least 1.' } };
+      }
+      if (!Number.isFinite(unitCost) || unitCost < 0) {
+        return { data: null, error: { code: '22023', message: 'Unit rental cost cannot be negative.' } };
+      }
+      if (!['available', 'maintenance', 'retired'].includes(status)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported facility resource status.' } };
+      }
+      if (!canActorUsePermissionForBranch('manage_resources', p_branch_id)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to manage facility resources for this scope.' } };
+      }
+      const nowIso = new Date().toISOString();
+      let saved: any;
+      if (!p_resource_id) {
+        saved = {
+          id: createMockUuid(),
+          branch_id: p_branch_id,
+          name,
+          category: String(p_category || 'Venue & Rooms').trim() || 'Venue & Rooms',
+          total_quantity: totalQty,
+          unit_rental_cost_sle: unitCost,
+          location: String(p_location || '').trim(),
+          status,
+          created_by_profile_id: actor.id,
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+        localDb.facility_resources = [saved, ...(localDb.facility_resources || [])];
+      } else {
+        const existing = (localDb.facility_resources || []).find((fr: any) => fr.id === p_resource_id);
+        if (!existing) return { data: null, error: { code: 'P0002', message: 'Facility resource not found.' } };
+        if (!canActorUsePermissionForBranch('manage_resources', existing.branch_id ?? null)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to edit this facility resource.' } };
+        }
+        const activeReserved = (localDb.resource_reservations || [])
+          .filter((rr: any) => rr.resource_id === p_resource_id && ['pending', 'confirmed'].includes(rr.status))
+          .reduce((sum: number, rr: any) => sum + Number(rr.quantity_reserved || 0), 0);
+        if (totalQty < activeReserved) {
+          return { data: null, error: { code: '22023', message: `Total quantity (${totalQty}) cannot be less than currently reserved quantity (${activeReserved}).` } };
+        }
+        saved = {
+          ...existing,
+          branch_id: p_branch_id,
+          name,
+          category: String(p_category || 'Venue & Rooms').trim() || 'Venue & Rooms',
+          total_quantity: totalQty,
+          unit_rental_cost_sle: unitCost,
+          location: String(p_location || '').trim(),
+          status,
+          updated_at: nowIso
+        };
+        localDb.facility_resources = (localDb.facility_resources || []).map((fr: any) => (fr.id === existing.id ? saved : fr));
+      }
+      appendGovernanceAuditLog(
+        p_resource_id ? 'facility_resource.updated' : 'facility_resource.created',
+        'facility_resource',
+        saved.id,
+        saved.branch_id,
+        { name: saved.name, total_quantity: saved.total_quantity, status: saved.status }
+      );
+      saveLocalDatabase(localDb);
+      return { data: saved, error: null };
+    }
+
+    if (functionName === 'reserve_event_resource') {
+      const { p_event_id, p_resource_id, p_quantity = 1, p_notes = null, p_idempotency_key = null } = args;
+      const qty = Number(p_quantity);
+      if (!Number.isInteger(qty) || qty < 1) {
+        return { data: null, error: { code: '22023', message: 'Reservation quantity must be at least 1.' } };
+      }
+      const idemKey = String(p_idempotency_key || '').trim() || null;
+      if (idemKey) {
+        const replay = (localDb.resource_reservations || []).find((rr: any) => rr.idempotency_key === idemKey);
+        if (replay) {
+          if (
+            replay.event_id === p_event_id &&
+            replay.resource_id === p_resource_id &&
+            (canActorUsePermissionForBranch('manage_resources', replay.branch_id ?? null) ||
+              canActorUsePermissionForBranch('manage_events', replay.branch_id ?? null))
+          ) {
+            return { data: replay, error: null };
+          }
+          return { data: null, error: { code: '23505', message: 'Idempotency key has already been used for a different reservation.' } };
+        }
+      }
+      const ev = (localDb.events || []).find((e: any) => e.id === p_event_id);
+      if (!ev) return { data: null, error: { code: 'P0002', message: 'The selected event does not exist.' } };
+      if (!canActorUsePermissionForBranch('manage_resources', ev.branch_id ?? null) && !canActorUsePermissionForBranch('manage_events', ev.branch_id ?? null)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to reserve resources for this event.' } };
+      }
+      const res = (localDb.facility_resources || []).find((fr: any) => fr.id === p_resource_id);
+      if (!res) return { data: null, error: { code: 'P0002', message: 'The selected resource does not exist.' } };
+      if (res.branch_id && ev.branch_id && res.branch_id !== ev.branch_id) {
+        return { data: null, error: { code: '42501', message: 'This resource belongs to a different branch than the event.' } };
+      }
+      if (res.status !== 'available') {
+        return { data: null, error: { code: '22023', message: `This resource is currently unavailable for reservation (${res.status}).` } };
+      }
+      const activeReserved = (localDb.resource_reservations || [])
+        .filter((rr: any) => rr.resource_id === p_resource_id && ['pending', 'confirmed'].includes(rr.status))
+        .reduce((sum: number, rr: any) => sum + Number(rr.quantity_reserved || 0), 0);
+      if (activeReserved + qty > Number(res.total_quantity)) {
+        return {
+          data: null,
+          error: {
+            code: '22023',
+            message: `Insufficient quantity available. Requested ${qty}, available ${Math.max(Number(res.total_quantity) - activeReserved, 0)}.`
+          }
+        };
+      }
+      const nowIso = new Date().toISOString();
+      const saved = {
+        id: createMockUuid(),
+        event_id: p_event_id,
+        resource_id: p_resource_id,
+        branch_id: ev.branch_id ?? res.branch_id ?? null,
+        quantity_reserved: qty,
+        unit_cost_snapshot_sle: Number(res.unit_rental_cost_sle || 0),
+        rental_cost_sle: Number(res.unit_rental_cost_sle || 0) * qty,
+        status: 'confirmed',
+        idempotency_key: idemKey,
+        notes: p_notes ? String(p_notes).trim() : null,
+        reserved_by_profile_id: actor.id,
+        reserved_at: nowIso,
+        returned_at: null,
+        cancelled_at: null,
+        updated_at: nowIso
+      };
+      localDb.resource_reservations = [saved, ...(localDb.resource_reservations || [])];
+      appendGovernanceAuditLog('resource_reservation.created', 'resource_reservation', saved.id, saved.branch_id, {
+        event_id: saved.event_id,
+        resource_id: saved.resource_id,
+        quantity_reserved: saved.quantity_reserved,
+        rental_cost_sle: saved.rental_cost_sle
+      });
+      saveLocalDatabase(localDb);
+      return { data: saved, error: null };
+    }
+
+    if (functionName === 'update_resource_reservation_status') {
+      const { p_reservation_id, p_status, p_notes = null } = args;
+      const status = String(p_status || '').trim().toLowerCase();
+      if (!['confirmed', 'returned', 'cancelled'].includes(status)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported reservation status.' } };
+      }
+      const existing = (localDb.resource_reservations || []).find((rr: any) => rr.id === p_reservation_id);
+      if (!existing) return { data: null, error: { code: 'P0002', message: 'Reservation not found.' } };
+      if (!canActorUsePermissionForBranch('manage_resources', existing.branch_id ?? null) && !canActorUsePermissionForBranch('manage_events', existing.branch_id ?? null)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to update this reservation.' } };
+      }
+      if (['returned', 'cancelled'].includes(existing.status) && existing.status !== status) {
+        return { data: null, error: { code: '22023', message: `Closed reservations (${existing.status}) cannot transition to ${status}.` } };
+      }
+      const nowIso = new Date().toISOString();
+      const saved = {
+        ...existing,
+        status,
+        notes: p_notes ? String(p_notes).trim() : existing.notes,
+        returned_at: status === 'returned' ? (existing.returned_at || nowIso) : existing.returned_at,
+        cancelled_at: status === 'cancelled' ? (existing.cancelled_at || nowIso) : existing.cancelled_at,
+        updated_at: nowIso
+      };
+      localDb.resource_reservations = (localDb.resource_reservations || []).map((rr: any) => (rr.id === existing.id ? saved : rr));
+      appendGovernanceAuditLog(`resource_reservation.${status}`, 'resource_reservation', saved.id, saved.branch_id, {
+        event_id: saved.event_id,
+        resource_id: saved.resource_id,
+        previous_status: existing.status,
+        status: saved.status
+      });
+      saveLocalDatabase(localDb);
+      return { data: saved, error: null };
+    }
+
+    if (functionName === 'save_event_survey') {
+      const {
+        p_survey_id = null,
+        p_event_id = null,
+        p_title = '',
+        p_description = '',
+        p_respondent_scope = 'attendees',
+        p_status = 'draft',
+        p_opens_at = null,
+        p_closes_at = null,
+        p_questions = []
+      } = args;
+      const title = String(p_title || '').trim();
+      const description = String(p_description || '').trim();
+      const scope = String(p_respondent_scope || 'attendees').trim().toLowerCase();
+      let status = String(p_status || 'draft').trim().toLowerCase();
+      if (status === 'published') status = 'active';
+      if (!title || title.length > 160) {
+        return { data: null, error: { code: '22023', message: 'Survey title must be between 1 and 160 characters.' } };
+      }
+      if (!['all_members', 'registrants', 'attendees'].includes(scope)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported respondent scope.' } };
+      }
+      if (!['draft', 'active', 'closed', 'archived'].includes(status)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported survey status.' } };
+      }
+      if (p_opens_at && p_closes_at && Date.parse(p_closes_at) <= Date.parse(p_opens_at)) {
+        return { data: null, error: { code: '22023', message: 'Survey close time must be after open time.' } };
+      }
+      if (!Array.isArray(p_questions)) {
+        return { data: null, error: { code: '22023', message: 'Survey questions must be a JSON array.' } };
+      }
+      const ev = (localDb.events || []).find((e: any) => e.id === p_event_id);
+      if (!ev) return { data: null, error: { code: 'P0002', message: 'The selected event does not exist.' } };
+      if (!canActorUsePermissionForBranch('manage_surveys', ev.branch_id ?? null)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to manage surveys for this event.' } };
+      }
+
+      const nowIso = new Date().toISOString();
+      let saved: any;
+      let existingResponseCount = 0;
+      let action = 'event_survey.created';
+      if (!p_survey_id) {
+        saved = {
+          id: createMockUuid(),
+          event_id: p_event_id,
+          title,
+          description,
+          respondent_scope: scope,
+          status,
+          opens_at: p_opens_at,
+          closes_at: p_closes_at,
+          created_by_profile_id: actor.id,
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+        localDb.event_surveys = [saved, ...(localDb.event_surveys || [])];
+        action = status === 'active' ? 'event_survey.activated' : 'event_survey.created';
+      } else {
+        const existing = (localDb.event_surveys || []).find((s: any) => s.id === p_survey_id);
+        if (!existing) return { data: null, error: { code: 'P0002', message: 'The selected survey does not exist.' } };
+        const origEvent = (localDb.events || []).find((e: any) => e.id === existing.event_id);
+        if (!canActorUsePermissionForBranch('manage_surveys', origEvent?.branch_id ?? null)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to edit this survey.' } };
+        }
+        existingResponseCount = (localDb.event_survey_responses || []).filter((r: any) => r.survey_id === p_survey_id).length;
+        saved = {
+          ...existing,
+          event_id: existingResponseCount > 0 ? existing.event_id : p_event_id,
+          title,
+          description,
+          respondent_scope: scope,
+          status,
+          opens_at: p_opens_at,
+          closes_at: p_closes_at,
+          updated_at: nowIso
+        };
+        localDb.event_surveys = (localDb.event_surveys || []).map((s: any) => (s.id === existing.id ? saved : s));
+        action = existing.status !== 'active' && status === 'active'
+          ? 'event_survey.activated'
+          : existing.status !== 'closed' && status === 'closed'
+          ? 'event_survey.closed'
+          : 'event_survey.updated';
+      }
+
+      if (existingResponseCount === 0) {
+        const allowedTypes = ['short_text', 'long_text', 'single_choice', 'multiple_choice', 'checkbox', 'number', 'date', 'rating', 'yes_no'];
+        for (const q of p_questions) {
+          const qt = String(q?.question_text || '').trim();
+          const qType = String(q?.question_type || 'short_text').trim().toLowerCase();
+          const opts = Array.isArray(q?.options) ? q.options : [];
+          if (!qt || qt.length > 500) {
+            return { data: null, error: { code: '22023', message: 'Every survey question must be between 1 and 500 characters.' } };
+          }
+          if (!allowedTypes.includes(qType)) {
+            return { data: null, error: { code: '22023', message: `Unsupported survey question type: ${qType}.` } };
+          }
+          if (['single_choice', 'multiple_choice'].includes(qType) && opts.length < 2) {
+            return { data: null, error: { code: '22023', message: 'Choice questions must include at least two options.' } };
+          }
+        }
+        localDb.event_survey_questions = (localDb.event_survey_questions || []).filter((q: any) => q.survey_id !== saved.id);
+        const newQs = p_questions.map((q: any, idx: number) => ({
+          id: createMockUuid(),
+          survey_id: saved.id,
+          question_text: String(q.question_text || '').trim(),
+          question_type: String(q.question_type || 'short_text').trim().toLowerCase(),
+          is_required: Boolean(q.is_required),
+          options: Array.isArray(q.options) ? q.options : [],
+          sort_order: idx,
+          created_at: nowIso
+        }));
+        localDb.event_survey_questions = [...(localDb.event_survey_questions || []), ...newQs];
+      }
+
+      appendGovernanceAuditLog(action, 'event_survey', saved.id, ev.branch_id ?? null, {
+        event_id: saved.event_id,
+        title: saved.title,
+        respondent_scope: saved.respondent_scope,
+        status: saved.status
+      });
+      saveLocalDatabase(localDb);
+      return { data: saved, error: null };
+    }
+
+    if (functionName === 'delete_draft_event_survey') {
+      const existing = (localDb.event_surveys || []).find((s: any) => s.id === args.p_survey_id);
+      if (!existing) return { data: false, error: null };
+      const ev = (localDb.events || []).find((e: any) => e.id === existing.event_id);
+      if (!canActorUsePermissionForBranch('manage_surveys', ev?.branch_id ?? null)) {
+        return { data: null, error: { code: '42501', message: 'You do not have permission to delete this survey.' } };
+      }
+      if (existing.status !== 'draft') {
+        return { data: null, error: { code: '22023', message: 'Only draft surveys can be deleted. Close or archive active surveys instead.' } };
+      }
+      if ((localDb.event_survey_responses || []).some((r: any) => r.survey_id === existing.id)) {
+        return { data: null, error: { code: '22023', message: 'Surveys with recorded responses cannot be deleted.' } };
+      }
+      localDb.event_survey_questions = (localDb.event_survey_questions || []).filter((q: any) => q.survey_id !== existing.id);
+      localDb.event_surveys = (localDb.event_surveys || []).filter((s: any) => s.id !== existing.id);
+      appendGovernanceAuditLog('event_survey.deleted', 'event_survey', existing.id, ev?.branch_id ?? null, { title: existing.title });
+      saveLocalDatabase(localDb);
+      return { data: true, error: null };
+    }
+
+    if (functionName === 'submit_event_survey_response') {
+      const { p_survey_id, p_answers } = args;
+      if ((actor.membership_status || 'active') !== 'active' || (actor.record_status || 'active') !== 'active') {
+        return { data: null, error: { code: '42501', message: 'Only active members may respond to surveys' } };
+      }
+      if (!Array.isArray(p_answers)) {
+        return { data: null, error: { code: '22023', message: 'Answers must be supplied as a JSON array' } };
+      }
+      const survey = (localDb.event_surveys || []).find((s: any) => s.id === p_survey_id);
+      if (!survey) {
+        return { data: null, error: { code: 'P0002', message: 'Survey not found' } };
+      }
+      const nowMs = Date.now();
+      if (
+        (survey.status !== 'active' && survey.status !== 'published') ||
+        (survey.opens_at && Date.parse(survey.opens_at) > nowMs) ||
+        (survey.closes_at && Date.parse(survey.closes_at) <= nowMs)
+      ) {
+        return { data: null, error: { code: '22023', message: 'Survey is not currently open' } };
+      }
+      if (survey.respondent_scope === 'registrants') {
+        const reg = (localDb.event_registrations || []).find(
+          (r: any) => r.event_id === survey.event_id && r.member_id === actor.id && ['confirmed', 'checked_in', 'attended', 'absent'].includes(r.status)
+        );
+        if (!reg) return { data: null, error: { code: '42501', message: 'Only registered event members may respond' } };
+      } else if (survey.respondent_scope === 'attendees') {
+        const reg = (localDb.event_registrations || []).find(
+          (r: any) => r.event_id === survey.event_id && r.member_id === actor.id && ['checked_in', 'attended'].includes(r.status)
+        );
+        if (!reg) return { data: null, error: { code: '42501', message: 'Only recorded attendees may respond' } };
+      }
+      if ((localDb.event_survey_responses || []).some((r: any) => r.survey_id === p_survey_id && r.member_id === actor.id)) {
+        return { data: null, error: { code: '23505', message: 'You have already submitted a response to this survey.' } };
+      }
+      const surveyQuestions = (localDb.event_survey_questions || []).filter((q: any) => q.survey_id === p_survey_id);
+      const seenQids = new Set<string>();
+      const preparedAnswers: Array<{ question_id: string; answer_value: any }> = [];
+      for (const ans of p_answers) {
+        if (!ans || typeof ans !== 'object') {
+          return { data: null, error: { code: '22023', message: 'Each survey answer must be a JSON object.' } };
+        }
+        const qid = String(ans.question_id || '').trim();
+        if (!qid || seenQids.has(qid)) {
+          return { data: null, error: { code: '22023', message: 'A survey question can only be answered once.' } };
+        }
+        seenQids.add(qid);
+        const question = surveyQuestions.find((q: any) => q.id === qid);
+        if (!question) {
+          return { data: null, error: { code: '22023', message: 'Question does not belong to this survey' } };
+        }
+        const hasValue = Object.prototype.hasOwnProperty.call(ans, 'answer_value');
+        const hasLegacy = Object.prototype.hasOwnProperty.call(ans, 'answer');
+        if (!hasValue && !hasLegacy) {
+          return { data: null, error: { code: '22023', message: 'Each answer must include an answer value' } };
+        }
+        const val = hasValue ? ans.answer_value : ans.answer;
+        if (val === null || val === undefined) {
+          return { data: null, error: { code: '22023', message: 'Answer value cannot be null.' } };
+        }
+        if (['short_text', 'long_text', 'date'].includes(question.question_type)) {
+          if (typeof val !== 'string') return { data: null, error: { code: '22023', message: 'Text answer must be a string.' } };
+          if (question.is_required && !val.trim()) return { data: null, error: { code: '22023', message: 'A required survey question is unanswered' } };
+        } else if (question.question_type === 'rating') {
+          if (typeof val !== 'number' || !Number.isInteger(val) || val < 1 || val > 5) {
+            return { data: null, error: { code: '22023', message: 'Rating answer must be a whole number between 1 and 5.' } };
+          }
+        } else if (question.question_type === 'number') {
+          if (typeof val !== 'number' || !Number.isFinite(val)) {
+            return { data: null, error: { code: '22023', message: 'Numeric answer must be a number.' } };
+          }
+        } else if (question.question_type === 'yes_no') {
+          if (typeof val !== 'boolean') return { data: null, error: { code: '22023', message: 'Yes/No answer must be a boolean.' } };
+        } else if (question.question_type === 'single_choice') {
+          if (typeof val !== 'string') return { data: null, error: { code: '22023', message: 'Single choice answer must be a string option.' } };
+          if (Array.isArray(question.options) && question.options.length > 0 && !question.options.includes(val)) {
+            return { data: null, error: { code: '22023', message: 'Selected option is not valid for this question.' } };
+          }
+        } else if (question.question_type === 'multiple_choice') {
+          if (!Array.isArray(val)) return { data: null, error: { code: '22023', message: 'Multiple choice answer must be an array of options.' } };
+          if (question.is_required && val.length === 0) return { data: null, error: { code: '22023', message: 'A required survey question is unanswered' } };
+          if (Array.isArray(question.options) && question.options.length > 0 && val.some((opt: any) => !question.options.includes(opt))) {
+            return { data: null, error: { code: '22023', message: 'One or more selected options are invalid for this question.' } };
+          }
+        }
+        preparedAnswers.push({ question_id: qid, answer_value: val });
+      }
+      if (surveyQuestions.some((q: any) => q.is_required && !seenQids.has(q.id))) {
+        return { data: null, error: { code: '22023', message: 'A required survey question is unanswered' } };
+      }
+
+      const nowIso = new Date().toISOString();
+      const response = {
+        id: createMockUuid(),
+        survey_id: p_survey_id,
+        member_id: actor.id,
+        submitted_at: nowIso
+      };
+      const answerRows = preparedAnswers.map(a => ({
+        id: createMockUuid(),
+        response_id: response.id,
+        question_id: a.question_id,
+        survey_id: p_survey_id,
+        answer_value: a.answer_value,
+        created_at: nowIso
+      }));
+      localDb.event_survey_responses = [response, ...(localDb.event_survey_responses || [])];
+      localDb.event_survey_answers = [...(localDb.event_survey_answers || []), ...answerRows];
+      saveLocalDatabase(localDb);
+      return { data: response, error: null };
+    }
+
+    if (functionName === 'publish_notification') {
+      const {
+        p_notification_id = null,
+        p_branch_id = null,
+        p_district_id = null,
+        p_ministry_id = null,
+        p_audience_scope = null,
+        p_recipient_profile_ids = null,
+        p_title = '',
+        p_message = '',
+        p_notification_type = 'announcement',
+        p_idempotency_key = null
+      } = args;
+      const idemKey = String(p_idempotency_key || '').trim() || null;
+      if (idemKey) {
+        const existingByKey = (localDb.notifications || []).find(
+          (n: any) => n.created_by_profile_id === actor.id && n.idempotency_key === idemKey
+        );
+        if (existingByKey) {
+          const delivered = (localDb.notification_recipients || []).filter(
+            (nr: any) => nr.notification_id === existingByKey.id && nr.delivery_status === 'sent'
+          ).length;
+          return {
+            data: {
+              notification: existingByKey,
+              notification_id: existingByKey.id,
+              status: existingByKey.status,
+              recipient_count: existingByKey.recipient_count || delivered,
+              delivered_count: delivered,
+              idempotent_replay: true,
+              published_at: existingByKey.published_at
+            },
+            error: null
+          };
+        }
+      }
+
+      const title = String(p_title || '').trim();
+      const message = String(p_message || '').trim();
+      const notificationType = String(p_notification_type || 'announcement').trim().toLowerCase();
+      let scope = String(p_audience_scope || '').trim().toLowerCase();
+      if (!scope) {
+        scope = p_ministry_id ? 'ministry' : p_district_id ? 'district' : p_branch_id ? 'branch' : 'church';
+      }
+      if (!title || title.length > 160) {
+        return { data: null, error: { code: '22023', message: 'Notification title must be between 1 and 160 characters.' } };
+      }
+      if (!message || message.length > 4000) {
+        return { data: null, error: { code: '22023', message: 'Notification message must be between 1 and 4000 characters.' } };
+      }
+      if (!['announcement', 'reminder', 'alert', 'event'].includes(notificationType)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported notification type.' } };
+      }
+      if (!['church', 'district', 'branch', 'ministry', 'selected'].includes(scope)) {
+        return { data: null, error: { code: '22023', message: 'Unsupported audience scope.' } };
+      }
+
+      let resolvedBranchId: string | null = p_branch_id ?? null;
+      let resolvedDistrictId: string | null = p_district_id ?? null;
+      let resolvedMinistryId: string | null = p_ministry_id ?? null;
+      const isActiveProf = (p: any) =>
+        (p.record_status || 'active') === 'active' && (p.membership_status || 'active') === 'active';
+      let recipientIds: string[] = [];
+
+      if (scope === 'church') {
+        resolvedBranchId = null;
+        resolvedDistrictId = null;
+        resolvedMinistryId = null;
+        if (!canActorUsePermissionForBranch('manage_notifications', null)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to publish church-wide notifications.' } };
+        }
+        recipientIds = (localDb.profiles || []).filter(isActiveProf).map((p: any) => p.id);
+      } else if (scope === 'district') {
+        if (!resolvedDistrictId) return { data: null, error: { code: '22023', message: 'District scope requires a district_id.' } };
+        if (!canActorUsePermissionForDistrict('manage_notifications', resolvedDistrictId)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to publish notifications for this district.' } };
+        }
+        resolvedBranchId = null;
+        resolvedMinistryId = null;
+        const districtBranchIds = new Set(
+          (localDb.church_branches || []).filter((b: any) => b.district_id === resolvedDistrictId).map((b: any) => b.id)
+        );
+        recipientIds = (localDb.profiles || [])
+          .filter((p: any) => isActiveProf(p) && districtBranchIds.has(p.branch_id))
+          .map((p: any) => p.id);
+      } else if (scope === 'branch') {
+        if (!resolvedBranchId) return { data: null, error: { code: '22023', message: 'Branch scope requires a branch_id.' } };
+        if (!canActorUsePermissionForBranch('manage_notifications', resolvedBranchId)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to publish notifications for this branch.' } };
+        }
+        resolvedDistrictId = null;
+        resolvedMinistryId = null;
+        recipientIds = (localDb.profiles || [])
+          .filter((p: any) => isActiveProf(p) && p.branch_id === resolvedBranchId)
+          .map((p: any) => p.id);
+      } else if (scope === 'ministry') {
+        if (!resolvedMinistryId) return { data: null, error: { code: '22023', message: 'Ministry scope requires a ministry_id.' } };
+        const min = (localDb.ministries || []).find((m: any) => m.id === resolvedMinistryId);
+        if (!min) return { data: null, error: { code: '23503', message: 'The selected ministry does not exist.' } };
+        resolvedBranchId = min.branch_id ?? resolvedBranchId;
+        if (!canActorUsePermissionForBranch('manage_notifications', resolvedBranchId)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to publish notifications for this ministry.' } };
+        }
+        resolvedDistrictId = null;
+        const memberSet = new Set(
+          (localDb.ministry_members || [])
+            .filter((mm: any) => mm.ministry_id === resolvedMinistryId && mm.status === 'active')
+            .map((mm: any) => mm.member_id)
+        );
+        recipientIds = (localDb.profiles || [])
+          .filter((p: any) => isActiveProf(p) && memberSet.has(p.id))
+          .map((p: any) => p.id);
+      } else if (scope === 'selected') {
+        if (!Array.isArray(p_recipient_profile_ids) || p_recipient_profile_ids.length === 0) {
+          return { data: null, error: { code: '22023', message: 'Selected audience requires at least one recipient profile ID.' } };
+        }
+        if (resolvedBranchId && !canActorUsePermissionForBranch('manage_notifications', resolvedBranchId)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to publish notifications for this branch.' } };
+        }
+        if (!resolvedBranchId && !canActorUsePermissionForBranch('manage_notifications', null)) {
+          return { data: null, error: { code: '42501', message: 'Branch scope is required unless you hold church-wide notification permissions.' } };
+        }
+        for (const pid of p_recipient_profile_ids) {
+          const prof = (localDb.profiles || []).find((p: any) => p.id === pid);
+          if (prof && !canActorUsePermissionForBranch('manage_notifications', prof.branch_id ?? null)) {
+            return { data: null, error: { code: '42501', message: 'One or more selected recipients are outside your permitted scope.' } };
+          }
+        }
+        const targetSet = new Set(p_recipient_profile_ids);
+        recipientIds = (localDb.profiles || [])
+          .filter((p: any) => isActiveProf(p) && targetSet.has(p.id))
+          .map((p: any) => p.id);
+      }
+
+      const uniqueRecipients = [...new Set(recipientIds)];
+      const nowIso = new Date().toISOString();
+      let saved: any;
+      let action = 'notification.published';
+      if (!p_notification_id) {
+        saved = {
+          id: createMockUuid(),
+          branch_id: resolvedBranchId,
+          district_id: resolvedDistrictId,
+          ministry_id: resolvedMinistryId,
+          audience_scope: scope,
+          idempotency_key: idemKey,
+          title,
+          message,
+          notification_type: notificationType,
+          status: 'published',
+          created_by_profile_id: actor.id,
+          created_at: nowIso,
+          published_at: nowIso,
+          last_published_at: nowIso,
+          delivery_attempts: 1,
+          recipient_count: 0
+        };
+        localDb.notifications = [saved, ...(localDb.notifications || [])];
+      } else {
+        const existing = (localDb.notifications || []).find((n: any) => n.id === p_notification_id);
+        if (!existing) return { data: null, error: { code: 'P0002', message: 'The selected notification does not exist.' } };
+        if (!canActorUsePermissionForBranch('manage_notifications', existing.branch_id ?? null)) {
+          return { data: null, error: { code: '42501', message: 'You do not have permission to publish this notification.' } };
+        }
+        if (existing.status === 'archived') {
+          return { data: null, error: { code: '22023', message: 'Archived notifications cannot be republished.' } };
+        }
+        action = existing.status === 'published' ? 'notification.retried' : 'notification.published';
+        saved = {
+          ...existing,
+          branch_id: resolvedBranchId,
+          district_id: resolvedDistrictId,
+          ministry_id: resolvedMinistryId,
+          audience_scope: scope,
+          idempotency_key: idemKey || existing.idempotency_key || null,
+          title,
+          message,
+          notification_type: notificationType,
+          status: 'published',
+          published_at: existing.published_at || nowIso,
+          last_published_at: nowIso,
+          delivery_attempts: Number(existing.delivery_attempts || 0) + 1
+        };
+        localDb.notifications = (localDb.notifications || []).map((n: any) => (n.id === existing.id ? saved : n));
+      }
+
+      const receipts = [...(localDb.notification_recipients || [])];
+      for (const pid of uniqueRecipients) {
+        const idx = receipts.findIndex((nr: any) => nr.notification_id === saved.id && nr.profile_id === pid);
+        if (idx >= 0) {
+          receipts[idx] = {
+            ...receipts[idx],
+            delivery_status: 'sent',
+            delivered_at: receipts[idx].delivered_at || nowIso,
+            attempt_count: Number(receipts[idx].attempt_count || 0) + 1,
+            last_error: null,
+            updated_at: nowIso
+          };
+        } else {
+          receipts.push({
+            id: createMockUuid(),
+            notification_id: saved.id,
+            profile_id: pid,
+            delivery_status: 'sent',
+            delivered_at: nowIso,
+            read_at: null,
+            attempt_count: 1,
+            last_error: null,
+            created_at: nowIso,
+            updated_at: nowIso
+          });
+        }
+      }
+      localDb.notification_recipients = receipts;
+      const totalRecipients = receipts.filter((nr: any) => nr.notification_id === saved.id).length;
+      const deliveredCount = receipts.filter((nr: any) => nr.notification_id === saved.id && nr.delivery_status === 'sent').length;
+      saved = { ...saved, recipient_count: totalRecipients };
+      localDb.notifications = (localDb.notifications || []).map((n: any) => (n.id === saved.id ? saved : n));
+
+      appendGovernanceAuditLog(action, 'notification', saved.id, saved.branch_id, {
+        title: saved.title,
+        audience_scope: saved.audience_scope,
+        recipient_count: totalRecipients,
+        delivery_attempts: saved.delivery_attempts,
+        idempotency_key: saved.idempotency_key
+      });
+      saveLocalDatabase(localDb);
+      return {
+        data: {
+          notification: saved,
+          notification_id: saved.id,
+          status: saved.status,
+          recipient_count: totalRecipients,
+          delivered_count: deliveredCount,
+          idempotent_replay: false,
+          published_at: saved.published_at
+        },
+        error: null
+      };
+    }
+
+    if (functionName === 'mark_notification_read') {
+      let updated = false;
+      const nowIso = new Date().toISOString();
+      localDb.notification_recipients = (localDb.notification_recipients || []).map((nr: any) => {
+        if (nr.notification_id === args.p_notification_id && nr.profile_id === actor.id) {
+          updated = true;
+          return { ...nr, read_at: nr.read_at || nowIso, updated_at: nowIso };
+        }
+        return nr;
+      });
+      if (updated) saveLocalDatabase(localDb);
+      return { data: updated, error: null };
+    }
+
+    if (functionName === 'mark_all_notifications_read') {
+      let count = 0;
+      const nowIso = new Date().toISOString();
+      localDb.notification_recipients = (localDb.notification_recipients || []).map((nr: any) => {
+        if (nr.profile_id === actor.id && !nr.read_at) {
+          count += 1;
+          return { ...nr, read_at: nowIso, updated_at: nowIso };
+        }
+        return nr;
+      });
+      if (count > 0) saveLocalDatabase(localDb);
+      return { data: count, error: null };
     }
 
     if (functionName === 'save_church_stream') {

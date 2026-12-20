@@ -6,6 +6,7 @@ import { resolveDataClient } from './supabaseIntegration';
 import {
   deleteDraftNotification,
   listManageableNotifications,
+  publishNotification,
   saveNotification,
   type ChurchNotificationRecord,
   type NotificationStatus,
@@ -142,21 +143,34 @@ export const NotificationsAdminTab: React.FC<NotificationsAdminTabProps> = ({ pr
     setError(null);
     setNotice(null);
     try {
-      const saved = await saveNotification({
-        id: editingId,
-        branchId: branchId === 'church' ? null : branchId,
-        title,
-        message,
-        notificationType,
-        status: targetStatus
-      });
-      setNotice(
-        targetStatus === 'published'
-          ? `Published "${saved.title}".`
-          : targetStatus === 'archived'
-          ? `Archived "${saved.title}".`
-          : `Saved draft "${saved.title}".`
-      );
+      const resolvedBranchId = branchId === 'church' ? null : branchId;
+      if (targetStatus === 'published') {
+        const result = await publishNotification({
+          id: editingId,
+          branchId: resolvedBranchId,
+          audienceScope: resolvedBranchId ? 'branch' : 'church',
+          title,
+          message,
+          notificationType
+        });
+        setNotice(
+          `Published "${result.notification.title}" to ${result.recipient_count} active recipient${result.recipient_count === 1 ? '' : 's'}.`
+        );
+      } else {
+        const saved = await saveNotification({
+          id: editingId,
+          branchId: resolvedBranchId,
+          title,
+          message,
+          notificationType,
+          status: targetStatus
+        });
+        setNotice(
+          targetStatus === 'archived'
+            ? `Archived "${saved.title}".`
+            : `Saved draft "${saved.title}".`
+        );
+      }
       resetForm();
       await loadData();
     } catch (err: any) {
@@ -171,15 +185,29 @@ export const NotificationsAdminTab: React.FC<NotificationsAdminTabProps> = ({ pr
     setError(null);
     setNotice(null);
     try {
-      await saveNotification({
-        id: record.id,
-        branchId: record.branch_id,
-        title: record.title,
-        message: record.message,
-        notificationType: record.notification_type,
-        status: targetStatus
-      });
-      setNotice(targetStatus === 'published' ? `Published "${record.title}".` : `Archived "${record.title}".`);
+      if (targetStatus === 'published') {
+        const result = await publishNotification({
+          id: record.id,
+          branchId: record.branch_id,
+          audienceScope: record.audience_scope || (record.branch_id ? 'branch' : 'church'),
+          title: record.title,
+          message: record.message,
+          notificationType: record.notification_type
+        });
+        setNotice(
+          `Published "${record.title}" to ${result.recipient_count} active recipient${result.recipient_count === 1 ? '' : 's'}.`
+        );
+      } else {
+        await saveNotification({
+          id: record.id,
+          branchId: record.branch_id,
+          title: record.title,
+          message: record.message,
+          notificationType: record.notification_type,
+          status: targetStatus
+        });
+        setNotice(`Archived "${record.title}".`);
+      }
       await loadData();
     } catch (err: any) {
       setError(err?.message || 'Unable to update announcement status.');
@@ -404,6 +432,9 @@ export const NotificationsAdminTab: React.FC<NotificationsAdminTabProps> = ({ pr
                     {record.published_at
                       ? `Published ${new Date(record.published_at).toLocaleString()}`
                       : `Created ${new Date(record.created_at).toLocaleString()}`}
+                    {typeof record.recipient_count === 'number' && record.status !== 'draft'
+                      ? ` · ${record.recipient_count} recipient${record.recipient_count === 1 ? '' : 's'}`
+                      : ''}
                   </p>
                 </div>
 

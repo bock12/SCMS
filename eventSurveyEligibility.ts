@@ -12,7 +12,7 @@ export function isMemberEligibleForSurvey(
   registration: RegistrationEligibilityInput,
   nowMs: number = Date.now()
 ): boolean {
-  if (survey.status !== 'published') return false;
+  if (survey.status !== 'active' && survey.status !== 'published') return false;
 
   if (survey.opens_at) {
     const opensAt = Date.parse(survey.opens_at);

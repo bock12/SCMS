@@ -64,6 +64,9 @@ on:
       - "supabase/migrations/20261124031837_secure_welfare_case_campaign_finance_apis.sql"
       - "supabase/migrations/20261130120000_general_church_welfare_and_passbooks.sql"
       - "supabase/migrations/20261220000200_migrate_department_welfare_to_protected_apis.sql"
+      - "supabase/migrations/20261220000300_protected_resources_and_reservations.sql"
+      - "supabase/migrations/20261220000400_harden_atomic_event_survey_submission.sql"
+      - "supabase/migrations/20261220000500_protected_notification_publishing.sql"
       - "supabase/migrations/20261124032240_scope_transfer_manager_reads.sql"
       - "supabase/migrations/20261124032413_least_privilege_transfer_directory_rpc.sql"
       - "supabase/migrations/20261124032502_require_both_scopes_for_managed_transfer_requests.sql"
@@ -1773,6 +1776,9 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000100_fix_contact_inquiry_district_permission_checks.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261130120000_general_church_welfare_and_passbooks.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000200_migrate_department_welfare_to_protected_apis.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000300_protected_resources_and_reservations.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000400_harden_atomic_event_survey_submission.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000500_protected_notification_publishing.sql
 
       - name: Verify WEB-CMS-003A anonymous streams table denial and public media RPC boundary
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_media_anon_boundary.sql
@@ -1827,3 +1833,12 @@ jobs:
 
       - name: Verify CORE-WEL-001 department welfare protected APIs, RLS, canonical IDs, and audit logs
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/department_welfare_protected_apis.sql
+
+      - name: Verify CORE-RES-001 protected resources, URL guards, visibility, and facility reservations
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/resources_and_reservations_lifecycle.sql
+
+      - name: Verify CORE-SUR-001 atomic survey submission, authoring RPCs, and validation rollback
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/event_surveys_atomic_submission.sql
+
+      - name: Verify CORE-COMM-001 protected notification publishing, fan-out, idempotency, and read state
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/notification_publishing_lifecycle.sql

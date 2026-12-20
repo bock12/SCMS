@@ -1,8 +1,7 @@
 import type { EventSurvey, EventSurveyQuestion, EventSurveyResponse, EventRegistration, ChurchEvent, Profile } from './types';
 import { supabase } from './supabaseClient';
-import { isSupabaseConfigured } from './supabaseIntegration';
+import { isSupabaseConfigured, resolveDataClient } from './supabaseIntegration';
 import type { EventSurveyWithQuestions } from './eventSurveyService';
-import { submitEventSurveyResponse } from './eventSurveyService';
 import { submitAuthenticatedMemberSurvey } from './onlineSurveyService';
 import { isMemberEligibleForSurvey } from './eventSurveyEligibility';
 
@@ -16,8 +15,9 @@ async function resolveActiveMemberProfile(profileOrAuthId: string): Promise<Prof
   const targetId = profileOrAuthId.trim();
   if (!targetId) return null;
 
+  const client = resolveDataClient(supabase);
   if (isSupabaseConfigured) {
-    const { data: byId, error: byIdError } = await supabase
+    const { data: byId, error: byIdError } = await client
       .from('profiles')
       .select('*')
       .eq('id', targetId)
@@ -25,7 +25,7 @@ async function resolveActiveMemberProfile(profileOrAuthId: string): Promise<Prof
     if (byIdError) throw byIdError;
     let candidate = byId as Profile | null;
     if (!candidate) {
-      const { data: byAuth, error: byAuthError } = await supabase
+      const { data: byAuth, error: byAuthError } = await client
         .from('profiles')
         .select('*')
         .eq('auth_user_id', targetId)
@@ -37,9 +37,7 @@ async function resolveActiveMemberProfile(profileOrAuthId: string): Promise<Prof
     return candidate;
   }
 
-  const { data: profiles, error } = await supabase
-    .from('profiles')
-    .select('*');
+  const { data: profiles, error } = await client.from('profiles').select('*');
   if (error) throw error;
 
   const matched = ((profiles || []) as Profile[]).find(
@@ -52,23 +50,26 @@ async function resolveActiveMemberProfile(profileOrAuthId: string): Promise<Prof
 
 /**
  * Return only surveys for which the active member profile is eligible.
- * Eligibility is checked here for a useful UI and again by RLS on submission.
+ * Eligibility is checked here for a useful UI and again by RLS / atomic RPC on submission.
  */
 export async function getMemberAvailableEventSurveys(profileId: string): Promise<MemberEventSurvey[]> {
   const member = await resolveActiveMemberProfile(profileId);
   if (!member) return [];
 
-  const { data: surveys, error: surveyError } = await supabase
-    .from('event_surveys').select('*').eq('status', 'published');
+  const client = resolveDataClient(supabase);
+  const { data: surveys, error: surveyError } = await client
+    .from('event_surveys')
+    .select('*')
+    .in('status', ['active', 'published']);
   if (surveyError) throw surveyError;
-  const published = (surveys || []) as EventSurvey[];
-  if (!published.length) return [];
+  const openSurveys = (surveys || []) as EventSurvey[];
+  if (!openSurveys.length) return [];
 
-  const eventIds = [...new Set(published.map(survey => survey.event_id))];
+  const eventIds = [...new Set(openSurveys.map(survey => survey.event_id))];
   const [eventsResult, registrationsResult, responsesResult] = await Promise.all([
-    supabase.from('events').select('*').in('id', eventIds),
-    supabase.from('event_registrations').select('*').eq('member_id', member.id).in('event_id', eventIds),
-    supabase.from('event_survey_responses').select('survey_id').eq('member_id', member.id).in('survey_id', published.map(survey => survey.id))
+    client.from('events').select('*').in('id', eventIds),
+    client.from('event_registrations').select('*').eq('member_id', member.id).in('event_id', eventIds),
+    client.from('event_survey_responses').select('survey_id').eq('member_id', member.id).in('survey_id', openSurveys.map(survey => survey.id))
   ]);
   if (eventsResult.error) throw eventsResult.error;
   if (registrationsResult.error) throw registrationsResult.error;
@@ -79,14 +80,17 @@ export async function getMemberAvailableEventSurveys(profileId: string): Promise
   const submitted = new Set((responsesResult.data || []).map((row: { survey_id: string }) => row.survey_id));
   const available: MemberEventSurvey[] = [];
 
-  for (const survey of published) {
+  for (const survey of openSurveys) {
     const event = events.get(survey.event_id);
     if (!event) continue;
     const registration = registrations.find(row => row.event_id === survey.event_id);
     if (!isMemberEligibleForSurvey(survey, registration)) continue;
 
-    const { data: questions, error: questionError } = await supabase
-      .from('event_survey_questions').select('*').eq('survey_id', survey.id).order('sort_order', { ascending: true });
+    const { data: questions, error: questionError } = await client
+      .from('event_survey_questions')
+      .select('*')
+      .eq('survey_id', survey.id)
+      .order('sort_order', { ascending: true });
     if (questionError) throw questionError;
     available.push({
       ...survey,
@@ -99,6 +103,9 @@ export async function getMemberAvailableEventSurveys(profileId: string): Promise
   return available.sort((a, b) => new Date(b.event_start_time).getTime() - new Date(a.event_start_time).getTime());
 }
 
+/**
+ * Always submit via the atomic submit_event_survey_response RPC (no direct DML fallback).
+ */
 export async function submitMemberEventSurvey(
   profileId: string,
   surveyId: string,
@@ -109,5 +116,16 @@ export async function submitMemberEventSurvey(
   }
   const member = await resolveActiveMemberProfile(profileId);
   if (!member) throw new Error('Your account is not linked to an active member record.');
-  return submitEventSurveyResponse(surveyId, member.id, answers);
+  const client = resolveDataClient(supabase);
+  const { data, error } = await client.rpc('submit_event_survey_response', {
+    p_survey_id: surveyId,
+    p_answers: answers.map(answer => ({
+      question_id: answer.question_id,
+      answer_value: answer.answer_value
+    }))
+  });
+  if (error) throw new Error(error.message || 'The survey response could not be recorded.');
+  const normalized = (Array.isArray(data) ? data[0] : data) as EventSurveyResponse | undefined;
+  if (!normalized) throw new Error('The survey response could not be recorded.');
+  return normalized;
 }

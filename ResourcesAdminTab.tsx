@@ -23,6 +23,7 @@ export function ResourcesAdminTab({ profile }: { profile: Profile }) {
   const [form, setForm] = useState(() => ({ ...emptyForm, branch_id: profile?.branch_id || '' }));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const refresh = useCallback(async () => {
@@ -100,8 +101,7 @@ export function ResourcesAdminTab({ profile }: { profile: Profile }) {
         branch_id: resolvedBranchId,
         title: form.title.trim(),
         resource_url: form.resource_url.trim(),
-        description: form.description.trim(),
-        created_by: profile.id
+        description: form.description.trim()
       });
       setForm({
         ...emptyForm,
@@ -125,9 +125,9 @@ export function ResourcesAdminTab({ profile }: { profile: Profile }) {
   };
 
   const removeResource = async (resourceId: string) => {
-    if (!window.confirm('Delete this resource?')) return;
     try {
       await deleteChurchResource(resourceId);
+      setConfirmDeleteId(null);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete the resource.');
@@ -176,7 +176,7 @@ export function ResourcesAdminTab({ profile }: { profile: Profile }) {
           </label>
           <label className="text-xs font-bold text-slate-600">Visibility
             <select value={form.visibility} onChange={e => setForm(v => ({ ...v, visibility: e.target.value as ChurchResourceVisibility }))} className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm">
-              <option value="members_only">Members only</option><option value="public">Public</option>
+              <option value="members_only">Members only</option><option value="public">Public</option><option value="staff_only">Staff only</option>
             </select>
           </label>
           <label className="text-xs font-bold text-slate-600 md:col-span-2">Initial status
@@ -205,13 +205,24 @@ export function ResourcesAdminTab({ profile }: { profile: Profile }) {
                     <h4 className="font-bold text-slate-900">{resource.title}</h4>
                     <p className="text-xs text-slate-500 mt-1">{resource.category} · {resource.resource_type} · {resource.visibility.replace('_', ' ')} · {scopeBadge}</p>
                     {resource.description && <p className="text-sm text-slate-600 mt-1">{resource.description}</p>}
-                    <a href={resource.resource_url} target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-600 underline break-all">{resource.resource_url}</a>
+                    {/^https?:\/\//i.test(resource.resource_url) ? (
+                      <a href={resource.resource_url} target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-600 underline break-all">{resource.resource_url}</a>
+                    ) : (
+                      <span className="text-xs text-rose-600 break-all">{resource.resource_url}</span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <select aria-label={`Status for ${resource.title}`} value={resource.status} onChange={e => void updateStatus(resource, e.target.value as ChurchResourceStatus)} className="rounded-lg border border-slate-200 p-2 text-xs">
                       <option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option>
                     </select>
-                    <button type="button" onClick={() => void removeResource(resource.id)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-600">Delete</button>
+                    {confirmDeleteId === resource.id ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button type="button" onClick={() => void removeResource(resource.id)} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white">Confirm</button>
+                        <button type="button" onClick={() => setConfirmDeleteId(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600">Cancel</button>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => setConfirmDeleteId(resource.id)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-600">Delete</button>
+                    )}
                   </div>
                 </article>
               );

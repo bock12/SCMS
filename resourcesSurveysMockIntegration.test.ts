@@ -20,13 +20,17 @@ const { saveEventSurvey, getEventSurveys, getEventSurveyResponseReport } = await
 const { getMemberAvailableEventSurveys, submitMemberEventSurvey } = await import('./memberEventSurveyService');
 const { supabase } = await import('./supabaseClient');
 
-beforeEach(async () => {
-  memoryStorage.clear();
+async function signInAs(email: string) {
   const login = await supabase.auth.signInWithPassword({
-    email: 'member@faithconnect.church',
+    email,
     password: 'password123'
   });
   expect(login.error).toBeNull();
+}
+
+beforeEach(async () => {
+  memoryStorage.clear();
+  await signInAs('admin@faithconnect.church');
 });
 
 describe('Resources and post-event surveys mock-database integration', () => {
@@ -56,9 +60,12 @@ describe('Resources and post-event surveys mock-database integration', () => {
     });
 
     expect(published.id).toBe(draft.id);
+
+    await signInAs('member@faithconnect.church');
     expect((await getChurchResources(false)).find(resource => resource.id === draft.id)?.resource_url)
       .toBe('https://example.org/leadership-v2.pdf');
 
+    await signInAs('admin@faithconnect.church');
     await deleteChurchResource(draft.id);
     expect((await getChurchResources(true)).some(resource => resource.id === draft.id)).toBe(false);
   });
@@ -80,9 +87,11 @@ describe('Resources and post-event surveys mock-database integration', () => {
       sort_order: 0
     }]);
 
+    expect(survey.status).toBe('active');
     const adminSurveys = await getEventSurveys('evt-1');
     expect(adminSurveys.some(row => row.id === survey.id && row.questions.length === 1)).toBe(true);
 
+    await signInAs('member@faithconnect.church');
     const available = await getMemberAvailableEventSurveys('usr-member-1');
     const memberSurvey = available.find(row => row.id === survey.id);
     expect(memberSurvey).toBeDefined();
@@ -96,6 +105,7 @@ describe('Resources and post-event surveys mock-database integration', () => {
     const refreshed = await getMemberAvailableEventSurveys('usr-member-1');
     expect(refreshed.find(row => row.id === survey.id)?.already_submitted).toBe(true);
 
+    await signInAs('admin@faithconnect.church');
     const report = await getEventSurveyResponseReport(survey.id);
     expect(report).toHaveLength(1);
     expect(report[0].member_name).toBe('Grace Campbell');
@@ -117,14 +127,17 @@ describe('Resources and post-event surveys mock-database integration', () => {
       closes_at: null
     }, []);
 
+    await signInAs('member@faithconnect.church');
     expect((await getMemberAvailableEventSurveys('usr-member-1')).some(row => row.id === survey.id)).toBe(false);
 
+    await signInAs('admin@faithconnect.church');
     const { error } = await supabase.from('event_registrations')
       .update({ status: 'checked_in' })
       .eq('member_id', 'usr-member-1')
       .eq('event_id', 'evt-2');
     expect(error).toBeNull();
 
+    await signInAs('member@faithconnect.church');
     const matchingRegistrations = await supabase.from('event_registrations').select('*')
       .eq('member_id', 'usr-member-1').in('event_id', ['evt-2']);
     expect(matchingRegistrations.data?.some((row: { status: string }) => row.status === 'checked_in')).toBe(true);
@@ -143,6 +156,7 @@ describe('Resources and post-event surveys mock-database integration', () => {
       closes_at: null
     }, []);
 
+    await signInAs('member@faithconnect.church');
     expect(await getMemberAvailableEventSurveys('unknown-profile')).toEqual([]);
     await expect(submitMemberEventSurvey('unknown-profile', survey.id, [])).rejects.toThrow(
       'Your account is not linked to an active member record.'
@@ -178,11 +192,13 @@ describe('Resources and post-event surveys mock-database integration', () => {
       closes_at: null
     }, []);
 
+    await signInAs('member@faithconnect.church');
     await submitMemberEventSurvey('usr-member-1', survey.id, []);
 
+    await signInAs('admin@faithconnect.church');
     const [resources, surveys, responses] = await Promise.all([
       supabase.from('church_resources').select('*', { count: 'exact', head: true }).eq('status', 'published'),
-      supabase.from('event_surveys').select('*', { count: 'exact', head: true }).eq('status', 'published'),
+      supabase.from('event_surveys').select('*', { count: 'exact', head: true }).in('status', ['active', 'published']),
       supabase.from('event_survey_responses').select('*', { count: 'exact', head: true })
     ]);
 
