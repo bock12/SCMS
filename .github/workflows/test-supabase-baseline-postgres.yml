@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - "supabase/baseline/fresh_install.sql"
+      - "supabase/baseline/full_schema_install.sql"
+      - "supabase/baseline/migration-manifest.json"
+      - "scripts/build-supabase-fresh-install.mjs"
+      - ".github/workflows/test-supabase-baseline-postgres.yml"
       - "supabase/tests/**"
       - "supabase/migrations/20261116000100_secure_profile_role_assignment_operations.sql"
       - "supabase/migrations/20261116000200_complete_authorization_permission_catalog.sql"
