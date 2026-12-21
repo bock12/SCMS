@@ -1,5 +1,5 @@
 import { supabase, type AppSupabaseClient } from './supabaseClient';
-import { getChurchProfile, saveChurchProfile } from './churchProfileService';
+import { getChurchProfile, saveChurchProfile, normalizeGeofenceRadius } from './churchProfileService';
 import type { ChurchProfile } from './types';
 
 export type SetupStatusValue =
@@ -817,7 +817,8 @@ export async function syncChurchSettingsFromDatabase(
         .eq('status', 'active')
         .maybeSingle()
     ]);
-    if (error || branchError || !isPlainRecord(data) || !isPlainRecord(branch)) return null;
+    if (error || branchError || !isPlainRecord(data)) return null;
+    const branchRecord = isPlainRecord(branch) ? branch : {};
     const churchName = readString(data.church_name).trim();
     if (!churchName) return null;
 
@@ -837,18 +838,20 @@ export async function syncChurchSettingsFromDatabase(
       name: churchName,
       main_title: churchName,
       subtle_title: readString(data.subtitle).trim(),
-      senior_pastor: readString(data.senior_pastor_name).trim() || readString(branch.pastor_name).trim(),
+      senior_pastor: readString(data.senior_pastor_name).trim() || readString(branchRecord.pastor_name).trim(),
       email: readString(data.email).trim(),
       phone: readString(data.phone).trim(),
-      address: readString(branch.address).trim() || readString(data.address).trim(),
-      city: readString(branch.city).trim() || readString(data.city).trim(),
-      state_country: readString(branch.country).trim() || readString(data.country).trim() || current.state_country,
+      address: readString(branchRecord.address).trim() || readString(data.address).trim(),
+      city: readString(branchRecord.city).trim() || readString(data.city).trim(),
+      state_country: readString(branchRecord.country).trim() || readString(data.country).trim() || current.state_country,
       logo_url: safeLogo,
       website: safeWebsite,
       mission_statement: readString(data.mission).trim(),
-      latitude: branch.latitude == null ? current.latitude : Number(branch.latitude),
-      longitude: branch.longitude == null ? current.longitude : Number(branch.longitude),
-      geofence_radius_meters: normalizeGeofenceRadius(branch.geofence_radius_meters),
+      latitude: branchRecord.latitude == null ? current.latitude : Number(branchRecord.latitude),
+      longitude: branchRecord.longitude == null ? current.longitude : Number(branchRecord.longitude),
+      geofence_radius_meters: branchRecord.geofence_radius_meters == null
+        ? current.geofence_radius_meters
+        : normalizeGeofenceRadius(branchRecord.geofence_radius_meters),
       primary_color: HEX_COLOR_RE.test(rawPrimary) ? rawPrimary : current.primary_color,
       secondary_color: HEX_COLOR_RE.test(rawSecondary) ? rawSecondary : current.secondary_color,
       service_times: serviceTimes,
