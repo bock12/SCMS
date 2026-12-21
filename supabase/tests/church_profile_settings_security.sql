@@ -1,5 +1,5 @@
 -- CHURCH-PROFILE-001 security and lifecycle contract.
--- This test runs after the migration in the PostgreSQL 17 fresh-install workflow.
+-- This test runs after the protected RPC migration in the PostgreSQL 17 fresh-install workflow.
 BEGIN;
 
 DO $checks$
