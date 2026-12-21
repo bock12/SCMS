@@ -1788,6 +1788,9 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000400_harden_atomic_event_survey_submission.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220000500_protected_notification_publishing.sql
 
+      - name: Apply CHURCH-PROFILE-001 protected church profile settings RPC
+        run: psql -v ON_ERROR_STOP=1 < supabase/migrations/20261221000200_protect_church_profile_settings.sql
+
       - name: Verify WEB-CMS-003A anonymous streams table denial and public media RPC boundary
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/public_media_anon_boundary.sql
 
