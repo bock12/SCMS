@@ -73,6 +73,7 @@ const EXTRA_MIGRATION_INSERTIONS = [
 const TRAILING_MIGRATIONS = [
   "20261216000100_supabase_connectivity_alignment.sql",
   "20261218000100_initial_system_setup_onboarding.sql",
+  "20261221000200_protect_church_profile_settings.sql",
 ];
 
 /**
