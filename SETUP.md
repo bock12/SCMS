@@ -1,8 +1,8 @@
 # SCMS / FaithConnect — Supabase Setup Guide
 
-FaithConnect connects to **Supabase** by default through one unified browser client (`supabaseIntegration.ts` / `supabaseClient.ts` / `financeSupabaseClient.ts`). Every module — authentication, member directory, governance, events, attendance, ministries, cells, welfare, prayer wall, live broadcasting, public website CMS, storage, and finance — shares the same Supabase connection and authenticated session.
+SCMS uses one unified browser client (`supabaseIntegration.ts` / `supabaseClient.ts` / `financeSupabaseClient.ts`) for modules connected to Supabase. Some legacy church-profile and department-notification helpers still use browser storage; see Section 7 for the remaining cutover work.
 
-The browser application is **live-Supabase-only**. Mock adapters are not selectable in browser builds; isolated test doubles are loaded only by automated unit tests. When Supabase credentials are missing or invalid, the app displays a setup screen and fails closed on all database calls.
+The browser defaults to live Supabase. An isolated mock adapter is available to automated tests and can be explicitly enabled in **Vite development mode only**. Production builds never load mock data. When live credentials are missing or invalid and mock mode is not explicitly enabled for development, the app displays a setup screen and fails closed on database calls.
 
 ---
 
@@ -111,9 +111,15 @@ bun run build
 
 ---
 
-## 6. Automated Test Doubles
+## 6. Development Mock Adapter & Automated Test Doubles
 
-The legacy mock adapter is retained only as an isolated automated-test fixture while the remaining test suite is migrated. Browser runtime configuration never reads a mock-mode flag and never imports the mock adapter. Production and development application sessions require the live Supabase URL and publishable key.
+The mock Supabase-compatible adapter remains available for local development and automated tests. To use it in a local Vite development session, create or edit the ignored `.env.development.local` file and set:
+
+```env
+VITE_SUPABASE_INTEGRATION=mock
+```
+
+Then restart `bun run dev`. This mode uses isolated browser storage and mock authentication; it does not write to the live Supabase project. Remove the flag (or set it to a live configuration) to use the real Supabase connection. The mock flag is ignored in production builds, which fail closed instead of loading mock data. Never configure mock mode in a deployed environment.
 
 ## 7. Notes on Remaining Local-Only Preferences & Legacy Modules
 
