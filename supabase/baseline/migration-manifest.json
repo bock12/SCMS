@@ -4,8 +4,8 @@
   "baseline": "supabase/baseline/fresh_install.sql",
   "authTriggerAnchor": "supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql",
   "includedCount": 122,
-  "workflowOrderedCount": 108,
-  "extraIncludedCount": 14,
+  "workflowOrderedCount": 109,
+  "extraIncludedCount": 13,
   "skippedCount": 11,
   "migrations": [
     "supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql",
@@ -93,6 +93,7 @@
     "supabase/migrations/20261212000100_secure_member_event_self_check_in.sql",
     "supabase/migrations/20261212000200_enforce_database_event_geofence.sql",
     "supabase/migrations/20261212000300_add_rotating_event_check_in_qr.sql",
+    "supabase/migrations/20261221000100_enable_private_event_checkin_challenge_rls.sql",
     "supabase/migrations/20261212000400_harden_event_self_check_in_and_recurrence.sql",
     "supabase/migrations/20261212000500_complete_attendance_workflow_and_audit.sql",
     "supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql",
@@ -128,8 +129,7 @@
     "supabase/migrations/20261220000300_protected_resources_and_reservations.sql",
     "supabase/migrations/20261220000400_harden_atomic_event_survey_submission.sql",
     "supabase/migrations/20261220000500_protected_notification_publishing.sql",
-    "supabase/migrations/20261216000100_supabase_connectivity_alignment.sql",
-    "supabase/migrations/20261221000100_enable_private_event_checkin_challenge_rls.sql"
+    "supabase/migrations/20261216000100_supabase_connectivity_alignment.sql"
   ],
   "skippedMigrations": {
     "supabase/migrations/20261110000100_expand_member_records.sql": "Pre-baseline legacy migration predating 2026-11-14 fresh_install.sql.",
