@@ -27487,7 +27487,19 @@ GRANT EXECUTE ON FUNCTION public.self_check_in_event(
 COMMIT;
 
 -- =============================================================================
--- [86/121] supabase/migrations/20261212000400_harden_event_self_check_in_and_recurrence.sql
+-- [86/122] supabase/migrations/20261221000100_enable_private_event_checkin_challenge_rls.sql
+-- =============================================================================
+-- Defense in depth for the private event check-in challenge store.
+-- Access remains through owner-executed, SECURITY DEFINER check-in routines only.
+BEGIN;
+
+ALTER TABLE private.event_check_in_challenges ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.event_check_in_challenges FROM PUBLIC, anon, authenticated;
+
+COMMIT;
+
+-- =============================================================================
+-- [87/122] supabase/migrations/20261212000400_harden_event_self_check_in_and_recurrence.sql
 -- =============================================================================
 -- CORE-EVT-001: Harden event recurrence end-date validation, occurrence window checks,
 -- district/church vs branch self-check-in scope parity, and immutable check-in audit logging
@@ -28030,7 +28042,7 @@ REVOKE ALL ON FUNCTION private.self_check_in_event_with_geofence(uuid, date, dou
 COMMIT;
 
 -- =============================================================================
--- [87/121] supabase/migrations/20261212000500_complete_attendance_workflow_and_audit.sql
+-- [88/122] supabase/migrations/20261212000500_complete_attendance_workflow_and_audit.sql
 -- =============================================================================
 -- CORE-ATT-001: Complete branch-scoped attendance session lifecycle, event linkage,
 -- late/excused/absent/present duplicate-safe recording, audited corrections,
@@ -28647,7 +28659,7 @@ GRANT EXECUTE ON FUNCTION public.get_attendance_audit_history(uuid, uuid, intege
 COMMIT;
 
 -- =============================================================================
--- [88/121] supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql
+-- [89/122] supabase/migrations/20261213000100_complete_cells_and_ministry_integration.sql
 -- =============================================================================
 -- CORE-MIN-001: Complete Cells & Home Fellowship Groups protected database APIs,
 -- history-preserving ministry self-departure, and module audit logging.
@@ -29506,7 +29518,7 @@ GRANT EXECUTE ON FUNCTION public.leave_ministry_membership(uuid, text)
   TO authenticated;
 
 -- =============================================================================
--- [89/121] supabase/migrations/20261212000600_require_explicit_attendance_audit_permission.sql
+-- [90/122] supabase/migrations/20261212000600_require_explicit_attendance_audit_permission.sql
 -- =============================================================================
 -- CORE-ATT-001 security correction: attendance visibility does not imply audit-history access.
 -- Audit history requires manage_attendance or the explicit view_audit_logs permission.
@@ -29623,7 +29635,7 @@ REVOKE ALL ON FUNCTION private.get_attendance_audit_history(uuid, uuid, integer)
 COMMIT;
 
 -- =============================================================================
--- [90/121] supabase/migrations/20261201000100_add_secure_member_giving_submissions.sql
+-- [91/122] supabase/migrations/20261201000100_add_secure_member_giving_submissions.sql
 -- =============================================================================
 begin;
 
@@ -30028,7 +30040,7 @@ grant execute on function public.review_member_giving_submission(uuid,text,text,
 commit;
 
 -- =============================================================================
--- [91/121] supabase/migrations/20261201000200_align_receipt_approval_policy_behavior.sql
+-- [92/122] supabase/migrations/20261201000200_align_receipt_approval_policy_behavior.sql
 -- =============================================================================
 -- Align manual incoming receipts with the established UI and mock workflow.
 -- Receipts are approved immediately; outgoing payments still require a matching
@@ -30223,7 +30235,7 @@ revoke all on function private.submit_financial_document_for_approval(uuid)
 commit;
 
 -- =============================================================================
--- [92/121] supabase/migrations/20261202000100_option1_live_broadcast_management.sql
+-- [93/122] supabase/migrations/20261202000100_option1_live_broadcast_management.sql
 -- =============================================================================
 -- Option 1: External Embed Live Broadcast Management RPCs, schema alignment, and chat moderation.
 -- Keeps the schema extensible for future Option 3 (in_app_studio) broadcasts.
@@ -30663,7 +30675,7 @@ grant execute on function public.increment_stream_view_count(uuid) to anon, auth
 commit;
 
 -- =============================================================================
--- [93/121] supabase/migrations/20261202000200_enable_streams_realtime.sql
+-- [94/122] supabase/migrations/20261202000200_enable_streams_realtime.sql
 -- =============================================================================
 -- Enable Supabase Realtime replication on public.streams and public.stream_chat_messages
 -- so live broadcast status transitions (e.g., live -> ended) propagate immediately to connected viewers.
@@ -30699,7 +30711,7 @@ $enable_streams_realtime$;
 commit;
 
 -- =============================================================================
--- [94/121] supabase/migrations/20261202000300_interactive_live_chat.sql
+-- [95/122] supabase/migrations/20261202000300_interactive_live_chat.sql
 -- =============================================================================
 -- Interactive Live Broadcast Chat:
 -- Adds reply threading, member @mentions, emoji reactions, and author-only edit/delete RPCs.
@@ -31194,7 +31206,7 @@ grant execute on function public.toggle_stream_chat_reaction(uuid, text) to auth
 commit;
 
 -- =============================================================================
--- [95/121] supabase/migrations/20261202000400_live_broadcasting_phase1_foundation.sql
+-- [96/122] supabase/migrations/20261202000400_live_broadcasting_phase1_foundation.sql
 -- =============================================================================
 -- Phase 1 / Task 2: LiveKit Hybrid Broadcasting Database Foundation
 -- Extends existing streams, private.stream_credentials, permissions, and public.audit_logs
@@ -32014,7 +32026,7 @@ $enable_phase1_streams_realtime$;
 commit;
 
 -- =============================================================================
--- [96/121] supabase/migrations/20261202000500_link_streams_to_events.sql
+-- [97/122] supabase/migrations/20261202000500_link_streams_to_events.sql
 -- =============================================================================
 -- Phase 1 / Task 3: Link broadcasts to existing Events & Programs
 -- Extends public.save_church_stream to accept and validate optional event linkage
@@ -32260,7 +32272,7 @@ comment on function public.save_church_stream(
 commit;
 
 -- =============================================================================
--- [97/121] supabase/migrations/20261202000600_stream_destinations_and_obs_config.sql
+-- [98/122] supabase/migrations/20261202000600_stream_destinations_and_obs_config.sql
 -- =============================================================================
 -- Phase 1 / Task 4: Independent Broadcast Destinations, OBS RTMP/WHIP Config & Protected Credential References
 -- Reuses private.stream_credentials, public.stream_destinations, manage_stream_destinations permission,
@@ -33003,7 +33015,7 @@ grant execute on function public.delete_stream_destination(uuid) to authenticate
 commit;
 
 -- =============================================================================
--- [98/121] supabase/migrations/20261202000700_stream_prayer_and_stage_workflows.sql
+-- [99/122] supabase/migrations/20261202000700_stream_prayer_and_stage_workflows.sql
 -- =============================================================================
 -- Phase 1 / Task 5: Private & Shared Prayer Requests + Raise-Hand Stage Request Workflows
 -- Builds directly on stream_prayer_requests, stream_join_requests, RBAC permissions
@@ -34134,7 +34146,7 @@ $stream_prayer_stage_realtime$;
 commit;
 
 -- =============================================================================
--- [99/121] supabase/migrations/20261202000800_livekit_stage_token_authorization.sql
+-- [100/122] supabase/migrations/20261202000800_livekit_stage_token_authorization.sql
 -- =============================================================================
 -- Phase 1 / Task 6: LiveKit Room Token Authorization & Stage Moderation Enforcement
 -- Separates authorization in PostgreSQL (RLS + SECURITY DEFINER RPCs) from JWT signing
@@ -34455,7 +34467,7 @@ grant execute on function public.authorize_livekit_stage_kick(uuid, uuid)
 commit;
 
 -- =============================================================================
--- [100/121] supabase/migrations/20261203000100_live_broadcast_reliability_and_history.sql
+-- [101/122] supabase/migrations/20261203000100_live_broadcast_reliability_and_history.sql
 -- =============================================================================
 -- Phase 1 / Task 7: Broadcast Reliability, LiveKit Webhooks, State Reconciliation,
 -- Unexpected Disconnect Recovery, Recording & Broadcast History, and Operational Monitoring.
@@ -36646,7 +36658,7 @@ grant execute on function public.list_stream_join_requests(uuid)
 commit;
 
 -- =============================================================================
--- [101/121] supabase/migrations/20261208000300_public_media_centre_broadcasts.sql
+-- [102/122] supabase/migrations/20261208000300_public_media_centre_broadcasts.sql
 -- =============================================================================
 -- Public Media Centre Read Access & Safe Broadcast/Recording RPCs
 -- Exposes strictly non-sensitive public playback metadata for public broadcasts
@@ -36798,7 +36810,7 @@ comment on function public.get_public_media_recordings() is
 commit;
 
 -- =============================================================================
--- [102/121] supabase/migrations/20261209000100_public_media_chat_prayer.sql
+-- [103/122] supabase/migrations/20261209000100_public_media_chat_prayer.sql
 -- =============================================================================
 -- Public Media Centre Read-Only Chat & Shared Prayer RPCs
 -- Exposes visible chat messages and ONLY 'shared' prayer requests for public streams
@@ -36917,7 +36929,7 @@ comment on function public.get_public_stream_shared_prayers(uuid) is
 commit;
 
 -- =============================================================================
--- [103/121] supabase/migrations/20261209000200_public_audio_storage.sql
+-- [104/122] supabase/migrations/20261209000200_public_audio_storage.sql
 -- =============================================================================
 -- Public storage bucket for church audio sermons and teachings published on /media
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -36971,7 +36983,7 @@ using (
 );
 
 -- =============================================================================
--- [104/121] supabase/migrations/20261209000300_stream_chat_prayer_toggles.sql
+-- [105/122] supabase/migrations/20261209000300_stream_chat_prayer_toggles.sql
 -- =============================================================================
 -- Per-stream Live Chat and Prayer Requests engagement toggles
 -- Adds chat_enabled and prayer_requests_enabled columns to public.streams,
@@ -37705,7 +37717,7 @@ grant execute on function public.submit_stream_prayer_request(uuid, text, text) 
 commit;
 
 -- =============================================================================
--- [105/121] supabase/migrations/20261214000100_revoke_anon_direct_streams_read.sql
+-- [106/122] supabase/migrations/20261214000100_revoke_anon_direct_streams_read.sql
 -- =============================================================================
 -- WEB-CMS-003A (WEB-SEC-03): Revoke anonymous direct SELECT access on public.streams.
 -- Retains public.get_public_media_broadcasts() and public.get_public_media_recordings()
@@ -37744,7 +37756,7 @@ grant execute on function public.get_public_media_recordings() to anon, authenti
 commit;
 
 -- =============================================================================
--- [106/121] supabase/migrations/20261214000200_public_website_events_rpc_boundary.sql
+-- [107/122] supabase/migrations/20261214000200_public_website_events_rpc_boundary.sql
 -- =============================================================================
 -- WEB-CMS-003B (WEB-SEC-02): Replace anonymous direct public.events SELECT access
 -- with a narrow, read-only public projection RPC public.get_public_website_events().
@@ -37877,7 +37889,7 @@ grant execute on function public.get_public_website_events() to anon, authentica
 commit;
 
 -- =============================================================================
--- [107/121] supabase/migrations/20261214000300_public_website_ministries_rpc_boundary.sql
+-- [108/122] supabase/migrations/20261214000300_public_website_ministries_rpc_boundary.sql
 -- =============================================================================
 -- WEB-CMS-003C (WEB-SEC-01): expose an explicit public ministry directory projection.
 -- Operational ministries SELECT remains authenticated and scope-aware; anon receives
@@ -37936,7 +37948,7 @@ GRANT EXECUTE ON FUNCTION public.get_public_website_ministries() TO anon, authen
 COMMIT;
 
 -- =============================================================================
--- [108/121] supabase/migrations/20261214000400_public_website_locations_rpc_boundary.sql
+-- [109/122] supabase/migrations/20261214000400_public_website_locations_rpc_boundary.sql
 -- =============================================================================
 -- WEB-CMS-003D (WEB-SEC-04): Replace anonymous direct districts/church_branches
 -- access attempts with narrow, read-only public projection RPCs:
@@ -38092,7 +38104,7 @@ GRANT EXECUTE ON FUNCTION public.get_public_website_branches() TO anon, authenti
 COMMIT;
 
 -- =============================================================================
--- [109/121] supabase/migrations/20261215000100_public_privacy_and_abuse_controls.sql
+-- [110/122] supabase/migrations/20261215000100_public_privacy_and_abuse_controls.sql
 -- =============================================================================
 -- WEB-CMS-004 (WEB-PRIV-01, WEB-PRIV-02, WEB-PRIV-03, WEB-ABUSE-01):
 -- 1. Enforce pastoral-confidential separation on prayer and pastoral_care contact enquiries,
@@ -39698,7 +39710,7 @@ GRANT EXECUTE ON FUNCTION public.submit_public_event_rsvp(uuid, text, text, text
 COMMIT;
 
 -- =============================================================================
--- [110/121] supabase/migrations/20261218000100_initial_system_setup_onboarding.sql
+-- [111/122] supabase/migrations/20261218000100_initial_system_setup_onboarding.sql
 -- =============================================================================
 -- ADR-0003: Initial system setup and permanent church onboarding architecture.
 --
@@ -40950,7 +40962,7 @@ grant execute on function public.complete_initial_church_setup(jsonb, uuid) to a
 commit;
 
 -- =============================================================================
--- [111/121] supabase/migrations/20261218000200_protect_super_admin_role_governance.sql
+-- [112/122] supabase/migrations/20261218000200_protect_super_admin_role_governance.sql
 -- =============================================================================
 -- Protect super_admin role assignments and global role-permission customization:
 -- 1. Only an active church-wide super_admin may assign, reactivate, update, or
@@ -41166,7 +41178,7 @@ where name = 'admin';
 commit;
 
 -- =============================================================================
--- [112/121] supabase/migrations/20261218000300_harden_role_governance_audit_and_guards.sql
+-- [113/122] supabase/migrations/20261218000300_harden_role_governance_audit_and_guards.sql
 -- =============================================================================
 -- Harden role & permission governance:
 -- 1. Automatic audit logging for all profile_role_assignments mutations (trigger)
@@ -42051,7 +42063,7 @@ grant execute on function public.update_role_permissions(uuid, uuid[]) to authen
 commit;
 
 -- =============================================================================
--- [113/121] supabase/migrations/20261218000400_enable_communications_and_welfare_roles.sql
+-- [114/122] supabase/migrations/20261218000400_enable_communications_and_welfare_roles.sql
 -- =============================================================================
 -- Enable communications_officer and welfare_officer roles end-to-end:
 -- 1. Grant view_members to welfare_officer so welfare case managers can look up
@@ -42331,7 +42343,7 @@ grant execute on function public.delete_draft_notification(uuid)
 commit;
 
 -- =============================================================================
--- [114/121] supabase/migrations/20261218000500_align_directory_scope_and_district_helper.sql
+-- [115/122] supabase/migrations/20261218000500_align_directory_scope_and_district_helper.sql
 -- =============================================================================
 -- Batch #3: Align member directory scoping with real role scopes and consolidate
 -- duplicate district permission helper functions.
@@ -42684,7 +42696,7 @@ GRANT EXECUTE ON FUNCTION public.search_member_directory(text, text, text, uuid,
   TO authenticated;
 
 -- =============================================================================
--- [115/121] supabase/migrations/20261220000100_fix_contact_inquiry_district_permission_checks.sql
+-- [116/122] supabase/migrations/20261220000100_fix_contact_inquiry_district_permission_checks.sql
 -- =============================================================================
 -- Fix district-scope authorization checks for public contact inquiries.
 -- private.actor_can_view_contact_inquiry and public.update_public_contact_inquiry
@@ -42983,7 +42995,7 @@ GRANT EXECUTE ON FUNCTION public.update_public_contact_inquiry(uuid, text, uuid,
   TO authenticated;
 
 -- =============================================================================
--- [116/121] supabase/migrations/20261130120000_general_church_welfare_and_passbooks.sql
+-- [117/122] supabase/migrations/20261130120000_general_church_welfare_and_passbooks.sql
 -- =============================================================================
 -- General Church, District & Branch Welfare Drives, Pledges, Branch Quotas ("Cotter") and Member Passbooks.
 BEGIN;
@@ -43723,7 +43735,7 @@ GRANT EXECUTE ON FUNCTION public.record_welfare_passbook_entry(text, uuid, uuid,
 COMMIT;
 
 -- =============================================================================
--- [117/121] supabase/migrations/20261220000200_migrate_department_welfare_to_protected_apis.sql
+-- [118/122] supabase/migrations/20261220000200_migrate_department_welfare_to_protected_apis.sql
 -- =============================================================================
 -- CORE-WEL-001: Migrate department/ministry welfare campaigns and member passbook
 -- contributions onto protected, canonical-ID-based, audited database APIs.
@@ -44676,7 +44688,7 @@ GRANT EXECUTE ON FUNCTION public.record_department_welfare_contribution(uuid, uu
 COMMIT;
 
 -- =============================================================================
--- [118/121] supabase/migrations/20261220000300_protected_resources_and_reservations.sql
+-- [119/122] supabase/migrations/20261220000300_protected_resources_and_reservations.sql
 -- =============================================================================
 -- CORE-RES-001: Protected church resource authoring and event resource reservations.
 -- 1. Hardens public.church_resources read visibility (active members only for members_only;
@@ -45487,7 +45499,7 @@ grant execute on function public.update_resource_reservation_status(uuid, text, 
 commit;
 
 -- =============================================================================
--- [119/121] supabase/migrations/20261220000400_harden_atomic_event_survey_submission.sql
+-- [120/122] supabase/migrations/20261220000400_harden_atomic_event_survey_submission.sql
 -- =============================================================================
 -- CORE-SUR-001: Harden atomic event survey submission and add protected authoring RPCs.
 -- 1. Allows 'yes_no' in public.event_survey_questions.question_type alongside existing types.
@@ -46143,7 +46155,7 @@ grant execute on function public.delete_draft_event_survey(uuid)
 commit;
 
 -- =============================================================================
--- [120/121] supabase/migrations/20261220000500_protected_notification_publishing.sql
+-- [121/122] supabase/migrations/20261220000500_protected_notification_publishing.sql
 -- =============================================================================
 -- CORE-COMM-001: Protected notification publishing, scoped recipient fan-out,
 -- idempotent retries, and recipient-only read state RPCs.
@@ -46689,7 +46701,7 @@ grant execute on function public.mark_all_notifications_read()
 commit;
 
 -- =============================================================================
--- [121/121] supabase/migrations/20261216000100_supabase_connectivity_alignment.sql
+-- [122/122] supabase/migrations/20261216000100_supabase_connectivity_alignment.sql
 -- =============================================================================
 -- SCMS Supabase connectivity alignment migration.
 -- 1. Adds the RLS-protected Church Prayer Wall (`public.prayer_requests` and
@@ -47004,15 +47016,3 @@ revoke all on function public.submit_event_survey_response(uuid, jsonb) from pub
 grant execute on function public.submit_event_survey_response(uuid, jsonb) to authenticated;
 
 commit;
-
--- =============================================================================
--- [122/122] supabase/migrations/20261221000100_enable_private_event_checkin_challenge_rls.sql
--- =============================================================================
--- Defense in depth for the private event check-in challenge store.
--- Access remains through owner-executed, SECURITY DEFINER check-in routines only.
-BEGIN;
-
-ALTER TABLE private.event_check_in_challenges ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE private.event_check_in_challenges FROM PUBLIC, anon, authenticated;
-
-COMMIT;
