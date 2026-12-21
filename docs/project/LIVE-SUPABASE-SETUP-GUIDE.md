@@ -34,7 +34,7 @@ Choose **Option A** for a brand-new database or **Option B** for an existing SCM
   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/baseline/full_schema_install.sql
   ```
 
-This single file installs all 112 ordered migrations, including tables, Row Level Security (RLS) policies, RPC functions, ISO 4217 currencies, the initial-setup singleton (`public.system_installation_setup`), and three Storage buckets:
+This single file installs all 122 ordered migrations, including tables, Row Level Security (RLS) policies, RPC functions, ISO 4217 currencies, the initial-setup singleton (`public.system_installation_setup`), and three Storage buckets:
 
 | Storage Bucket | Access Model | Purpose |
 | --- | --- | --- |
