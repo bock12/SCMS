@@ -1,6 +1,7 @@
 -- CORE-EVT-001 member self-check-in API security and lifecycle regression.
 BEGIN;
 
+-- Requires 20261221000100_enable_private_event_checkin_challenge_rls.sql.
 DO $private_challenge_rls$
 BEGIN
   IF NOT EXISTS (
