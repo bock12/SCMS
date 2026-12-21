@@ -802,14 +802,22 @@ export async function syncChurchSettingsFromDatabase(
   client: AppSupabaseClient = supabase
 ): Promise<ChurchProfile | null> {
   try {
-    const { data, error } = await client
-      .from('church_settings')
-      .select(
-        'church_name,subtitle,senior_pastor_name,email,phone,address,city,country,logo_url,website_url,mission,primary_color,secondary_color,service_times,base_currency_code,timezone,date_format,regional_structure_notes'
-      )
-      .eq('id', 1)
-      .maybeSingle();
-    if (error || !isPlainRecord(data)) return null;
+    const [{ data, error }, { data: branch, error: branchError }] = await Promise.all([
+      client
+        .from('church_settings')
+        .select(
+          'church_name,subtitle,senior_pastor_name,email,phone,address,city,country,logo_url,website_url,mission,primary_color,secondary_color,service_times,base_currency_code,timezone,date_format,regional_structure_notes'
+        )
+        .eq('id', 1)
+        .maybeSingle(),
+      client
+        .from('church_branches')
+        .select('address,city,country,phone,email,latitude,longitude,geofence_radius_meters,pastor_name')
+        .eq('is_main_branch', true)
+        .eq('status', 'active')
+        .maybeSingle()
+    ]);
+    if (error || branchError || !isPlainRecord(data) || !isPlainRecord(branch)) return null;
     const churchName = readString(data.church_name).trim();
     if (!churchName) return null;
 
@@ -829,18 +837,21 @@ export async function syncChurchSettingsFromDatabase(
       name: churchName,
       main_title: churchName,
       subtle_title: readString(data.subtitle).trim(),
-      senior_pastor: readString(data.senior_pastor_name).trim(),
+      senior_pastor: readString(data.senior_pastor_name).trim() || readString(branch.pastor_name).trim(),
       email: readString(data.email).trim(),
       phone: readString(data.phone).trim(),
-      address: readString(data.address).trim(),
-      city: readString(data.city).trim(),
-      state_country: readString(data.country).trim() || current.state_country,
+      address: readString(branch.address).trim() || readString(data.address).trim(),
+      city: readString(branch.city).trim() || readString(data.city).trim(),
+      state_country: readString(branch.country).trim() || readString(data.country).trim() || current.state_country,
       logo_url: safeLogo,
       website: safeWebsite,
       mission_statement: readString(data.mission).trim(),
+      latitude: branch.latitude == null ? current.latitude : Number(branch.latitude),
+      longitude: branch.longitude == null ? current.longitude : Number(branch.longitude),
+      geofence_radius_meters: normalizeGeofenceRadius(branch.geofence_radius_meters),
       primary_color: HEX_COLOR_RE.test(rawPrimary) ? rawPrimary : current.primary_color,
       secondary_color: HEX_COLOR_RE.test(rawSecondary) ? rawSecondary : current.secondary_color,
-      service_times: serviceTimes.length > 0 ? serviceTimes : current.service_times,
+      service_times: serviceTimes,
       base_currency_code: readString(data.base_currency_code).trim().toUpperCase() || 'SLE',
       timezone: readString(data.timezone).trim() || 'UTC',
       date_format: normalizeDateFormat(data.date_format),
@@ -853,4 +864,37 @@ export async function syncChurchSettingsFromDatabase(
     console.warn('Could not sync church settings from database', err);
     return null;
   }
+}
+
+export async function saveChurchProfileToDatabase(
+  profile: ChurchProfile,
+  client: AppSupabaseClient = supabase
+): Promise<void> {
+  const payload = {
+    name: profile.name,
+    subtle_title: profile.subtle_title ?? '',
+    senior_pastor: profile.senior_pastor,
+    email: profile.email,
+    phone: profile.phone,
+    address: profile.address,
+    city: profile.city,
+    state_country: profile.state_country,
+    logo_url: profile.logo_url,
+    website: profile.website ?? '',
+    mission_statement: profile.mission_statement ?? '',
+    primary_color: profile.primary_color ?? '',
+    secondary_color: profile.secondary_color ?? '',
+    latitude: profile.latitude,
+    longitude: profile.longitude,
+    geofence_radius_meters: normalizeGeofenceRadius(profile.geofence_radius_meters),
+    service_times: profile.service_times ?? [],
+    base_currency_code: profile.base_currency_code ?? 'SLE',
+    timezone: profile.timezone ?? 'Africa/Freetown',
+    date_format: normalizeDateFormat(profile.date_format),
+    regional_structure_notes: profile.regional_structure_notes ?? ''
+  };
+  const { error } = await client.rpc('update_church_profile_settings', {
+    p_profile: payload
+  });
+  if (error) throw error;
 }
