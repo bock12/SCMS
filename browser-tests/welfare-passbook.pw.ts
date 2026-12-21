@@ -76,7 +76,7 @@ test.describe('SCMS Welfare Passbooks & Department Welfare Browser Acceptance', 
     await expect(page.getByRole('heading', { name: driveTitle, exact: true })).toBeVisible();
 
     // Log a contribution for a roster member
-    await page.getByRole('button', { name: 'Log Payment' }).click();
+    await page.getByRole('button', { name: 'Log Payment' }).first().click();
     const contribDialog = page.locator('form').filter({ has: page.getByRole('button', { name: 'Save Contribution' }) });
     await expect(contribDialog).toBeVisible();
 
