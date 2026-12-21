@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import {
   createUnconfiguredSupabaseClient,
   isForbiddenSupabaseSecretKey,
-  resolveSupabaseConnectionConfig
+  resolveSupabaseConnectionConfig,
+  shouldUseSupabaseMockMode
 } from './supabaseConfig';
 import { inspectSupabaseContract } from './scripts/check-supabase-connectivity.mjs';
 import { buildFreshInstallArtifacts } from './scripts/build-supabase-fresh-install.mjs';
@@ -148,6 +149,23 @@ describe('resolveSupabaseConnectionConfig', () => {
     expect(cfg.isMockMode).toBe(true);
     expect(cfg.isConfigured).toBe(false);
     expect(cfg.isUnconfigured).toBe(false);
+  });
+
+  test('allows explicit mock adapter only in Vite development and automated tests', () => {
+    const requested = resolveSupabaseConnectionConfig(
+      { VITE_SUPABASE_INTEGRATION: 'mock' },
+      { isTestRuntime: false }
+    );
+    expect(shouldUseSupabaseMockMode(requested, {
+      MODE: 'development', DEV: true, VITE_SUPABASE_INTEGRATION: 'mock'
+    }, false)).toBe(true);
+    expect(shouldUseSupabaseMockMode(requested, {
+      MODE: 'production', DEV: false, VITE_SUPABASE_INTEGRATION: 'mock'
+    }, false)).toBe(false);
+    expect(shouldUseSupabaseMockMode(requested, {
+      MODE: 'development', DEV: true
+    }, false)).toBe(false);
+    expect(shouldUseSupabaseMockMode(requested, {}, true)).toBe(true);
   });
 
   test('defaults to mock mode inside automated test runtime only when no credentials or flags are provided', () => {
