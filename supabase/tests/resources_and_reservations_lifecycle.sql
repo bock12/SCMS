@@ -95,7 +95,7 @@ BEGIN
 
   INSERT INTO public.events (id, branch_id, title, start_time, end_time, status)
   VALUES (v_event, v_branch, 'Resource Reservation Test Event', now() + interval '1 day',
-          now() + interval '1 day 2 hours', 'published');
+          now() + interval '1 day 2 hours', 'upcoming');
 
   -- Member cannot create a resource, despite authenticated EXECUTE on the RPC.
   SET LOCAL ROLE authenticated;
