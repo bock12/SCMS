@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { supabase } from './supabaseClient';
-import { supabaseDataClient, supabaseIntegrationEnabled, supabaseAuthEnabled, resolveMemberDataClient } from './supabaseIntegration';
+import { supabaseDataClient, supabaseIntegrationEnabled, supabaseAuthEnabled, resolveMemberDataClient, isSupabaseMockMode } from './supabaseIntegration';
 import { normalizeChurchBranch } from './branchManagementService';
 import {
   formatBranchAddress,
@@ -31,6 +31,7 @@ import { WebsiteCmsAdminTab } from './WebsiteCmsAdminTab';
 import { ContactInquiriesAdminTab } from './ContactInquiriesAdminTab';
 import { NotificationsAdminTab } from './NotificationsAdminTab';
 import { syncChurchSettingsLogoToWebsiteCms } from './websiteCmsService';
+import { saveChurchProfileToDatabase, syncChurchSettingsFromDatabase, uploadChurchBrandingLogo } from './initialSetupService';
 import {
   buildStreamPrefillFromEvent,
   deleteChurchStream,
@@ -5455,6 +5456,17 @@ const ChurchSettingsTab = () => {
   // Church Profile State
   const [profileData, setProfileData] = useState<ChurchProfile>(() => getChurchProfile());
   const [newServiceTime, setNewServiceTime] = useState('');
+
+  useEffect(() => {
+    if (isSupabaseMockMode) return;
+    let cancelled = false;
+    void syncChurchSettingsFromDatabase().then((profile) => {
+      if (!cancelled && profile) setProfileData(profile);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [showPresetLogoPicker, setShowPresetLogoPicker] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
   const [logoPreviewError, setLogoPreviewError] = useState(false);
@@ -5507,7 +5519,7 @@ const ChurchSettingsTab = () => {
     setTimeout(() => setErrorMsg(null), 5000);
   };
 
-  const handleSaveChurchProfile = (e: React.FormEvent) => {
+  const handleSaveChurchProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedLogo = (profileData.logo_url || '').trim();
     const sanitizedLogo = trimmedLogo ? sanitizeChurchLogoUrl(trimmedLogo) : '';
@@ -5521,13 +5533,17 @@ const ChurchSettingsTab = () => {
         ? `https://${rawWebsite}`
         : rawWebsite;
     const normalizedRadius = normalizeGeofenceRadius(profileData.geofence_radius_meters);
-    const updatedProfile = {
+    const updatedProfile: ChurchProfile = {
       ...profileData,
       logo_url: sanitizedLogo,
       website: normalizedWebsite,
       geofence_radius_meters: normalizedRadius
     };
     try {
+      if (!isSupabaseMockMode) {
+        await saveChurchProfileToDatabase(updatedProfile);
+      }
+      // Browser storage is only a local presentation cache / mock-mode store.
       saveChurchProfile(updatedProfile);
       setProfileData(updatedProfile);
       void syncChurchSettingsLogoToWebsiteCms(updatedProfile.logo_url);
@@ -5544,16 +5560,21 @@ const ChurchSettingsTab = () => {
 
     setLogoUploading(true);
     try {
-      const { dataUrl } = await optimizeChurchLogoFile(file);
+      const logoUrl = isSupabaseMockMode
+        ? (await optimizeChurchLogoFile(file)).dataUrl
+        : await uploadChurchBrandingLogo(file);
       const updatedProfile: ChurchProfile = {
         ...profileData,
-        logo_url: dataUrl,
+        logo_url: logoUrl,
         geofence_radius_meters: normalizeGeofenceRadius(profileData.geofence_radius_meters)
       };
+      if (!isSupabaseMockMode) {
+        await saveChurchProfileToDatabase(updatedProfile);
+      }
       saveChurchProfile(updatedProfile);
       setProfileData(updatedProfile);
       setLogoPreviewError(false);
-      void syncChurchSettingsLogoToWebsiteCms(dataUrl);
+      void syncChurchSettingsLogoToWebsiteCms(logoUrl);
       showToast('Church logo uploaded, saved, and synced.');
     } catch (err: any) {
       showError(err?.message || 'Unable to upload the selected church logo.');
