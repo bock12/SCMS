@@ -4474,7 +4474,7 @@ from public, anon, authenticated, service_role;
 commit;
 
 -- =============================================================================
--- [1/121] supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql
+-- [1/122] supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql
 -- =============================================================================
 -- Phase 2 security: require explicit trusted auth-to-person linking.
 -- This is a forward-only migration. Do not run until the deployed schema baseline
@@ -4555,7 +4555,7 @@ end
 $scms_auth_trigger$;
 
 -- =============================================================================
--- [2/121] supabase/migrations/20261117000400_harden_auth_linking_trigger_search_path.sql
+-- [2/122] supabase/migrations/20261117000400_harden_auth_linking_trigger_search_path.sql
 -- =============================================================================
 -- The explicit auth-to-directory linking trigger is introduced by
 -- 20261113000100_secure_explicit_profile_auth_linking.sql. Its table references
@@ -4567,7 +4567,7 @@ ALTER FUNCTION public.handle_new_user() SET search_path = '';
 REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 
 -- =============================================================================
--- [3/121] supabase/migrations/20261116000100_secure_profile_role_assignment_operations.sql
+-- [3/122] supabase/migrations/20261116000100_secure_profile_role_assignment_operations.sql
 -- =============================================================================
 -- Secure role assignment mutations behind permission-checked database functions.
 -- Authenticated clients may read role assignments under RLS, but cannot write them directly.
@@ -4714,7 +4714,7 @@ grant execute on function public.assign_profile_role(uuid, uuid, text, uuid, uui
 grant execute on function public.deactivate_profile_role_assignment(uuid) to authenticated;
 
 -- =============================================================================
--- [4/121] supabase/migrations/20261116000200_complete_authorization_permission_catalog.sql
+-- [4/122] supabase/migrations/20261116000200_complete_authorization_permission_catalog.sql
 -- =============================================================================
 -- Complete the permission catalog used by the existing RLS policies and UI modules.
 -- Keep authorization data in roles/permissions/role_permissions; never infer it from profiles.primary_role.
@@ -4756,7 +4756,7 @@ where r.name in (
 on conflict do nothing;
 
 -- =============================================================================
--- [5/121] supabase/migrations/20261121000300_customize_role_permissions_rpc.sql
+-- [5/122] supabase/migrations/20261121000300_customize_role_permissions_rpc.sql
 -- =============================================================================
 -- Secure role permission customization behind a church-wide permission-checked RPC.
 -- Authenticated clients may read role_permissions under RLS, but cannot write them directly.
@@ -4849,7 +4849,7 @@ revoke all on function public.update_role_permissions(uuid, uuid[]) from public,
 grant execute on function public.update_role_permissions(uuid, uuid[]) to authenticated;
 
 -- =============================================================================
--- [6/121] supabase/migrations/20261116000300_require_active_role_for_branch_access.sql
+-- [6/122] supabase/migrations/20261116000300_require_active_role_for_branch_access.sql
 -- =============================================================================
 -- Branch visibility must not survive deactivation of the assigned system role.
 create or replace function private.can_access_branch(p_branch_id uuid)
@@ -4876,7 +4876,7 @@ as $$
 $$;
 
 -- =============================================================================
--- [7/121] supabase/migrations/20261116000400_align_administrative_finance_permissions.sql
+-- [7/122] supabase/migrations/20261116000400_align_administrative_finance_permissions.sql
 -- =============================================================================
 -- Preserve the established administrative finance-console access while keeping
 -- all grants explicit in the database role-permission model.
@@ -4897,7 +4897,7 @@ where r.name = 'pastor'
 on conflict do nothing;
 
 -- =============================================================================
--- [8/121] supabase/migrations/20261117000200_enforce_exact_district_role_management_scope.sql
+-- [8/122] supabase/migrations/20261117000200_enforce_exact_district_role_management_scope.sql
 -- =============================================================================
 -- Enforce exact role-assignment scope and make future-dated assignments inactive
 -- in every server-side authorization helper. Branch authority must never be
@@ -5133,7 +5133,7 @@ grant execute on function public.deactivate_profile_role_assignment(uuid)
   to authenticated;
 
 -- =============================================================================
--- [9/121] supabase/migrations/20261117000300_remove_legacy_unscoped_resource_survey_policies.sql
+-- [9/122] supabase/migrations/20261117000300_remove_legacy_unscoped_resource_survey_policies.sql
 -- =============================================================================
 -- Remove permissive policies left by the earlier role-name-based resource
 -- and survey migrations. The current security contract uses scoped permission
@@ -5162,7 +5162,7 @@ drop policy if exists "Survey managers read all answers" on public.event_survey_
 commit;
 
 -- =============================================================================
--- [10/121] supabase/migrations/20261117000100_add_leader_console_permission.sql
+-- [10/122] supabase/migrations/20261117000100_add_leader_console_permission.sql
 -- =============================================================================
 -- Give leaders and workers an explicit, database-backed capability to enter the ministry workspace.
 -- Department labels on profiles are descriptive metadata and must not grant console access.
@@ -5183,7 +5183,7 @@ where r.name in ('leader', 'worker')
 on conflict do nothing;
 
 -- =============================================================================
--- [11/121] supabase/migrations/20261117000500_create_secure_financial_document_transactions.sql
+-- [11/122] supabase/migrations/20261117000500_create_secure_financial_document_transactions.sql
 -- =============================================================================
 begin;
 
@@ -5569,7 +5569,7 @@ grant execute on function public.decide_financial_document_approval(uuid, text, 
 commit;
 
 -- =============================================================================
--- [12/121] supabase/migrations/20261121000100_add_financial_document_idempotency.sql
+-- [12/122] supabase/migrations/20261121000100_add_financial_document_idempotency.sql
 -- =============================================================================
 begin;
 
@@ -5730,7 +5730,7 @@ grant execute on function public.create_financial_document_transaction_idempoten
 commit;
 
 -- =============================================================================
--- [13/121] supabase/migrations/20261118000100_get_finance_documents_read_api.sql
+-- [13/122] supabase/migrations/20261118000100_get_finance_documents_read_api.sql
 -- =============================================================================
 begin;
 
@@ -5900,7 +5900,7 @@ grant execute on function public.get_finance_documents(uuid)
 commit;
 
 -- =============================================================================
--- [14/121] supabase/migrations/20261121000200_expose_financial_document_numbers.sql
+-- [14/122] supabase/migrations/20261121000200_expose_financial_document_numbers.sql
 -- =============================================================================
 begin;
 
@@ -6237,7 +6237,7 @@ grant execute on function public.get_finance_documents(uuid)
 commit;
 
 -- =============================================================================
--- [15/121] supabase/migrations/20261118000200_finance_journal_posting_and_ledger_api.sql
+-- [15/122] supabase/migrations/20261118000200_finance_journal_posting_and_ledger_api.sql
 -- =============================================================================
 begin;
 
@@ -6482,7 +6482,7 @@ grant execute on function public.get_finance_journals(uuid)
 commit;
 
 -- =============================================================================
--- [16/121] supabase/migrations/20261121220631_harden_private_finance_routines_and_journal_line_immutability.sql
+-- [16/122] supabase/migrations/20261121220631_harden_private_finance_routines_and_journal_line_immutability.sql
 -- =============================================================================
 begin;
 
@@ -6562,7 +6562,7 @@ revoke all on function private.prevent_posted_journal_mutation()
 commit;
 
 -- =============================================================================
--- [17/121] supabase/migrations/20261119000100_add_event_budget_approval_and_payment_rpc.sql
+-- [17/122] supabase/migrations/20261119000100_add_event_budget_approval_and_payment_rpc.sql
 -- =============================================================================
 begin;
 
@@ -6968,7 +6968,7 @@ grant execute on function public.create_event_budget_payment(uuid, date, uuid, t
 commit;
 
 -- =============================================================================
--- [18/121] supabase/migrations/20261119000200_least_privilege_event_budget_submission.sql
+-- [18/122] supabase/migrations/20261119000200_least_privilege_event_budget_submission.sql
 -- =============================================================================
 begin;
 
@@ -7398,7 +7398,7 @@ grant execute on function public.get_my_event_budgets(uuid)
 commit;
 
 -- =============================================================================
--- [19/121] supabase/migrations/20261119000300_add_database_backed_finance_configuration_api.sql
+-- [19/122] supabase/migrations/20261119000300_add_database_backed_finance_configuration_api.sql
 -- =============================================================================
 begin;
 
@@ -8151,7 +8151,7 @@ grant execute on function public.save_finance_configuration(uuid, jsonb)
 commit;
 
 -- =============================================================================
--- [20/121] supabase/migrations/20261119000400_add_department_requisition_approval_workflow.sql
+-- [20/122] supabase/migrations/20261119000400_add_department_requisition_approval_workflow.sql
 -- =============================================================================
 begin;
 
@@ -8680,7 +8680,7 @@ grant execute on function public.decide_department_requisition_approval(uuid, te
 commit;
 
 -- =============================================================================
--- [21/121] supabase/migrations/20261119000500_add_requisition_approval_configuration_api.sql
+-- [21/122] supabase/migrations/20261119000500_add_requisition_approval_configuration_api.sql
 -- =============================================================================
 begin;
 
@@ -8895,7 +8895,7 @@ grant execute on function public.save_requisition_approval_policy(uuid, text, nu
 commit;
 
 -- =============================================================================
--- [22/121] supabase/migrations/20261119000600_add_department_requisition_read_api.sql
+-- [22/122] supabase/migrations/20261119000600_add_department_requisition_read_api.sql
 -- =============================================================================
 begin;
 
@@ -9046,7 +9046,7 @@ grant execute on function public.get_department_requisitions(uuid)
 commit;
 
 -- =============================================================================
--- [23/121] supabase/migrations/20261119000700_add_requisition_submission_options_api.sql
+-- [23/122] supabase/migrations/20261119000700_add_requisition_submission_options_api.sql
 -- =============================================================================
 begin;
 
@@ -9127,7 +9127,7 @@ grant execute on function public.get_department_requisition_submission_options(u
 commit;
 
 -- =============================================================================
--- [24/121] supabase/migrations/20261119000800_add_department_requisition_payment_linkage.sql
+-- [24/122] supabase/migrations/20261119000800_add_department_requisition_payment_linkage.sql
 -- =============================================================================
 begin;
 
@@ -9438,7 +9438,7 @@ grant execute on function public.get_department_requisition_payment_summary(uuid
 commit;
 
 -- =============================================================================
--- [25/121] supabase/migrations/20261121234500_add_secure_event_budget_read_api.sql
+-- [25/122] supabase/migrations/20261121234500_add_secure_event_budget_read_api.sql
 -- =============================================================================
 begin;
 create or replace function public.get_event_budgets(p_branch_id uuid)
@@ -9529,7 +9529,7 @@ grant execute on function public.get_event_budgets(uuid) to authenticated;
 commit;
 
 -- =============================================================================
--- [26/121] supabase/migrations/20261122000100_add_district_scoped_finance_ownership.sql
+-- [26/122] supabase/migrations/20261122000100_add_district_scoped_finance_ownership.sql
 -- =============================================================================
 begin;
 
@@ -9894,7 +9894,7 @@ using (
 commit;
 
 -- =============================================================================
--- [27/121] supabase/migrations/20261122000200_add_scoped_finance_configuration_read_api.sql
+-- [27/122] supabase/migrations/20261122000200_add_scoped_finance_configuration_read_api.sql
 -- =============================================================================
 begin;
 
@@ -10118,7 +10118,7 @@ grant execute on function public.get_finance_scope_configuration(text, uuid)
 commit;
 
 -- =============================================================================
--- [28/121] supabase/migrations/20261122000300_add_scoped_finance_resource_write_api.sql
+-- [28/122] supabase/migrations/20261122000300_add_scoped_finance_resource_write_api.sql
 -- =============================================================================
 begin;
 
@@ -10348,7 +10348,7 @@ grant execute on function public.save_finance_scope_resources(text, uuid, jsonb,
 commit;
 
 -- =============================================================================
--- [29/121] supabase/migrations/20261122000400_get_authorized_finance_scopes.sql
+-- [29/122] supabase/migrations/20261122000400_get_authorized_finance_scopes.sql
 -- =============================================================================
 -- FIN-ORG-002: return only the authenticated user's finance scopes.
 -- Scope discovery is a convenience for the UI; all reads and writes remain
@@ -10419,7 +10419,7 @@ comment on function public.get_my_finance_scopes() is
   'Lists church, district and branch finance scopes authorized for the current authenticated profile. Selection is not an authorization boundary; scoped APIs re-check permissions.';
 
 -- =============================================================================
--- [30/121] supabase/migrations/20261125000100_add_payment_channel_settings_api.sql
+-- [30/122] supabase/migrations/20261125000100_add_payment_channel_settings_api.sql
 -- =============================================================================
 begin;
 
@@ -11164,7 +11164,7 @@ grant execute on function public.get_member_giving_channels(uuid)
 commit;
 
 -- =============================================================================
--- [31/121] supabase/migrations/20261122000500_add_scoped_finance_approval_policy_writer.sql
+-- [31/122] supabase/migrations/20261122000500_add_scoped_finance_approval_policy_writer.sql
 -- =============================================================================
 -- FIN-ORG-003: create immutable finance approval policy versions at exact org scope.
 
@@ -11400,7 +11400,7 @@ comment on function public.save_finance_scope_approval_policies(text,uuid,jsonb,
   'Creates immutable, versioned financial-document and budget approval policies at an authorized church, district or branch scope.';
 
 -- =============================================================================
--- [32/121] supabase/migrations/20261123000100_add_private_finance_document_attachments.sql
+-- [32/122] supabase/migrations/20261123000100_add_private_finance_document_attachments.sql
 -- =============================================================================
 begin;
 
@@ -11580,7 +11580,7 @@ using (
 commit;
 
 -- =============================================================================
--- [33/121] supabase/migrations/20261123131354_scope_aware_finance_transactions_and_journals.sql
+-- [33/122] supabase/migrations/20261123131354_scope_aware_finance_transactions_and_journals.sql
 -- =============================================================================
 begin;
 
@@ -13346,7 +13346,7 @@ comment on function public.get_finance_scope_journals(text, uuid)
 commit;
 
 -- =============================================================================
--- [34/121] supabase/migrations/20261124100331_require_distinct_finance_approval_levels.sql
+-- [34/122] supabase/migrations/20261124100331_require_distinct_finance_approval_levels.sql
 -- =============================================================================
 -- Require a different approver for every approval decision within one request.
 -- The request row is locked by record_approval_decision before this check, so
@@ -13514,7 +13514,7 @@ end;
 $function$;
 
 -- =============================================================================
--- [35/121] supabase/migrations/20261125193500_create_secure_internal_financial_transfers.sql
+-- [35/122] supabase/migrations/20261125193500_create_secure_internal_financial_transfers.sql
 -- =============================================================================
 begin;
 
@@ -14579,7 +14579,7 @@ grant execute on function public.get_finance_branch_clearing_accounts(uuid)
 commit;
 
 -- =============================================================================
--- [36/121] supabase/migrations/20261125210000_finance_transfer_reconciliation_and_consolidation.sql
+-- [36/122] supabase/migrations/20261125210000_finance_transfer_reconciliation_and_consolidation.sql
 -- =============================================================================
 begin;
 
@@ -15004,7 +15004,7 @@ comment on function public.get_finance_transfer_reconciliation(text,uuid) is
 commit;
 
 -- =============================================================================
--- [37/121] supabase/migrations/20261125220000_add_finance_operational_balance_reporting.sql
+-- [37/122] supabase/migrations/20261125220000_add_finance_operational_balance_reporting.sql
 -- =============================================================================
 begin;
 
@@ -15211,7 +15211,7 @@ comment on function public.get_finance_scope_operational_balances(text, uuid) is
 commit;
 
 -- =============================================================================
--- [38/121] supabase/migrations/20261126090000_warn_ambiguous_operational_account_mappings.sql
+-- [38/122] supabase/migrations/20261126090000_warn_ambiguous_operational_account_mappings.sql
 -- =============================================================================
 begin;
 
@@ -15435,7 +15435,7 @@ comment on function public.get_finance_scope_operational_balances(text, uuid) is
 commit;
 
 -- =============================================================================
--- [39/121] supabase/migrations/20261128080000_add_financial_account_edit_delete_rpcs.sql
+-- [39/122] supabase/migrations/20261128080000_add_financial_account_edit_delete_rpcs.sql
 -- =============================================================================
 begin;
 
@@ -15646,7 +15646,7 @@ grant execute on function public.delete_finance_financial_account(uuid)
 commit;
 
 -- =============================================================================
--- [40/121] supabase/migrations/20261130100000_include_transfer_policies_in_scoped_configuration.sql
+-- [40/122] supabase/migrations/20261130100000_include_transfer_policies_in_scoped_configuration.sql
 -- =============================================================================
 begin;
 
@@ -15870,7 +15870,7 @@ grant execute on function public.get_finance_scope_configuration(text, uuid)
 commit;
 
 -- =============================================================================
--- [41/121] supabase/migrations/20261130000100_add_scoped_event_budget_listing.sql
+-- [41/122] supabase/migrations/20261130000100_add_scoped_event_budget_listing.sql
 -- =============================================================================
 begin;
 
@@ -16067,7 +16067,7 @@ comment on function public.get_finance_scope_event_budgets(text, uuid) is
 commit;
 
 -- =============================================================================
--- [42/121] supabase/migrations/20261130000200_harden_event_budget_scope_and_decisions.sql
+-- [42/122] supabase/migrations/20261130000200_harden_event_budget_scope_and_decisions.sql
 -- =============================================================================
 begin;
 
@@ -16365,7 +16365,7 @@ grant execute on function public.decide_event_budget_approval(uuid, text, text)
 commit;
 
 -- =============================================================================
--- [43/121] supabase/migrations/20261124014219_add_secure_member_directory_write_api.sql
+-- [43/122] supabase/migrations/20261124014219_add_secure_member_directory_write_api.sql
 -- =============================================================================
 -- MEM-INT-002: secure, scope-aware member directory writes.
 -- The canonical person row remains public.profiles. This migration deliberately
@@ -16791,7 +16791,7 @@ WHERE r.name = 'pastor'
 ON CONFLICT DO NOTHING;
 
 -- =============================================================================
--- [44/121] supabase/migrations/20261124021521_complete_secure_member_portal_lifecycle.sql
+-- [44/122] supabase/migrations/20261124021521_complete_secure_member_portal_lifecycle.sql
 -- =============================================================================
 -- MEM-INT-003: complete secure Member Directory reads and portal lifecycle.
 -- Portal provisioning is authorized by the caller's real Auth session and the
@@ -17131,7 +17131,7 @@ EXECUTE FUNCTION private.activate_member_portal_after_email_confirmation();
 REVOKE ALL ON FUNCTION private.activate_member_portal_after_email_confirmation() FROM PUBLIC, anon, authenticated;
 
 -- =============================================================================
--- [45/121] supabase/migrations/20261124021623_scope_member_directory_and_role_reads.sql
+-- [45/122] supabase/migrations/20261124021623_scope_member_directory_and_role_reads.sql
 -- =============================================================================
 -- MEM-INT-003: allow Member Directory managers to read the canonical member
 -- projection and role labels within their trusted branch/district scope.
@@ -17183,7 +17183,7 @@ USING (
 );
 
 -- =============================================================================
--- [46/121] supabase/migrations/20261124021829_harden_member_portal_revocation_retry.sql
+-- [46/122] supabase/migrations/20261124021829_harden_member_portal_revocation_retry.sql
 -- =============================================================================
 -- MEM-INT-003 hardening: make suspension retryable and handle the
 -- profiles.auth_user_id ON DELETE SET NULL behavior during Auth revocation.
@@ -17429,7 +17429,7 @@ END;
 $function$;
 
 -- =============================================================================
--- [47/121] supabase/migrations/20261124021958_block_suspended_portal_direct_scope_policies.sql
+-- [47/122] supabase/migrations/20261124021958_block_suspended_portal_direct_scope_policies.sql
 -- =============================================================================
 -- MEM-INT-003: prevent suspended/revoked portal identities from using
 -- direct auth.uid()-based branch shortcuts. All private branch membership
@@ -17643,7 +17643,7 @@ USING (
 );
 
 -- =============================================================================
--- [48/121] supabase/migrations/20261124022203_block_suspended_self_profile_reads.sql
+-- [48/122] supabase/migrations/20261124022203_block_suspended_self_profile_reads.sql
 -- =============================================================================
 -- Suspended and invited identities must not retain even self-service
 -- profile reads. Active members may read their own profile through the
@@ -17661,7 +17661,7 @@ USING (
 );
 
 -- =============================================================================
--- [49/121] supabase/migrations/20261124022800_sync_trusted_auth_link_portal_state.sql
+-- [49/122] supabase/migrations/20261124022800_sync_trusted_auth_link_portal_state.sql
 -- =============================================================================
 -- Keep the legacy trusted auth-linking trigger consistent with the
 -- canonical portal lifecycle: a newly linked Auth identity is invited, not
@@ -17707,7 +17707,7 @@ END;
 $function$;
 
 -- =============================================================================
--- [50/121] supabase/migrations/20261124030633_secure_ministry_roster_mutations.sql
+-- [50/122] supabase/migrations/20261124030633_secure_ministry_roster_mutations.sql
 -- =============================================================================
 -- MEM-INT-004A: secure ministry roster mutations through a branch-scoped RPC.
 -- Direct table writes remain unavailable to authenticated clients; this API is
@@ -17848,7 +17848,7 @@ REVOKE ALL ON FUNCTION public.manage_ministry_member(text, uuid, uuid, uuid, tex
 GRANT EXECUTE ON FUNCTION public.manage_ministry_member(text, uuid, uuid, uuid, text, text, text, date) TO authenticated;
 
 -- =============================================================================
--- [51/121] supabase/migrations/20261124120000_harden_ministry_roster_integration.sql
+-- [51/122] supabase/migrations/20261124120000_harden_ministry_roster_integration.sql
 -- =============================================================================
 -- MEM-INT-004B: harden ministry roster mutations against suspended/archived
 -- members and inactive/archived ministries while preserving branch scope,
@@ -18032,7 +18032,7 @@ REVOKE ALL ON FUNCTION public.manage_ministry_member(text, uuid, uuid, uuid, tex
 GRANT EXECUTE ON FUNCTION public.manage_ministry_member(text, uuid, uuid, uuid, text, text, text, date) TO authenticated;
 
 -- =============================================================================
--- [52/121] supabase/migrations/20261124030904_secure_member_transfer_lifecycle.sql
+-- [52/122] supabase/migrations/20261124030904_secure_member_transfer_lifecycle.sql
 -- =============================================================================
 -- MEM-INT-004A: secure member transfer request, review and branch reassignment.
 CREATE OR REPLACE FUNCTION private.manage_member_transfer(
@@ -18190,7 +18190,7 @@ REVOKE ALL ON FUNCTION public.manage_member_transfer(text, uuid, uuid, uuid, tex
 GRANT EXECUTE ON FUNCTION public.manage_member_transfer(text, uuid, uuid, uuid, text) TO authenticated;
 
 -- =============================================================================
--- [53/121] supabase/migrations/20261124031237_secure_event_registration_and_attendance_api.sql
+-- [53/122] supabase/migrations/20261124031237_secure_event_registration_and_attendance_api.sql
 -- =============================================================================
 -- MEM-INT-004B: secure event registrations and attendance writes.
 CREATE UNIQUE INDEX IF NOT EXISTS event_registrations_one_active_member_per_event
@@ -18546,7 +18546,7 @@ REVOKE ALL ON FUNCTION public.manage_attendance(text, uuid, uuid, text, date, te
 GRANT EXECUTE ON FUNCTION public.manage_attendance(text, uuid, uuid, text, date, text, uuid, text, text) TO authenticated;
 
 -- =============================================================================
--- [54/121] supabase/migrations/20261124031522_scope_event_attendance_sessions_by_branch.sql
+-- [54/122] supabase/migrations/20261124031522_scope_event_attendance_sessions_by_branch.sql
 -- =============================================================================
 -- MEM-INT-004B hardening: event attendance sessions are branch-specific for
 -- church-wide events, and waitlisted registrations cannot overrun capacity.
@@ -18681,7 +18681,7 @@ END;
 $$;
 
 -- =============================================================================
--- [55/121] supabase/migrations/20261124031837_secure_welfare_case_campaign_finance_apis.sql
+-- [55/122] supabase/migrations/20261124031837_secure_welfare_case_campaign_finance_apis.sql
 -- =============================================================================
 -- MEM-INT-004C: branch-scoped welfare case, campaign and finance-link APIs.
 ;
@@ -18968,7 +18968,7 @@ GRANT EXECUTE ON FUNCTION public.record_welfare_contribution(uuid,uuid,uuid,date
 GRANT EXECUTE ON FUNCTION public.record_welfare_assistance(uuid,text,uuid,text) TO authenticated;
 
 -- =============================================================================
--- [56/121] supabase/migrations/20261124032240_scope_transfer_manager_reads.sql
+-- [56/122] supabase/migrations/20261124032240_scope_transfer_manager_reads.sql
 -- =============================================================================
 -- Transfer managers need narrowly scoped member and branch reads to prepare/review
 -- transfers without granting the broader view_members/manage_members permissions.
@@ -19009,7 +19009,7 @@ USING (
 );
 
 -- =============================================================================
--- [57/121] supabase/migrations/20261124032413_least_privilege_transfer_directory_rpc.sql
+-- [57/122] supabase/migrations/20261124032413_least_privilege_transfer_directory_rpc.sql
 -- =============================================================================
 -- Keep the transfer manager's member directory least-privilege. Row-level
 -- policies do not restrict columns, so expose only the fields needed by the UI
@@ -19095,7 +19095,7 @@ REVOKE ALL ON FUNCTION public.get_member_transfer_directory() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_member_transfer_directory() TO authenticated;
 
 -- =============================================================================
--- [58/121] supabase/migrations/20261124032502_require_both_scopes_for_managed_transfer_requests.sql
+-- [58/122] supabase/migrations/20261124032502_require_both_scopes_for_managed_transfer_requests.sql
 -- =============================================================================
 -- Manager-initiated transfers require transfer scope in both source and destination branches.
 CREATE OR REPLACE FUNCTION private.manage_member_transfer(p_action text, p_transfer_id uuid DEFAULT NULL::uuid, p_member_id uuid DEFAULT NULL::uuid, p_to_branch_id uuid DEFAULT NULL::uuid, p_notes text DEFAULT NULL::text)
@@ -19230,7 +19230,7 @@ $function$
 ;
 
 -- =============================================================================
--- [59/121] supabase/migrations/20261124130000_align_branch_district_membership_architecture.sql
+-- [59/122] supabase/migrations/20261124130000_align_branch_district_membership_architecture.sql
 -- =============================================================================
 -- MEM-INT-004A: Branch, District & Congregation Membership Architecture Alignment
 -- 1. Aligns organizational structure so districts are optional groupings of branches
@@ -20404,7 +20404,7 @@ GRANT EXECUTE ON FUNCTION public.update_profile_role_assignment(uuid, uuid, text
 GRANT EXECUTE ON FUNCTION public.delete_profile_role_assignment(uuid) TO authenticated;
 
 -- =============================================================================
--- [60/121] supabase/migrations/20261124143000_harden_role_assignment_reactivation.sql
+-- [60/122] supabase/migrations/20261124143000_harden_role_assignment_reactivation.sql
 -- =============================================================================
 -- MEM-INT-004A follow-up: preserve role assignment expiry and reject reactivation
 -- against archived members or inactive organizational scopes.
@@ -20512,7 +20512,7 @@ REVOKE ALL ON FUNCTION public.reactivate_profile_role_assignment(uuid) FROM PUBL
 GRANT EXECUTE ON FUNCTION public.reactivate_profile_role_assignment(uuid) TO authenticated;
 
 -- =============================================================================
--- [61/121] supabase/migrations/20261124150000_preserve_cell_membership_transfer_history.sql
+-- [61/122] supabase/migrations/20261124150000_preserve_cell_membership_transfer_history.sql
 -- =============================================================================
 -- MEM-INT-004A follow-up: retain cell membership history across branch transfers.
 -- Historical cell memberships keep their original branch_id; only active
@@ -20733,7 +20733,7 @@ END;
 $function$;
 
 -- =============================================================================
--- [62/121] supabase/migrations/20261124160000_add_scoped_leadership_appointments.sql
+-- [62/122] supabase/migrations/20261124160000_add_scoped_leadership_appointments.sql
 -- =============================================================================
 -- MEM-INT-004A: keep organizational leadership appointments separate from RBAC.
 -- Appointments describe who serves in a branch/district leadership capacity.
@@ -21046,7 +21046,7 @@ GRANT EXECUTE ON FUNCTION public.end_leadership_appointment(uuid, text)
   TO authenticated;
 
 -- =============================================================================
--- [63/121] supabase/migrations/20261124170000_reconcile_leadership_appointments_on_transfer.sql
+-- [63/122] supabase/migrations/20261124170000_reconcile_leadership_appointments_on_transfer.sql
 -- =============================================================================
 -- End branch leadership appointments when a member transfers.
 -- District appointments remain active for transfers within the same district.
@@ -21135,7 +21135,7 @@ USING (
 );
 
 -- =============================================================================
--- [64/121] supabase/migrations/20261124180000_secure_ministry_definition_management.sql
+-- [64/122] supabase/migrations/20261124180000_secure_ministry_definition_management.sql
 -- =============================================================================
 -- MEM-INT-004B: align ministry definition columns with the application and
 -- expose scope-checked RPCs instead of direct client writes.
@@ -21671,7 +21671,7 @@ GRANT EXECUTE ON FUNCTION public.archive_ministry(uuid)
   TO authenticated;
 
 -- =============================================================================
--- [65/121] supabase/migrations/20261124200000_secure_ministry_join_request_lifecycle.sql
+-- [65/122] supabase/migrations/20261124200000_secure_ministry_join_request_lifecycle.sql
 -- =============================================================================
 -- MEM-INT-004B: persist ministry join requests and process approval atomically
 -- with the canonical ministry_members roster.
@@ -22091,7 +22091,7 @@ GRANT EXECUTE ON FUNCTION public.review_ministry_join_request(uuid, text, text, 
   TO authenticated;
 
 -- =============================================================================
--- [66/121] supabase/migrations/20261204000100_mem_02_directory_self_service_and_pagination.sql
+-- [66/122] supabase/migrations/20261204000100_mem_02_directory_self_service_and_pagination.sql
 -- =============================================================================
 -- MEM-02: Separate staff directory writes from member self-service edits,
 -- support legacy branch_id IS NULL updates by church-wide managers, allow
@@ -22710,7 +22710,7 @@ GRANT EXECUTE ON FUNCTION public.search_member_directory(text, text, text, uuid,
   TO authenticated;
 
 -- =============================================================================
--- [67/121] supabase/migrations/20261205000100_mem_03_membership_lifecycle_and_audit.sql
+-- [67/122] supabase/migrations/20261205000100_mem_03_membership_lifecycle_and_audit.sql
 -- =============================================================================
 -- MEM-03: Membership lifecycle, archive semantics, hard-delete prevention,
 -- and immutable audit logging across member directory writes.
@@ -23375,7 +23375,7 @@ GRANT EXECUTE ON FUNCTION public.update_member_profile(uuid, jsonb) TO authentic
 GRANT EXECUTE ON FUNCTION public.update_member_membership_status(uuid, text, text, date) TO authenticated;
 
 -- =============================================================================
--- [68/121] supabase/migrations/20261205000200_mem_04_portal_access_hardening.sql
+-- [68/122] supabase/migrations/20261205000200_mem_04_portal_access_hardening.sql
 -- =============================================================================
 -- MEM-04: Portal access integration with Authentication module hardening.
 -- Adds governed 'resend' support for pending portal invitations, allows
@@ -23715,7 +23715,7 @@ END;
 $function$;
 
 -- =============================================================================
--- [69/121] supabase/migrations/20261205000300_mem_05_directory_branch_isolation.sql
+-- [69/122] supabase/migrations/20261205000300_mem_05_directory_branch_isolation.sql
 -- =============================================================================
 -- MEM-05: Strict branch-scoped member directory visibility & super_admin church-wide scope.
 -- - Ordinary members and branch admins/staff see ONLY members within their own branch.
@@ -24085,7 +24085,7 @@ GRANT EXECUTE ON FUNCTION public.search_member_directory(text, text, text, uuid,
   TO authenticated;
 
 -- =============================================================================
--- [70/121] supabase/migrations/20261206000100_branch_gps_locations.sql
+-- [70/122] supabase/migrations/20261206000100_branch_gps_locations.sql
 -- =============================================================================
 -- BRANCH-LOC-001: Branch GPS Location Management & Event Location Integration
 -- 1. Ensure church_branches and events store optional paired latitude/longitude coordinates.
@@ -24488,7 +24488,7 @@ GRANT EXECUTE ON FUNCTION public.update_church_branch(uuid, uuid, text, text, te
 COMMIT;
 
 -- =============================================================================
--- [71/121] supabase/migrations/20261207000100_branch_service_schedules.sql
+-- [71/122] supabase/migrations/20261207000100_branch_service_schedules.sql
 -- =============================================================================
 -- PUBLIC-WEB-004: branch-specific visitor service schedules.
 -- Public access is limited to active schedules explicitly marked public.
@@ -24522,7 +24522,7 @@ GRANT SELECT ON TABLE public.branch_service_schedules TO anon, authenticated;
 COMMIT;
 
 -- =============================================================================
--- [72/121] supabase/migrations/20261207000200_branch_service_schedule_management.sql
+-- [72/122] supabase/migrations/20261207000200_branch_service_schedule_management.sql
 -- =============================================================================
 -- PUBLIC-WEB-004: permission-checked branch service schedule management.
 BEGIN;
@@ -24645,7 +24645,7 @@ GRANT EXECUTE ON FUNCTION public.deactivate_branch_service_schedule(uuid) TO aut
 COMMIT;
 
 -- =============================================================================
--- [73/121] supabase/migrations/20261207000300_ministry_social_group_images.sql
+-- [73/122] supabase/migrations/20261207000300_ministry_social_group_images.sql
 -- =============================================================================
 -- Store an optional public-facing photograph for a ministry/social fellowship.
 ALTER TABLE public.ministries
@@ -24702,7 +24702,7 @@ REVOKE ALL ON FUNCTION public.set_ministry_image_url(uuid, text) FROM PUBLIC, an
 GRANT EXECUTE ON FUNCTION public.set_ministry_image_url(uuid, text) TO authenticated;
 
 -- =============================================================================
--- [74/121] supabase/migrations/20261207000400_allow_uploaded_social_group_images.sql
+-- [74/122] supabase/migrations/20261207000400_allow_uploaded_social_group_images.sql
 -- =============================================================================
 -- Permit small, validated image data URLs for the local/mock-first administration workflow.
 -- Production deployments should migrate these images to a Storage bucket before enabling live uploads.
@@ -24762,7 +24762,7 @@ REVOKE ALL ON FUNCTION public.set_ministry_image_url(uuid, text) FROM PUBLIC, an
 GRANT EXECUTE ON FUNCTION public.set_ministry_image_url(uuid, text) TO authenticated;
 
 -- =============================================================================
--- [75/121] supabase/migrations/20261207000500_public_website_cms.sql
+-- [75/122] supabase/migrations/20261207000500_public_website_cms.sql
 -- =============================================================================
 -- WEB-CMS-001: Super Admin Public Website CMS tables, RLS, and permission-checked RPCs.
 BEGIN;
@@ -25004,7 +25004,7 @@ GRANT EXECUTE ON FUNCTION public.delete_public_website_leader(uuid) TO authentic
 COMMIT;
 
 -- =============================================================================
--- [76/121] supabase/migrations/20261208000100_branch_pages_and_event_levels.sql
+-- [76/122] supabase/migrations/20261208000100_branch_pages_and_event_levels.sql
 -- =============================================================================
 -- BRANCH-PAGES-001 & EVENT-LEVELS-001:
 -- 1. Extend church_branches with overview description, public contact info, cover image, and gallery images.
@@ -25206,7 +25206,7 @@ CREATE POLICY events_authenticated_read
 COMMIT;
 
 -- =============================================================================
--- [77/121] supabase/migrations/20261208000200_public_events_anon_read.sql
+-- [77/122] supabase/migrations/20261208000200_public_events_anon_read.sql
 -- =============================================================================
 BEGIN;
 
@@ -25224,7 +25224,7 @@ CREATE POLICY events_anon_public_read
 COMMIT;
 
 -- =============================================================================
--- [78/121] supabase/migrations/20261210000100_public_event_rsvp_and_branch_pastor.sql
+-- [78/122] supabase/migrations/20261210000100_public_event_rsvp_and_branch_pastor.sql
 -- =============================================================================
 -- PUBLIC-RSVP-001 & BRANCH-PASTOR-001:
 -- 1. Enable public visitor RSVPs on upcoming/ongoing events via a privacy-safe SECURITY DEFINER RPC.
@@ -25542,7 +25542,7 @@ GRANT EXECUTE ON FUNCTION public.set_church_branch_details(uuid, text, text, tex
 COMMIT;
 
 -- =============================================================================
--- [79/121] supabase/migrations/20261210000200_public_contact_inquiries.sql
+-- [79/122] supabase/migrations/20261210000200_public_contact_inquiries.sql
 -- =============================================================================
 -- PUBLIC-CONTACT-001: Public visitor contact inquiry submission and pastoral/admin follow-up workflow
 
@@ -25986,7 +25986,7 @@ GRANT EXECUTE ON FUNCTION public.delete_public_contact_inquiry(uuid) TO authenti
 COMMIT;
 
 -- =============================================================================
--- [80/121] supabase/migrations/20261210000300_public_giving_donations.sql
+-- [80/122] supabase/migrations/20261210000300_public_giving_donations.sql
 -- =============================================================================
 -- PUBLIC-GIVING-001: Public donation & giving intent submission with privacy-safe Recent Donors recognition feed
 
@@ -26205,7 +26205,7 @@ GRANT EXECUTE ON FUNCTION public.get_public_recent_donors(integer) TO anon, auth
 COMMIT;
 
 -- =============================================================================
--- [81/121] supabase/migrations/20261210000400_giving_email_receipts_and_news.sql
+-- [81/122] supabase/migrations/20261210000400_giving_email_receipts_and_news.sql
 -- =============================================================================
 -- PUBLIC-GIVING-RECEIPTS-AND-NEWS-001:
 -- 1. Track automated email receipt delivery state on public_giving_donations
@@ -26515,7 +26515,7 @@ GRANT EXECUTE ON FUNCTION public.get_public_news_view_counts() TO anon, authenti
 COMMIT;
 
 -- =============================================================================
--- [82/121] supabase/migrations/20261211000100_secure_event_authoring_api.sql
+-- [82/122] supabase/migrations/20261211000100_secure_event_authoring_api.sql
 -- =============================================================================
 -- CORE-EVT-001: permission-checked event authoring API.
 -- Event rows remain read-only to browser roles; all authoring uses this scoped RPC.
@@ -26927,7 +26927,7 @@ ON public.events FROM anon, authenticated;
 COMMIT;
 
 -- =============================================================================
--- [83/121] supabase/migrations/20261212000100_secure_member_event_self_check_in.sql
+-- [83/122] supabase/migrations/20261212000100_secure_member_event_self_check_in.sql
 -- =============================================================================
 -- CORE-EVT-001: authenticated members may only check themselves in to an event.
 -- GPS proximity is still verified by the client; this RPC secures identity, scope,
@@ -27083,7 +27083,7 @@ REVOKE ALL ON FUNCTION public.self_check_in_event(uuid, date) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.self_check_in_event(uuid, date) TO authenticated;
 
 -- =============================================================================
--- [84/121] supabase/migrations/20261212000200_enforce_database_event_geofence.sql
+-- [84/122] supabase/migrations/20261212000200_enforce_database_event_geofence.sql
 -- =============================================================================
 -- CORE-EVT-001: database-owned geofence radius and server-side distance enforcement.
 -- Browser coordinates remain client-reported and can be spoofed; this is not hardware attestation.
@@ -27280,7 +27280,7 @@ GRANT EXECUTE ON FUNCTION public.self_check_in_event(uuid, date, double precisio
 COMMIT;
 
 -- =============================================================================
--- [85/121] supabase/migrations/20261212000300_add_rotating_event_check_in_qr.sql
+-- [85/122] supabase/migrations/20261212000300_add_rotating_event_check_in_qr.sql
 -- =============================================================================
 -- CORE-EVT-001: short-lived rotating venue QR challenges for member check-in.
 -- The QR token is returned once to the authorized event operator; only its SHA-256
