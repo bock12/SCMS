@@ -169,6 +169,20 @@ export function detectAutomatedTestRuntime(env?: SupabaseEnvLike): boolean {
  * - Fails closed into `unconfigured` when credentials are missing, placeholders,
  *   malformed, or contain a forbidden server-side secret/service-role key.
  */
+
+/** Mock persistence is permitted only in automated tests or an explicitly opted-in Vite development session. */
+export function shouldUseSupabaseMockMode(
+  config: SupabaseConnectionConfig,
+  env: SupabaseEnvLike = {},
+  isTestRuntime = detectAutomatedTestRuntime(env)
+): boolean {
+  if (!config.isMockMode) return false;
+  if (isTestRuntime) return true;
+  const isDevelopment = env.DEV === true || env.MODE?.trim().toLowerCase() === 'development';
+  const explicitlyRequested = env.VITE_SUPABASE_INTEGRATION?.trim().toLowerCase() === 'mock';
+  return isDevelopment && explicitlyRequested;
+}
+
 export function resolveSupabaseConnectionConfig(
   env: SupabaseEnvLike = {},
   options: { allowTestRuntimeMock?: boolean; isTestRuntime?: boolean } = {}
