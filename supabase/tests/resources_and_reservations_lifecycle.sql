@@ -153,7 +153,7 @@ BEGIN
       v_event, v_facility.id, 1, 'Must exceed capacity', 'res-test-idem-002'
     );
     RAISE EXCEPTION 'Reservation unexpectedly exceeded available inventory.';
-  EXCEPTION WHEN check_violation THEN NULL;
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
 
   -- Inventory cannot be reduced below the quantity currently reserved.
@@ -162,7 +162,7 @@ BEGIN
       v_facility.id, v_branch, 'Portable Projector', 'Audio Visual', 1, 25, 'Main Hall', 'available'
     );
     RAISE EXCEPTION 'Inventory was reduced below active reservations.';
-  EXCEPTION WHEN check_violation THEN NULL;
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
 
   v_reservation := public.update_resource_reservation_status(
