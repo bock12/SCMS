@@ -3,9 +3,9 @@
   "postgresVersion": 17,
   "baseline": "supabase/baseline/fresh_install.sql",
   "authTriggerAnchor": "supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql",
-  "includedCount": 122,
+  "includedCount": 123,
   "workflowOrderedCount": 109,
-  "extraIncludedCount": 13,
+  "extraIncludedCount": 14,
   "skippedCount": 11,
   "migrations": [
     "supabase/migrations/20261113000100_secure_explicit_profile_auth_linking.sql",
@@ -129,7 +129,8 @@
     "supabase/migrations/20261220000300_protected_resources_and_reservations.sql",
     "supabase/migrations/20261220000400_harden_atomic_event_survey_submission.sql",
     "supabase/migrations/20261220000500_protected_notification_publishing.sql",
-    "supabase/migrations/20261216000100_supabase_connectivity_alignment.sql"
+    "supabase/migrations/20261216000100_supabase_connectivity_alignment.sql",
+    "supabase/migrations/20261221000200_protect_church_profile_settings.sql"
   ],
   "skippedMigrations": {
     "supabase/migrations/20261110000100_expand_member_records.sql": "Pre-baseline legacy migration predating 2026-11-14 fresh_install.sql.",
