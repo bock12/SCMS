@@ -1,6 +1,6 @@
 # SCMS / FaithConnect — Supabase Setup Guide
 
-SCMS uses one unified browser client (`supabaseIntegration.ts` / `supabaseClient.ts` / `financeSupabaseClient.ts`) for modules connected to Supabase. Some legacy church-profile and department-notification helpers still use browser storage; see Section 7 for the remaining cutover work.
+SCMS uses one unified browser client (`supabaseIntegration.ts` / `supabaseClient.ts` / `financeSupabaseClient.ts`) for modules connected to Supabase. Church profile settings are read from and saved to Supabase through a permission-checked RPC; browser storage is only a presentation cache and the isolated mock-mode store. Department/ministry notification helpers and selected event scratchpad drafts remain local-only; see Section 7.
 
 The browser defaults to live Supabase. An isolated mock adapter is available to automated tests and can be explicitly enabled in **Vite development mode only**. Production builds never load mock data. When live credentials are missing or invalid and mock mode is not explicitly enabled for development, the app displays a setup screen and fails closed on database calls.
 
@@ -125,4 +125,5 @@ Then restart `bun run dev`. This mode uses isolated browser storage and mock aut
 
 - **Browser UI preferences** (sidebar collapsed state, public news view fingerprint, and notification read/dismiss markers) stay in `localStorage` per browser.
 - **Core live Supabase modules**: authentication & RBAC, member directory & transfers, branches/districts/leadership, ministries & cells, events & attendance (including geofence & rotating QR), public website CMS/news/locations/giving/contact inquiries, general & case welfare, live broadcasting, prayer wall, and canonical finance (ledger, documents, journals, transfers, operational balances, payment channels, member giving, and event budgets).
-- **Legacy browser-local helpers** still scheduled for later cutover/removal: legacy `churchProfileService` fallback settings, legacy `inAppNotificationService` announcements, and legacy `EventWorkspaceModal` scratchpad sections (guest ministers, child safety, and local event expense drafts).
+- **Browser cache / mock-mode support**: `churchProfileService` keeps a local presentation cache for fast theme rendering and isolated mock development, but live church profile reads/writes use `church_settings` and the active main-branch record through `update_church_profile_settings`. The RPC requires church-wide `manage_branches`, validates inputs, updates both records atomically, and writes an audit entry.
+- **Legacy browser-local helpers** still scheduled for later cutover/removal: `inAppNotificationService` announcements and `EventWorkspaceModal` scratchpad sections (guest ministers, child safety, and local event expense drafts).
