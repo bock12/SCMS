@@ -1,5 +1,29 @@
 -- CORE-EVT-001 member self-check-in API security and lifecycle regression.
 BEGIN;
+
+DO $private_challenge_rls$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class
+    WHERE oid = 'private.event_check_in_challenges'::regclass
+      AND relrowsecurity
+  ) THEN
+    RAISE EXCEPTION 'Private event check-in challenges must have RLS enabled.';
+  END IF;
+
+  IF has_table_privilege('public', 'private.event_check_in_challenges', 'SELECT')
+     OR has_table_privilege('anon', 'private.event_check_in_challenges', 'SELECT')
+     OR has_table_privilege('authenticated', 'private.event_check_in_challenges', 'SELECT')
+     OR has_table_privilege('anon', 'private.event_check_in_challenges', 'INSERT')
+     OR has_table_privilege('authenticated', 'private.event_check_in_challenges', 'INSERT')
+     OR has_table_privilege('anon', 'private.event_check_in_challenges', 'UPDATE')
+     OR has_table_privilege('authenticated', 'private.event_check_in_challenges', 'UPDATE')
+     OR has_table_privilege('anon', 'private.event_check_in_challenges', 'DELETE')
+     OR has_table_privilege('authenticated', 'private.event_check_in_challenges', 'DELETE') THEN
+    RAISE EXCEPTION 'Private event check-in challenges must not grant direct access to PUBLIC, anon, or authenticated.';
+  END IF;
+END
+$private_challenge_rls$;
 SELECT set_config('scms.evt_self_auth_id', 'a9010000-0000-4000-8000-000000000001', true);
 SELECT set_config('scms.evt_self_profile_id', 'a9010000-0000-4000-8000-000000000002', true);
 SELECT set_config('scms.evt_self_branch_id', (
