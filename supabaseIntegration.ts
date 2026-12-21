@@ -4,6 +4,7 @@ import {
   createUnconfiguredSupabaseClient,
   detectAutomatedTestRuntime,
   resolveSupabaseConnectionConfig,
+  shouldUseSupabaseMockMode,
   type DatabaseConnectionMode,
   type SupabaseConfigIssue,
   type SupabaseConnectionConfig,
@@ -21,9 +22,9 @@ export {
 };
 
 /**
- * SCMS browser runtime is live-Supabase-only. Mock selection is deliberately
- * not read from VITE_* variables. The isolated mock adapter may be loaded only
- * by the automated test runner so existing unit tests remain deterministic.
+ * SCMS uses live Supabase by default. An isolated mock adapter is available
+ * to automated tests and to an explicitly opted-in Vite development session;
+ * production browser builds never load the mock database.
  */
 function readRuntimeEnv(): SupabaseEnvLike {
   const metaEnv = (import.meta as { env?: SupabaseEnvLike }).env;
@@ -32,7 +33,8 @@ function readRuntimeEnv(): SupabaseEnvLike {
     VITE_SUPABASE_URL: metaEnv?.VITE_SUPABASE_URL ?? procEnv?.VITE_SUPABASE_URL,
     VITE_SUPABASE_PUBLISHABLE_KEY: metaEnv?.VITE_SUPABASE_PUBLISHABLE_KEY ?? procEnv?.VITE_SUPABASE_PUBLISHABLE_KEY,
     VITE_SUPABASE_ANON_KEY: metaEnv?.VITE_SUPABASE_ANON_KEY ?? procEnv?.VITE_SUPABASE_ANON_KEY,
-    MODE: metaEnv?.MODE
+    MODE: metaEnv?.MODE,
+    DEV: metaEnv?.DEV
   };
 }
 
@@ -43,10 +45,19 @@ export const supabaseConnectionConfig: SupabaseConnectionConfig = resolveSupabas
   { allowTestRuntimeMock: true, isTestRuntime: isAutomatedTestRuntime }
 );
 
-export const databaseConnectionMode: DatabaseConnectionMode = supabaseConnectionConfig.mode;
+export const isSupabaseMockMode: boolean = shouldUseSupabaseMockMode(
+  supabaseConnectionConfig,
+  runtimeEnv,
+  isAutomatedTestRuntime
+);
+export const databaseConnectionMode: DatabaseConnectionMode = isSupabaseMockMode
+  ? 'mock'
+  : supabaseConnectionConfig.isMockMode
+    ? 'unconfigured'
+    : supabaseConnectionConfig.mode;
 export const isSupabaseConfigured: boolean = supabaseConnectionConfig.isConfigured;
-export const isSupabaseMockMode: boolean = isAutomatedTestRuntime && supabaseConnectionConfig.isMockMode;
-export const isSupabaseUnconfigured: boolean = supabaseConnectionConfig.isUnconfigured;
+export const isSupabaseUnconfigured: boolean =
+  supabaseConnectionConfig.isUnconfigured || (supabaseConnectionConfig.isMockMode && !isSupabaseMockMode);
 
 /** All modules share one live Supabase Auth session and database client in the browser. */
 export const supabaseIntegrationEnabled: boolean = isSupabaseConfigured;
