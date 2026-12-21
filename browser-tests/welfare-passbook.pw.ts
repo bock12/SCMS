@@ -73,7 +73,7 @@ test.describe('SCMS Welfare Passbooks & Department Welfare Browser Acceptance', 
     await launchDialog.locator('input[type="date"]').fill('2026-12-30');
     await launchDialog.getByRole('button', { name: 'Launch Drive' }).click();
 
-    await expect(page.getByText(driveTitle)).toBeVisible();
+    await expect(page.getByRole('heading', { name: driveTitle, exact: true })).toBeVisible();
 
     // Log a contribution for a roster member
     await page.getByRole('button', { name: 'Log Payment' }).click();
